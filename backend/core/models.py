@@ -24,12 +24,19 @@ class Sport(enum.Enum):
     FOOTBALL = "FOOTBALL"
     BASEBALL = "BASEBALL"
 
+# --- UPDATED: Added all new prop types ---
 class PropType(enum.Enum):
     POINTS = "PTS"
     REBOUNDS = "REB"
     ASSISTS = "AST"
+    STEALS = "STL"
+    BLOCKS = "BLK"
+    FIELD_GOALS_MADE = "FGM"
+    FIELD_GOALS_ATTEMPTED = "FGA"
     THREE_POINTERS_MADE = "3PM"
-    POINTS_REBOUNDS_ASSISTS = "PRA"
+    THREE_POINTERS_ATTEMPTED = "3PA"
+    TURNOVERS = "TOV"
+
 
 class BetDirection(enum.Enum):
     OVER = "OVER"
@@ -59,7 +66,7 @@ class Bet(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     
-    sport = Column(SQLAlchemyEnum(Sport), nullable=False)
+    sport = Column(SQLAlchemyEnum(Sport), nullable=False, default=Sport.BASKETBALL)
     prop_type = Column(SQLAlchemyEnum(PropType), nullable=False)
     
     basketball_player_id = Column(Integer, ForeignKey("basketball_players.id"), nullable=True, index=True)
@@ -74,3 +81,4 @@ class Bet(Base):
     user = relationship("User", back_populates="bets")
     player = relationship("Player", primaryjoin="Bet.basketball_player_id==Player.id")
     game = relationship("Game", primaryjoin="Bet.basketball_game_id==Game.id")
+

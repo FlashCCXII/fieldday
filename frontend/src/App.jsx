@@ -133,7 +133,6 @@ const ProjectionDisplay = ({ data, onTrackBet, isLoggedIn, line, setLine, betDir
                   placeholder="e.g., 25.5"
                 />
               </div>
-              {/* --- NEW: Over/Under Buttons --- */}
               <div className="flex rounded-md shadow-sm">
                   <button onClick={() => setBetDirection('OVER')} className={`px-4 py-3 border-gray-600 border rounded-l-md transition ${betDirection === 'OVER' ? 'bg-green-500 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>
                     Over
@@ -213,7 +212,7 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
   const [selectedProp, setSelectedProp] = useState('points');
   const [projection, setProjection] = useState(null);
   const [line, setLine] = useState('');
-  const [betDirection, setBetDirection] = useState('OVER'); // NEW: State for Over/Under
+  const [betDirection, setBetDirection] = useState('OVER');
 
   const handleGetProjection = async () => {
     if (!selectedPlayer || !selectedTeam || !selectedProp) {
@@ -239,10 +238,18 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
   const handleTrackBet = async () => {
     if (!selectedPlayer || !selectedProp || !line) return;
 
+    // --- UPDATED: New prop type mapping ---
     const propTypeMap = {
       points: "PTS",
       rebounds: "REB",
       assists: "AST",
+      steals: "STL",
+      blocks: "BLK",
+      fgm: "FGM",
+      fga: "FGA",
+      "3pm": "3PM",
+      "3pa": "3PA",
+      turnovers: "TOV",
     };
 
     const payload = {
@@ -250,13 +257,13 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
       basketball_game_id: null,
       prop_type: propTypeMap[selectedProp],
       line: parseFloat(line),
-      direction: betDirection, // NEW: Send selected direction
+      direction: betDirection,
     };
 
     try {
       await api.post('/bets', payload);
       alert("Bet successfully tracked!");
-      onBetTracked(); // NEW: Refresh bet history
+      onBetTracked();
       setProjection(null);
       setLine('');
     } catch (error) {
@@ -264,8 +271,20 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
       alert("Failed to track bet.");
     }
   };
-
-  const propOptions = ['points', 'rebounds', 'assists'];
+  
+  // --- UPDATED: New prop options ---
+  const propOptions = [
+      { key: 'points', label: 'Points' },
+      { key: 'rebounds', label: 'Rebounds' },
+      { key: 'assists', label: 'Assists' },
+      { key: 'steals', label: 'Steals' },
+      { key: 'blocks', label: 'Blocks' },
+      { key: 'fgm', label: 'FGM' },
+      { key: 'fga', label: 'FGA' },
+      { key: '3pm', label: '3PM' },
+      { key: '3pa', label: '3PA' },
+      { key: 'turnovers', label: 'Turnovers' },
+  ];
 
   return (
     <main className="bg-gray-800 p-6 rounded-lg shadow-lg">
@@ -274,10 +293,11 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
         <SearchableInput label="Opponent" options={teams} onSelect={setSelectedTeam} disabled={loading} />
         <div>
           <label className="block text-sm font-medium text-gray-400 mb-2">Prop Type</label>
-          <div className="grid grid-cols-3 gap-2">
+           {/* --- UPDATED: New grid layout for more buttons --- */}
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
             {propOptions.map((prop) => (
-              <button key={prop} onClick={() => setSelectedProp(prop)} disabled={loading} className={`p-3 rounded-md text-center font-semibold transition ${selectedProp === prop ? 'bg-green-500 text-white shadow-md' : 'bg-gray-700 hover:bg-gray-600'}`}>
-                {prop.charAt(0).toUpperCase() + prop.slice(1)}
+              <button key={prop.key} onClick={() => setSelectedProp(prop.key)} disabled={loading} className={`p-3 rounded-md text-center font-semibold transition text-sm ${selectedProp === prop.key ? 'bg-green-500 text-white shadow-md' : 'bg-gray-700 hover:bg-gray-600'}`}>
+                {prop.label}
               </button>
             ))}
           </div>
@@ -311,7 +331,7 @@ const BetHistoryPage = ({ refreshKey }) => {
     if (localStorage.getItem('authToken')) {
       fetchBets();
     }
-  }, [refreshKey]); // NEW: Refetch when refreshKey changes
+  }, [refreshKey]);
 
   if (loading) return <p>Loading bet history...</p>;
 
@@ -346,7 +366,7 @@ function App() {
   const [token, setToken] = useState(localStorage.getItem('authToken'));
   const [authMode, setAuthMode] = useState(null);
   const [currentPage, setCurrentPage] = useState('projections');
-  const [betHistoryRefreshKey, setBetHistoryRefreshKey] = useState(0); // NEW: Key for refreshing history
+  const [betHistoryRefreshKey, setBetHistoryRefreshKey] = useState(0);
 
   useEffect(() => {
     const fetchInitialData = async () => {
