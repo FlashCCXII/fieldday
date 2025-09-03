@@ -24,19 +24,25 @@ class Sport(enum.Enum):
     FOOTBALL = "FOOTBALL"
     BASEBALL = "BASEBALL"
 
-# --- UPDATED: Added all new prop types ---
 class PropType(enum.Enum):
+    # Player Props
     POINTS = "PTS"
     REBOUNDS = "REB"
     ASSISTS = "AST"
     STEALS = "STL"
     BLOCKS = "BLK"
-    FIELD_GOALS_MADE = "FGM"
-    FIELD_GOALS_ATTEMPTED = "FGA"
+    FGM = "FGM"
+    FGA = "FGA"
     THREE_POINTERS_MADE = "3PM"
     THREE_POINTERS_ATTEMPTED = "3PA"
     TURNOVERS = "TOV"
-
+    
+    # Team Props
+    TEAM_POINTS = "TEAM_POINTS"
+    TEAM_REB = "TEAM_REB"
+    TEAM_AST = "TEAM_AST"
+    COMBINED_SCORE = "COMBINED_SCORE"
+    SPREAD = "SPREAD" # <-- New Prop Type
 
 class BetDirection(enum.Enum):
     OVER = "OVER"
@@ -69,16 +75,18 @@ class Bet(Base):
     sport = Column(SQLAlchemyEnum(Sport), nullable=False, default=Sport.BASKETBALL)
     prop_type = Column(SQLAlchemyEnum(PropType), nullable=False)
     
+    # Player or Team specific IDs
     basketball_player_id = Column(Integer, ForeignKey("basketball_players.id"), nullable=True, index=True)
-    basketball_game_id = Column(Integer, ForeignKey("basketball_games.id"), nullable=True, index=True)
-
+    basketball_team_id = Column(Integer, ForeignKey("basketball_teams.id"), nullable=True, index=True)
+    
+    # Bet details
     line = Column(Float, nullable=False)
     direction = Column(SQLAlchemyEnum(BetDirection), nullable=False)
     odds = Column(Integer, nullable=True)
     status = Column(SQLAlchemyEnum(BetStatus), nullable=False, default=BetStatus.PENDING)
     created_at = Column(DateTime, server_default=func.now())
 
+    # Relationships
     user = relationship("User", back_populates="bets")
     player = relationship("Player", primaryjoin="Bet.basketball_player_id==Player.id")
-    game = relationship("Game", primaryjoin="Bet.basketball_game_id==Game.id")
-
+    team = relationship("Team", primaryjoin="Bet.basketball_team_id==Team.id")

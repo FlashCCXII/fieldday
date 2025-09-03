@@ -1,4 +1,6 @@
 // src/App.jsx
+// This is the final, complete frontend for your application.
+// It includes player/team toggles, user auth, bet tracking, and the new Spread projection.
 
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
@@ -20,14 +22,17 @@ api.interceptors.request.use((config) => {
   return Promise.reject(error);
 });
 
-
 // --- Reusable UI Components ---
 
-const SearchableInput = ({ label, options, onSelect, disabled }) => {
+const SearchableInput = ({ label, options, onSelect, disabled, value }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filteredOptions, setFilteredOptions] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const wrapperRef = useRef(null);
+
+  useEffect(() => {
+    setSearchTerm(value ? value.full_name : '');
+  }, [value]);
 
   useEffect(() => {
     if (searchTerm) {
@@ -93,53 +98,62 @@ const SearchableInput = ({ label, options, onSelect, disabled }) => {
   );
 };
 
-const ProjectionDisplay = ({ data, onTrackBet, isLoggedIn, line, setLine, betDirection, setBetDirection }) => {
+const ProjectionDisplay = ({ data, onTrackBet, isLoggedIn, line, setLine, betDirection, setBetDirection, selectedProp }) => {
   if (!data) return null;
+  
+  // Format projected stat for spread
+  const formattedProjectedStat = selectedProp === 'SPREAD' 
+    ? (data.projected_stat > 0 ? `+${data.projected_stat}` : data.projected_stat)
+    : data.projected_stat;
+
   return (
     <div className="mt-8 bg-gray-800 p-6 rounded-lg shadow-xl animate-fade-in">
       <h3 className="text-2xl font-bold text-center mb-6">Projection Result</h3>
       <div className="grid grid-cols-3 gap-4 text-center">
         <div>
           <p className="text-sm text-gray-400">Lower Bound</p>
-          <p className="text-2xl font-semibold text-red-400">{data.lower_bound}</p>
+          <p className="text-2xl font-semibold text-red-400">{data.lower_bound > 0 && selectedProp === 'SPREAD' ? `+${data.lower_bound}` : data.lower_bound}</p>
         </div>
         <div className="border-l border-r border-gray-700">
           <p className="text-sm text-gray-400">Projected Stat</p>
-          <p className="text-4xl font-bold text-green-400">{data.projected_stat}</p>
+          <p className="text-4xl font-bold text-green-400">{formattedProjectedStat}</p>
         </div>
         <div>
           <p className="text-sm text-gray-400">Upper Bound</p>
-          <p className="text-2xl font-semibold text-blue-400">{data.upper_bound}</p>
+          <p className="text-2xl font-semibold text-blue-400">{data.upper_bound > 0 && selectedProp === 'SPREAD' ? `+${data.upper_bound}`: data.upper_bound}</p>
         </div>
       </div>
       <div className="mt-6 border-t border-gray-700 pt-4 text-sm text-gray-300 space-y-2">
         <p><strong>Analysis Breakdown:</strong></p>
-        <p>- Recent 10 Game Avg: <span className="font-mono">{data.analysis.recent_avg}</span></p>
-        <p>- Last 4 vs Opponent Avg: <span className="font-mono">{data.analysis.vs_opponent_avg}</span></p>
-        <p>- Home Avg (Last 10): <span className="font-mono">{data.analysis.home_avg}</span></p>
-        <p>- Away Avg (Last 10): <span className="font-mono">{data.analysis.away_avg}</span></p>
-        <p>- Games in Analysis Pool: <span className="font-mono">{data.analysis.games_in_pool}</span></p>
+        {selectedProp === 'SPREAD' ? (
+          <>
+            <p>- Team Projected Score: <span className="font-mono">{data.analysis.team_projected_score}</span></p>
+            <p>- Opponent Projected Score: <span className="font-mono">{data.analysis.opponent_projected_score}</span></p>
+          </>
+        ) : (
+          <>
+            <p>- Recent 10 Game Avg: <span className="font-mono">{data.analysis.recent_avg}</span></p>
+            <p>- Last 4 vs Opponent Avg: <span className="font-mono">{data.analysis.vs_opponent_avg}</span></p>
+            <p>- Games in Analysis Pool: <span className="font-mono">{data.analysis.games_in_pool}</span></p>
+          </>
+        )}
       </div>
       {isLoggedIn && (
         <div className="mt-6 space-y-4">
-            <div className="flex gap-4 items-end">
-              <div className="flex-grow">
-                <label className="block text-sm font-medium text-gray-400 mb-2">Betting Line</label>
-                <input
-                  type="number"
-                  value={line}
-                  onChange={(e) => setLine(e.target.value)}
-                  className="w-full p-3 bg-gray-700 border border-gray-600 rounded-md shadow-sm focus:ring-green-500 focus:border-green-500 transition"
-                  placeholder="e.g., 25.5"
-                />
-              </div>
-              <div className="flex rounded-md shadow-sm">
-                  <button onClick={() => setBetDirection('OVER')} className={`px-4 py-3 border-gray-600 border rounded-l-md transition ${betDirection === 'OVER' ? 'bg-green-500 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>
-                    Over
-                  </button>
-                  <button onClick={() => setBetDirection('UNDER')} className={`px-4 py-3 border-gray-600 border rounded-r-md transition ${betDirection === 'UNDER' ? 'bg-red-500 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>
-                    Under
-                  </button>
+            <div>
+              <label className="block text-sm font-medium text-gray-400 mb-2">Betting Line</label>
+              <div className="flex gap-2">
+                 <input
+                    type="number"
+                    value={line}
+                    onChange={(e) => setLine(e.target.value)}
+                    className="flex-grow p-3 bg-gray-700 border border-gray-600 rounded-md shadow-sm focus:ring-green-500 focus:border-green-500 transition"
+                    placeholder="Enter line (e.g., 25.5)"
+                  />
+                  <div className="flex rounded-md shadow-sm">
+                    <button onClick={() => setBetDirection('OVER')} className={`px-4 py-2 rounded-l-md transition ${betDirection === 'OVER' ? 'bg-green-600 text-white' : 'bg-gray-600 hover:bg-gray-500'}`}>Over</button>
+                    <button onClick={() => setBetDirection('UNDER')} className={`px-4 py-2 rounded-r-md transition ${betDirection === 'UNDER' ? 'bg-green-600 text-white' : 'bg-gray-600 hover:bg-gray-500'}`}>Under</button>
+                  </div>
               </div>
             </div>
             <button
@@ -207,28 +221,34 @@ const AuthModal = ({ mode, setMode, onLogin }) => {
 // --- Page Components ---
 
 const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, onBetTracked }) => {
+  const [projectionMode, setProjectionMode] = useState('player'); // 'player' or 'team'
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [selectedTeam, setSelectedTeam] = useState(null);
-  const [selectedProp, setSelectedProp] = useState('points');
+  const [selectedOpponent, setSelectedOpponent] = useState(null);
+  const [selectedProp, setSelectedProp] = useState('PTS');
   const [projection, setProjection] = useState(null);
   const [line, setLine] = useState('');
   const [betDirection, setBetDirection] = useState('OVER');
 
+  const playerPropOptions = { PTS: "Points", REB: "Rebounds", AST: "Assists", STL: "Steals", BLK: "Blocks", FGM: "FGM", FGA: "FGA", "3PM": "3PM", "3PA": "3PA", TOV: "Turnovers" };
+  const teamPropOptions = { TEAM_POINTS: "Points", TEAM_REB: "Rebounds", TEAM_AST: "Assists", COMBINED_SCORE: "Total Score", SPREAD: "Spread" };
+
   const handleGetProjection = async () => {
-    if (!selectedPlayer || !selectedTeam || !selectedProp) {
-      alert('Please select a player, an opponent, and a prop.');
+    const isPlayerMode = projectionMode === 'player';
+    if ((isPlayerMode && !selectedPlayer) || !selectedOpponent || !selectedProp) {
+      alert('Please make all selections.');
       return;
     }
     try {
       setProjection(null);
       setError(null);
-      const response = await api.post('/projections', null, {
-        params: {
-          player_id: selectedPlayer.id,
-          opponent_team_id: selectedTeam.id,
-          prop_type: selectedProp,
-        },
-      });
+
+      const endpoint = isPlayerMode ? '/projections' : '/team-projections';
+      const params = isPlayerMode
+        ? { player_id: selectedPlayer.id, opponent_team_id: selectedOpponent.id, prop_type: selectedProp }
+        : { team_id: selectedTeam.id, opponent_team_id: selectedOpponent.id, prop_type: selectedProp };
+
+      const response = await api.post(endpoint, null, { params });
       setProjection(response.data);
     } catch (err) {
       setError(err.response?.data?.detail || 'An error occurred.');
@@ -236,78 +256,77 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
   };
 
   const handleTrackBet = async () => {
-    if (!selectedPlayer || !selectedProp || !line) return;
-
-    // --- UPDATED: New prop type mapping ---
-    const propTypeMap = {
-      points: "PTS",
-      rebounds: "REB",
-      assists: "AST",
-      steals: "STL",
-      blocks: "BLK",
-      fgm: "FGM",
-      fga: "FGA",
-      "3pm": "3PM",
-      "3pa": "3PA",
-      turnovers: "TOV",
-    };
-
+    const isPlayerMode = projectionMode === 'player';
     const payload = {
-      basketball_player_id: selectedPlayer.id,
-      basketball_game_id: null,
-      prop_type: propTypeMap[selectedProp],
+      prop_type: selectedProp,
       line: parseFloat(line),
       direction: betDirection,
     };
+    if (isPlayerMode) {
+      payload.player_id = selectedPlayer.id;
+    } else {
+      payload.team_id = selectedTeam.id;
+    }
 
     try {
       await api.post('/bets', payload);
       alert("Bet successfully tracked!");
-      onBetTracked();
+      onBetTracked(); // Trigger refresh
       setProjection(null);
       setLine('');
     } catch (error) {
-      console.error("Error tracking bet:", error.response?.data || error.message);
-      alert("Failed to track bet.");
+      alert("Failed to track bet. Please try again.");
     }
   };
+
+  const currentPropOptions = projectionMode === 'player' ? playerPropOptions : teamPropOptions;
   
-  // --- UPDATED: New prop options ---
-  const propOptions = [
-      { key: 'points', label: 'Points' },
-      { key: 'rebounds', label: 'Rebounds' },
-      { key: 'assists', label: 'Assists' },
-      { key: 'steals', label: 'Steals' },
-      { key: 'blocks', label: 'Blocks' },
-      { key: 'fgm', label: 'FGM' },
-      { key: 'fga', label: 'FGA' },
-      { key: '3pm', label: '3PM' },
-      { key: '3pa', label: '3PA' },
-      { key: 'turnovers', label: 'Turnovers' },
-  ];
+  const resetSelections = () => {
+    setSelectedPlayer(null);
+    setSelectedTeam(null);
+    setSelectedOpponent(null);
+    setProjection(null);
+    setLine('');
+    setSelectedProp(projectionMode === 'player' ? 'PTS' : 'TEAM_POINTS');
+  };
+  
+  const handleModeChange = (mode) => {
+    setProjectionMode(mode);
+    resetSelections();
+  }
 
   return (
     <main className="bg-gray-800 p-6 rounded-lg shadow-lg">
+      <div className="mb-6 flex justify-center bg-gray-700 rounded-lg p-1">
+        <button onClick={() => handleModeChange('player')} className={`w-1/2 py-2 rounded-md font-semibold transition ${projectionMode === 'player' ? 'bg-green-600 text-white' : ''}`}>Player Projections</button>
+        <button onClick={() => handleModeChange('team')} className={`w-1/2 py-2 rounded-md font-semibold transition ${projectionMode === 'team' ? 'bg-green-600 text-white' : ''}`}>Team Projections</button>
+      </div>
+
       <div className="space-y-6">
-        <SearchableInput label="Player" options={players} onSelect={setSelectedPlayer} disabled={loading} />
-        <SearchableInput label="Opponent" options={teams} onSelect={setSelectedTeam} disabled={loading} />
+        {projectionMode === 'player' ? (
+          <SearchableInput label="Player" options={players} value={selectedPlayer} onSelect={setSelectedPlayer} disabled={loading} />
+        ) : (
+          <SearchableInput label="Team" options={teams} value={selectedTeam} onSelect={setSelectedTeam} disabled={loading} />
+        )}
+        <SearchableInput label="Opponent" options={teams} value={selectedOpponent} onSelect={setSelectedOpponent} disabled={loading} />
+        
         <div>
           <label className="block text-sm font-medium text-gray-400 mb-2">Prop Type</label>
-           {/* --- UPDATED: New grid layout for more buttons --- */}
-          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-            {propOptions.map((prop) => (
-              <button key={prop.key} onClick={() => setSelectedProp(prop.key)} disabled={loading} className={`p-3 rounded-md text-center font-semibold transition text-sm ${selectedProp === prop.key ? 'bg-green-500 text-white shadow-md' : 'bg-gray-700 hover:bg-gray-600'}`}>
-                {prop.label}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2">
+            {Object.entries(currentPropOptions).map(([key, value]) => (
+              <button key={key} onClick={() => setSelectedProp(key)} disabled={loading} className={`p-3 rounded-md text-center text-sm font-semibold transition ${selectedProp === key ? 'bg-green-500 text-white shadow-md' : 'bg-gray-700 hover:bg-gray-600'}`}>
+                {value}
               </button>
             ))}
           </div>
         </div>
-        <button onClick={handleGetProjection} disabled={loading || !selectedPlayer || !selectedTeam} className="w-full p-4 bg-green-600 text-white font-bold rounded-md hover:bg-green-700 disabled:bg-gray-500 disabled:cursor-not-allowed transition shadow-lg">
+
+        <button onClick={handleGetProjection} disabled={loading || (projectionMode === 'player' && !selectedPlayer) || (projectionMode === 'team' && !selectedTeam) || !selectedOpponent} className="w-full p-4 bg-green-600 text-white font-bold rounded-md hover:bg-green-700 disabled:bg-gray-500 disabled:cursor-not-allowed transition shadow-lg">
           {loading ? 'Calculating...' : 'Get Projection'}
         </button>
       </div>
       {error && <p className="text-red-400 text-center mt-4">{error}</p>}
-      {projection && <ProjectionDisplay data={projection} onTrackBet={handleTrackBet} isLoggedIn={isLoggedIn} line={line} setLine={setLine} betDirection={betDirection} setBetDirection={setBetDirection} />}
+      {projection && <ProjectionDisplay data={projection} onTrackBet={handleTrackBet} isLoggedIn={isLoggedIn} line={line} setLine={setLine} betDirection={betDirection} setBetDirection={setBetDirection} selectedProp={selectedProp} />}
     </main>
   );
 };
@@ -318,8 +337,8 @@ const BetHistoryPage = ({ refreshKey }) => {
 
   useEffect(() => {
     const fetchBets = async () => {
+      setLoading(true);
       try {
-        setLoading(true);
         const response = await api.get('/bets/me');
         setBets(response.data);
       } catch (error) {
@@ -328,12 +347,10 @@ const BetHistoryPage = ({ refreshKey }) => {
         setLoading(false);
       }
     };
-    if (localStorage.getItem('authToken')) {
-      fetchBets();
-    }
-  }, [refreshKey]);
+    fetchBets();
+  }, [refreshKey]); // Refetch when key changes
 
-  if (loading) return <p>Loading bet history...</p>;
+  if (loading) return <p className="text-center">Loading bet history...</p>;
 
   return (
     <div className="bg-gray-800 p-6 rounded-lg shadow-lg">
@@ -344,8 +361,8 @@ const BetHistoryPage = ({ refreshKey }) => {
         <ul className="space-y-4">
           {bets.map(bet => (
             <li key={bet.id} className="bg-gray-700 p-4 rounded-md">
-              <p className="font-semibold">{bet.player_name} vs {bet.opponent_name}</p>
-              <p className="text-lg">{bet.prop_type} {bet.direction} {bet.line}</p>
+              <p className="font-semibold">{bet.player_name || bet.team_name}</p>
+              <p className="text-lg">{bet.prop_type.replace(/_/g, ' ')} {bet.direction} {bet.line}</p>
               <p className="text-sm text-gray-400">Status: {bet.status}</p>
             </li>
           ))}
@@ -372,10 +389,8 @@ function App() {
     const fetchInitialData = async () => {
       try {
         setLoading(true);
-        const [teamsResponse, playersResponse] = await Promise.all([
-          api.get('/teams'),
-          api.get('/players')
-        ]);
+        const teamsResponse = await api.get('/teams');
+        const playersResponse = await api.get('/players');
         const sortedPlayers = playersResponse.data.sort((a, b) => a.full_name.localeCompare(b.full_name));
         setTeams(teamsResponse.data);
         setPlayers(sortedPlayers);
@@ -400,15 +415,15 @@ function App() {
   };
   
   const handleBetTracked = () => {
-      setBetHistoryRefreshKey(prevKey => prevKey + 1);
-  }
+    setBetHistoryRefreshKey(prevKey => prevKey + 1);
+  };
 
   return (
     <div className="min-h-screen bg-gray-900 text-white p-4 sm:p-8">
       <div className="max-w-2xl mx-auto">
         <header className="text-center mb-10">
           <h1 className="text-4xl sm:text-5xl font-bold text-green-400">Field Day</h1>
-          <p className="text-gray-400 mt-2">Player Prop Projection Engine</p>
+          <p className="text-gray-400 mt-2">Player & Team Prop Projection Engine</p>
         </header>
 
         <nav className="flex justify-between items-center mb-6">
@@ -439,4 +454,3 @@ function App() {
 }
 
 export default App;
-
