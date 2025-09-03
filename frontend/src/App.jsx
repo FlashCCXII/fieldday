@@ -93,7 +93,7 @@ const SearchableInput = ({ label, options, onSelect, disabled }) => {
   );
 };
 
-const ProjectionDisplay = ({ data, onTrackBet, isLoggedIn, line, setLine }) => {
+const ProjectionDisplay = ({ data, onTrackBet, isLoggedIn, line, setLine, betDirection, setBetDirection }) => {
   if (!data) return null;
   return (
     <div className="mt-8 bg-gray-800 p-6 rounded-lg shadow-xl animate-fade-in">
@@ -116,19 +116,32 @@ const ProjectionDisplay = ({ data, onTrackBet, isLoggedIn, line, setLine }) => {
         <p><strong>Analysis Breakdown:</strong></p>
         <p>- Recent 10 Game Avg: <span className="font-mono">{data.analysis.recent_avg}</span></p>
         <p>- Last 4 vs Opponent Avg: <span className="font-mono">{data.analysis.vs_opponent_avg}</span></p>
+        <p>- Home Avg (Last 10): <span className="font-mono">{data.analysis.home_avg}</span></p>
+        <p>- Away Avg (Last 10): <span className="font-mono">{data.analysis.away_avg}</span></p>
         <p>- Games in Analysis Pool: <span className="font-mono">{data.analysis.games_in_pool}</span></p>
       </div>
       {isLoggedIn && (
         <div className="mt-6 space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-400 mb-2">Betting Line</label>
-              <input
-                type="number"
-                value={line}
-                onChange={(e) => setLine(e.target.value)}
-                className="w-full p-3 bg-gray-700 border border-gray-600 rounded-md shadow-sm focus:ring-green-500 focus:border-green-500 transition"
-                placeholder="Enter line (e.g., 25.5)"
-              />
+            <div className="flex gap-4 items-end">
+              <div className="flex-grow">
+                <label className="block text-sm font-medium text-gray-400 mb-2">Betting Line</label>
+                <input
+                  type="number"
+                  value={line}
+                  onChange={(e) => setLine(e.target.value)}
+                  className="w-full p-3 bg-gray-700 border border-gray-600 rounded-md shadow-sm focus:ring-green-500 focus:border-green-500 transition"
+                  placeholder="e.g., 25.5"
+                />
+              </div>
+              {/* --- NEW: Over/Under Buttons --- */}
+              <div className="flex rounded-md shadow-sm">
+                  <button onClick={() => setBetDirection('OVER')} className={`px-4 py-3 border-gray-600 border rounded-l-md transition ${betDirection === 'OVER' ? 'bg-green-500 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>
+                    Over
+                  </button>
+                  <button onClick={() => setBetDirection('UNDER')} className={`px-4 py-3 border-gray-600 border rounded-r-md transition ${betDirection === 'UNDER' ? 'bg-red-500 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>
+                    Under
+                  </button>
+              </div>
             </div>
             <button
               onClick={onTrackBet}
@@ -200,6 +213,7 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
   const [selectedProp, setSelectedProp] = useState('points');
   const [projection, setProjection] = useState(null);
   const [line, setLine] = useState('');
+  const [betDirection, setBetDirection] = useState('OVER'); // NEW: State for Over/Under
 
   const handleGetProjection = async () => {
     if (!selectedPlayer || !selectedTeam || !selectedProp) {
@@ -228,7 +242,7 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
     const propTypeMap = {
       points: "PTS",
       rebounds: "REB",
-      assists: "AST"
+      assists: "AST",
     };
 
     const payload = {
@@ -236,18 +250,18 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
       basketball_game_id: null,
       prop_type: propTypeMap[selectedProp],
       line: parseFloat(line),
-      direction: 'OVER',
+      direction: betDirection, // NEW: Send selected direction
     };
 
     try {
       await api.post('/bets', payload);
-      alert("Bet tracked successfully!");
-      onBetTracked(); // Trigger the refresh in the parent
+      alert("Bet successfully tracked!");
+      onBetTracked(); // NEW: Refresh bet history
       setProjection(null);
       setLine('');
     } catch (error) {
-      console.error("Bet tracking error:", error.response?.data || error.message);
-      alert("Failed to track bet. Please try again.");
+      console.error("Error tracking bet:", error.response?.data || error.message);
+      alert("Failed to track bet.");
     }
   };
 
@@ -273,19 +287,19 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
         </button>
       </div>
       {error && <p className="text-red-400 text-center mt-4">{error}</p>}
-      {projection && <ProjectionDisplay data={projection} onTrackBet={handleTrackBet} isLoggedIn={isLoggedIn} line={line} setLine={setLine} />}
+      {projection && <ProjectionDisplay data={projection} onTrackBet={handleTrackBet} isLoggedIn={isLoggedIn} line={line} setLine={setLine} betDirection={betDirection} setBetDirection={setBetDirection} />}
     </main>
   );
 };
 
-const BetHistoryPage = ({ refreshTrigger }) => {
+const BetHistoryPage = ({ refreshKey }) => {
   const [bets, setBets] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchBets = async () => {
-      setLoading(true);
       try {
+        setLoading(true);
         const response = await api.get('/bets/me');
         setBets(response.data);
       } catch (error) {
@@ -294,8 +308,10 @@ const BetHistoryPage = ({ refreshTrigger }) => {
         setLoading(false);
       }
     };
-    fetchBets();
-  }, [refreshTrigger]); // This useEffect will now re-run whenever refreshTrigger changes
+    if (localStorage.getItem('authToken')) {
+      fetchBets();
+    }
+  }, [refreshKey]); // NEW: Refetch when refreshKey changes
 
   if (loading) return <p>Loading bet history...</p>;
 
@@ -308,7 +324,7 @@ const BetHistoryPage = ({ refreshTrigger }) => {
         <ul className="space-y-4">
           {bets.map(bet => (
             <li key={bet.id} className="bg-gray-700 p-4 rounded-md">
-              <p className="font-semibold">{bet.player_name}</p>
+              <p className="font-semibold">{bet.player_name} vs {bet.opponent_name}</p>
               <p className="text-lg">{bet.prop_type} {bet.direction} {bet.line}</p>
               <p className="text-sm text-gray-400">Status: {bet.status}</p>
             </li>
@@ -330,14 +346,16 @@ function App() {
   const [token, setToken] = useState(localStorage.getItem('authToken'));
   const [authMode, setAuthMode] = useState(null);
   const [currentPage, setCurrentPage] = useState('projections');
-  const [betHistoryRefresh, setBetHistoryRefresh] = useState(0); // This is our new refresh trigger
+  const [betHistoryRefreshKey, setBetHistoryRefreshKey] = useState(0); // NEW: Key for refreshing history
 
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
         setLoading(true);
-        const teamsResponse = await api.get('/teams');
-        const playersResponse = await api.get('/players');
+        const [teamsResponse, playersResponse] = await Promise.all([
+          api.get('/teams'),
+          api.get('/players')
+        ]);
         const sortedPlayers = playersResponse.data.sort((a, b) => a.full_name.localeCompare(b.full_name));
         setTeams(teamsResponse.data);
         setPlayers(sortedPlayers);
@@ -362,8 +380,8 @@ function App() {
   };
   
   const handleBetTracked = () => {
-    setBetHistoryRefresh(prev => prev + 1); // Increment the trigger to force a re-fetch
-  };
+      setBetHistoryRefreshKey(prevKey => prevKey + 1);
+  }
 
   return (
     <div className="min-h-screen bg-gray-900 text-white p-4 sm:p-8">
@@ -393,7 +411,7 @@ function App() {
         <AuthModal mode={authMode} setMode={setAuthMode} onLogin={handleLogin} />
 
         {currentPage === 'projections' && <ProjectionPage teams={teams} players={players} loading={loading} error={error} setError={setError} isLoggedIn={!!token} onBetTracked={handleBetTracked} />}
-        {currentPage === 'history' && token && <BetHistoryPage refreshTrigger={betHistoryRefresh} />}
+        {currentPage === 'history' && token && <BetHistoryPage refreshKey={betHistoryRefreshKey} />}
 
       </div>
     </div>
@@ -401,3 +419,4 @@ function App() {
 }
 
 export default App;
+
