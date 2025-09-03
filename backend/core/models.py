@@ -72,3 +72,5 @@ class Bet(Base):
     created_at = Column(DateTime, server_default=func.now())
 
     user = relationship("User", back_populates="bets")
+    player = relationship("Player", primaryjoin="Bet.basketball_player_id==Player.id")
+    game = relationship("Game", primaryjoin="Bet.basketball_game_id==Game.id")

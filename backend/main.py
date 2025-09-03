@@ -8,38 +8,28 @@ from sqlalchemy.orm import Session, joinedload
 from typing import List
 from datetime import datetime, timedelta
 
-# Import security components
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError, jwt
-
-# Import the CORS middleware
 from fastapi.middleware.cors import CORSMiddleware
 
-# Add the parent directory to the path to allow imports from sibling folders
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-# Import database components and models
 from database.base import Base
 from database.db_updater import SessionLocal, engine
 from basketball.models import Player, Team, Game, PlayerGameStats
-from core.models import User, Bet # Import User and Bet models
+from core.models import User, Bet
 from core.projection_engine import get_player_projection
 from core.security import verify_password, get_password_hash, create_access_token, SECRET_KEY, ALGORITHM
+from core.schemas import PlayerBase, TeamBase, ProjectionResponse, UserCreate, Token, BetCreate, BetOut
 
-# Import Pydantic models for request/response validation
-from core.schemas import PlayerBase, TeamBase, ProjectionResponse, UserCreate, Token, BetCreate, BetBase
-
-# Create all database tables (if they don't exist)
 Base.metadata.create_all(bind=engine)
 
-# Initialize the FastAPI app
 app = FastAPI(
     title="Field Day Sports API",
     description="API for calculating sports betting projections.",
     version="1.0.0"
 )
 
-# Add and configure CORS middleware
 origins = ["http://localhost", "http://localhost:5173"]
 app.add_middleware(
     CORSMiddleware,
@@ -49,7 +39,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- Dependency Injection & Security ---
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 def get_db():
@@ -77,17 +66,12 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
         raise credentials_exception
     return user
 
-# --- API Endpoints ---
-
 @app.get("/")
 def read_root():
     return {"message": "Welcome to the Field Day Sports API"}
 
-# --- User and Authentication Endpoints ---
-
 @app.post("/users/signup", status_code=status.HTTP_201_CREATED)
 def create_user(user: UserCreate, db: Session = Depends(get_db)):
-    """Creates a new user."""
     db_user = db.query(User).filter(User.email == user.email).first()
     if db_user:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -100,7 +84,6 @@ def create_user(user: UserCreate, db: Session = Depends(get_db)):
 
 @app.post("/token", response_model=Token)
 async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    """Logs in a user and returns a JWT token."""
     user = db.query(User).filter(User.email == form_data.username).first()
     if not user or not verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
@@ -111,12 +94,10 @@ async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(
     access_token = create_access_token(data={"sub": user.email})
     return {"access_token": access_token, "token_type": "bearer"}
 
-# --- Bet Tracking Endpoints ---
-
-@app.post("/bets", response_model=BetBase, status_code=status.HTTP_201_CREATED)
+@app.post("/bets", response_model=BetOut, status_code=status.HTTP_201_CREATED)
 def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """Saves a new bet to the current user's history."""
-    new_bet = Bet(
+    """Creates a new bet for the logged-in user."""
+    db_bet = Bet(
         user_id=current_user.id,
         sport='BASKETBALL',
         basketball_player_id=bet.basketball_player_id,
@@ -126,35 +107,36 @@ def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: U
         direction=bet.direction,
         odds=bet.odds
     )
-    db.add(new_bet)
+    db.add(db_bet)
     db.commit()
-    db.refresh(new_bet)
-    return new_bet
+    db.refresh(db_bet)
 
-@app.get("/bets/me", response_model=List[BetBase])
+    # Eagerly load the relationships to return the names
+    player = db.query(Player).filter(Player.id == db_bet.basketball_player_id).first()
+    opponent_name = "N/A" # Default opponent name
+
+    return BetOut(
+        **db_bet.__dict__,
+        player_name=player.full_name if player else "Unknown Player",
+        opponent_name=opponent_name 
+    )
+
+@app.get("/bets/me", response_model=List[BetOut])
 def read_user_bets(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """Retrieves all bets for the currently logged-in user with player and team names."""
-    # Join with Player and Game tables to get the names
     bets = db.query(Bet).filter(Bet.user_id == current_user.id).options(
-        joinedload(Bet.player), 
-        joinedload(Bet.game).joinedload(Game.away_team) # Eagerly load related data
-    ).all()
+        joinedload(Bet.player)
+    ).order_by(Bet.created_at.desc()).all()
     
-    # Manually populate the names in the response
     response_bets = []
     for bet in bets:
-        # Use .model_dump() for Pydantic v2
-        bet_data = BetBase.model_validate(bet)
+        bet_out = BetOut.model_validate(bet)
         if bet.player:
-            bet_data.player_name = bet.player.full_name
-        if bet.game and bet.game.away_team: # Assuming away_team is the opponent for now
-            bet_data.opponent_name = bet.game.away_team.full_name
-        response_bets.append(bet_data)
+            bet_out.player_name = bet.player.full_name
+        # Note: Opponent logic is simplified for now as projections don't require a specific game
+        bet_out.opponent_name = "N/A"
+        response_bets.append(bet_out)
         
     return response_bets
-
-
-# --- Existing Endpoints ---
 
 @app.get("/players", response_model=List[PlayerBase])
 def get_all_players(db: Session = Depends(get_db)):

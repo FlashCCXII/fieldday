@@ -6,12 +6,10 @@ import axios from 'axios';
 const API_URL = 'http://127.0.0.1:8000';
 
 // --- API Service ---
-// Centralize API calls and handle authentication tokens.
 const api = axios.create({
   baseURL: API_URL,
 });
 
-// This ensures that the most recent token is used for every request.
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('authToken');
   if (token) {
@@ -37,7 +35,7 @@ const SearchableInput = ({ label, options, onSelect, disabled }) => {
       setFilteredOptions(
         options.filter(option =>
           option.full_name.toLowerCase().includes(lowercasedTerm)
-        ).slice(0, 10) // Limit to 10 suggestions for performance
+        ).slice(0, 10)
       );
     } else {
       setFilteredOptions([]);
@@ -196,12 +194,12 @@ const AuthModal = ({ mode, setMode, onLogin }) => {
 
 // --- Page Components ---
 
-const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn }) => {
+const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, onBetTracked }) => {
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [selectedTeam, setSelectedTeam] = useState(null);
   const [selectedProp, setSelectedProp] = useState('points');
   const [projection, setProjection] = useState(null);
-  const [line, setLine] = useState(''); // State for the betting line input
+  const [line, setLine] = useState('');
 
   const handleGetProjection = async () => {
     if (!selectedPlayer || !selectedTeam || !selectedProp) {
@@ -225,37 +223,31 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn }
   };
 
   const handleTrackBet = async () => {
-    if (!selectedPlayer || !selectedProp || !line) {
-      console.log("Missing required fields:", { selectedPlayer, selectedProp, line });
-      return;
-    }
+    if (!selectedPlayer || !selectedProp || !line) return;
 
     const propTypeMap = {
       points: "PTS",
       rebounds: "REB",
-      assists: "ASSISTS"
+      assists: "AST"
     };
 
     const payload = {
-      player_id: selectedPlayer.id,
-      game_id: null, // game_id is optional
+      basketball_player_id: selectedPlayer.id,
+      basketball_game_id: null,
       prop_type: propTypeMap[selectedProp],
       line: parseFloat(line),
-      direction: 'OVER', // Placeholder direction
+      direction: 'OVER',
     };
 
-    console.log("Sending bet payload:", payload);
-
     try {
-      const response = await api.post('/bets', payload);
-      console.log("Bet response:", response.data);
-      alert("Bet successfully tracked!");
-      // Optionally reset state after tracking
+      await api.post('/bets', payload);
+      alert("Bet tracked successfully!");
+      onBetTracked(); // Trigger the refresh in the parent
       setProjection(null);
       setLine('');
     } catch (error) {
-      console.error("Error tracking bet:", error.response?.data || error.message);
-      alert("Failed to track bet.");
+      console.error("Bet tracking error:", error.response?.data || error.message);
+      alert("Failed to track bet. Please try again.");
     }
   };
 
@@ -286,12 +278,13 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn }
   );
 };
 
-const BetHistoryPage = () => {
+const BetHistoryPage = ({ refreshTrigger }) => {
   const [bets, setBets] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchBets = async () => {
+      setLoading(true);
       try {
         const response = await api.get('/bets/me');
         setBets(response.data);
@@ -302,7 +295,7 @@ const BetHistoryPage = () => {
       }
     };
     fetchBets();
-  }, []);
+  }, [refreshTrigger]); // This useEffect will now re-run whenever refreshTrigger changes
 
   if (loading) return <p>Loading bet history...</p>;
 
@@ -315,7 +308,7 @@ const BetHistoryPage = () => {
         <ul className="space-y-4">
           {bets.map(bet => (
             <li key={bet.id} className="bg-gray-700 p-4 rounded-md">
-              <p className="font-semibold">{bet.player_name || `Player ID: ${bet.player_id}`}</p>
+              <p className="font-semibold">{bet.player_name}</p>
               <p className="text-lg">{bet.prop_type} {bet.direction} {bet.line}</p>
               <p className="text-sm text-gray-400">Status: {bet.status}</p>
             </li>
@@ -335,8 +328,9 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [token, setToken] = useState(localStorage.getItem('authToken'));
-  const [authMode, setAuthMode] = useState(null); // 'login' or 'signup'
+  const [authMode, setAuthMode] = useState(null);
   const [currentPage, setCurrentPage] = useState('projections');
+  const [betHistoryRefresh, setBetHistoryRefresh] = useState(0); // This is our new refresh trigger
 
   useEffect(() => {
     const fetchInitialData = async () => {
@@ -366,6 +360,10 @@ function App() {
     setToken(null);
     setCurrentPage('projections');
   };
+  
+  const handleBetTracked = () => {
+    setBetHistoryRefresh(prev => prev + 1); // Increment the trigger to force a re-fetch
+  };
 
   return (
     <div className="min-h-screen bg-gray-900 text-white p-4 sm:p-8">
@@ -394,8 +392,8 @@ function App() {
         
         <AuthModal mode={authMode} setMode={setAuthMode} onLogin={handleLogin} />
 
-        {currentPage === 'projections' && <ProjectionPage teams={teams} players={players} loading={loading} error={error} setError={setError} isLoggedIn={!!token} />}
-        {currentPage === 'history' && token && <BetHistoryPage />}
+        {currentPage === 'projections' && <ProjectionPage teams={teams} players={players} loading={loading} error={error} setError={setError} isLoggedIn={!!token} onBetTracked={handleBetTracked} />}
+        {currentPage === 'history' && token && <BetHistoryPage refreshTrigger={betHistoryRefresh} />}
 
       </div>
     </div>

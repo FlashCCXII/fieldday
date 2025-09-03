@@ -1,117 +1,112 @@
 # core/projection_engine.py
-# This file contains the core logic for calculating player stat projections.
+# This file contains the core logic for calculating player projections.
+# This is the final, corrected version with accurate query logic.
 
-import pandas as pd
-from sqlalchemy.orm import Session
-from datetime import datetime, timedelta
+import statistics
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import desc, func, or_
 
-# Import our database models
+# Import all models to ensure relationships are clear
 from basketball.models import Player, Team, Game, PlayerGameStats
+from core.models import User, Bet
 
-def calculate_game_score(row: pd.Series) -> float:
-    """
-    Calculates the Hollinger Game Score from a series of player stats.
-    Formula: PTS + 0.4*FGM - 0.7*FGA - 0.4*(FTA - FTM) + 0.7*OREB + 0.3*DREB + STL + 0.7*AST + 0.7*BLK - 0.4*PF - TOV
-    """
-    try:
-        # We need to get all the components from the row.
-        # The Kaggle dataset uses 'rebounds' for total, so we'll estimate OREB/DREB.
-        # A common estimate is that 30% of rebounds are offensive.
-        oreb = row.get('rebounds', 0) * 0.3 
-        dreb = row.get('rebounds', 0) * 0.7
+VALID_STATS = {
+    "points": "points",
+    "rebounds": "rebounds",
+    "assists": "assists",
+}
 
-        score = (
-            row.get('points', 0) +
-            (0.4 * row.get('field_goals_made', 0)) -
-            (0.7 * row.get('field_goals_attempted', 0)) -
-            (0.4 * (row.get('free_throws_attempted', 0) - row.get('free_throws_made', 0))) +
-            (0.7 * oreb) +
-            (0.3 * dreb) +
-            row.get('steals', 0) +
-            (0.7 * row.get('assists', 0)) +
-            (0.7 * row.get('blocks', 0)) -
-            (0.4 * 0) - # Personal Fouls not in this dataset, so we use 0
-            row.get('turnovers', 0)
-        )
-        return round(score, 2)
-    except Exception:
+def calculate_game_score(stats: PlayerGameStats) -> float:
+    """Calculates the Hollinger Game Score for a single game stat line."""
+    if not stats:
         return 0.0
+    
+    # Use .get() with a default of 0 to handle any missing stats gracefully
+    pts = getattr(stats, 'points', 0) or 0
+    fgm = getattr(stats, 'field_goals_made', 0) or 0
+    fga = getattr(stats, 'field_goals_attempted', 0) or 0
+    fta = getattr(stats, 'free_throws_attempted', 0) or 0
+    ftm = getattr(stats, 'free_throws_made', 0) or 0
+    orb = getattr(stats, 'rebounds_offensive', 0) or 0
+    drb = getattr(stats, 'rebounds_defensive', 0) or 0
+    stl = getattr(stats, 'steals', 0) or 0
+    ast = getattr(stats, 'assists', 0) or 0
+    blk = getattr(stats, 'blocks', 0) or 0
+    pf = getattr(stats, 'fouls_personal', 0) or 0
+    tov = getattr(stats, 'turnovers', 0) or 0
+
+    score = (pts + (0.4 * fgm) - (0.7 * fga) - (0.4 * (fta - ftm)) +
+             (0.7 * orb) + (0.3 * drb) + stl + (0.7 * ast) +
+             (0.7 * blk) - (0.4 * pf) - tov)
+             
+    return round(score, 2)
 
 def get_player_projection(db: Session, player_id: int, opponent_team_id: int, prop_type: str):
     """
-    Calculates a weighted projection for a given player, opponent, and stat.
+    Projection = weighted avg of recent form (last 10) and last 4 vs opponent, with simple bounds.
+    - Recent 10 = player's last 10 games by game_date (no team restriction)
+    - Vs Opponent = player's last 4 games where opponent_team_id was either home or away team
     """
-    print(f"Calculating projection for player {player_id} vs team {opponent_team_id} for prop '{prop_type}'...")
+    stat_col = VALID_STATS.get((prop_type or "").lower())
+    if not stat_col or not hasattr(PlayerGameStats, stat_col):
+        return {"error": f"Invalid prop_type '{prop_type}'. Use one of: {', '.join(VALID_STATS)}"}
 
-    # --- Step 1: Query all historical game stats for the player ---
-    player_stats_query = db.query(PlayerGameStats).filter(PlayerGameStats.player_id == player_id)
-    all_stats_df = pd.read_sql(player_stats_query.statement, db.bind)
+    # --- Recent 10 (order by actual game date, then limit) ---
+    recent_games_stats = (
+    db.query(PlayerGameStats)
+    .join(Game, PlayerGameStats.game_id == Game.id)
+    .filter(PlayerGameStats.player_id == player_id)
+    .filter(PlayerGameStats.minutes_played > 0)  # ✅ exclude DNP/0-min games
+    .order_by(desc(Game.game_date))
+    .limit(10)
+    .all()
+    )
+    if not recent_games_stats:
+        return {"error": f"No recent game data found for player ID {player_id}"}
 
-    if all_stats_df.empty:
-        return {"error": "No historical data found for this player."}
+    # --- Last 4 vs Opponent (independent of player's current team) ---
+    opponent_games_stats = (
+        db.query(PlayerGameStats)
+        .join(Game, PlayerGameStats.game_id == Game.id)
+        .filter(PlayerGameStats.player_id == player_id)
+        .filter(or_(Game.home_team_id == opponent_team_id, Game.away_team_id == opponent_team_id))
+        # Optional: same DNP exclusion as above if needed
+        # .filter((PlayerGameStats.minutes_played.is_(None)) | (PlayerGameStats.minutes_played > 0))
+        .order_by(desc(Game.game_date))
+        .limit(4)
+        .all()
+    )
 
-    # --- Step 2: Separate the data into relevant buckets ---
-    
-    # Bucket 1: Recent Performance (last 10 games)
-    recent_games_df = all_stats_df.sort_values(by='game_id', ascending=False).head(10)
+    # --- Calculate Averages ---
+    get_stat = lambda s: getattr(s, stat_col, 0) or 0
 
-    # Bucket 2: Performance vs. Specific Opponent
-    # We need to join with the 'games' table to find the opponent
-    games_query = db.query(Game)
-    games_df = pd.read_sql(games_query.statement, db.bind)
-    
-    # Merge the player's stats with game data to find the opponent
-    merged_df = pd.merge(all_stats_df, games_df, left_on='game_id', right_on='id')
-    
-    # Find games where the opponent matches
-    vs_opponent_df = merged_df[
-        ((merged_df['home_team_id'] == opponent_team_id) | (merged_df['away_team_id'] == opponent_team_id))
-    ]
-    
-    # --- New: Limit to the last 4 games against this opponent ---
-    vs_opponent_df = vs_opponent_df.sort_values(by='game_id', ascending=False).head(4)
+    recent_values = [get_stat(s) for s in recent_games_stats]
+    recent_avg = round(statistics.mean(recent_values), 2) if recent_values else 0.0
 
-    # --- Step 3: Calculate the weighted average ---
-    
-    # Define our weights
-    recent_game_weight = 0.60  # 60%
-    vs_opponent_weight = 0.40  # 40%
+    opp_values = [get_stat(s) for s in opponent_games_stats]
+    vs_opponent_avg = round(statistics.mean(opp_values), 2) if opp_values else "N/A"
 
-    # Get the average stat from each bucket
-    recent_avg = recent_games_df[prop_type].mean()
-    opponent_avg = vs_opponent_df[prop_type].mean()
-
-    # Handle cases where there's no data in a bucket (e.g., never played the opponent)
-    if pd.isna(opponent_avg) or opponent_avg == 0:
-        # If no history vs opponent, base projection entirely on recent performance
-        projected_stat = recent_avg
+    # --- Weighted projection ---
+    if isinstance(vs_opponent_avg, (int, float)) and vs_opponent_avg > 0:
+        projected = (recent_avg * 0.6) + (vs_opponent_avg * 0.4)
     else:
-        # Calculate the final weighted projection
-        projected_stat = (recent_avg * recent_game_weight) + (opponent_avg * vs_opponent_weight)
+        projected = recent_avg
 
-    # --- Step 4: Calculate Upper and Lower Bounds using Game Score ---
-    
-    # Combine the dataframes used for the projection
-    projection_pool_df = pd.concat([recent_games_df, vs_opponent_df]).drop_duplicates()
-    
-    # Calculate Game Score for each game in the pool
-    projection_pool_df['game_score'] = projection_pool_df.apply(calculate_game_score, axis=1)
-    
-    # Calculate the standard deviation of the game scores
-    game_score_std_dev = projection_pool_df['game_score'].std()
-    
-    # A simple way to estimate bounds: use a fraction of the standard deviation
-    # We can refine this logic later
-    bound_modifier = game_score_std_dev * 0.25 
+    # --- Bounds from recent-game stdev ---
+    stdev = statistics.stdev(recent_values) if len(recent_values) > 1 else 0
+    lower = projected - (stdev * 0.75)
+    upper = projected + (stdev * 0.75)
 
     return {
-        "projected_stat": round(projected_stat, 2),
-        "upper_bound": round(projected_stat + bound_modifier, 2),
-        "lower_bound": round(max(0, projected_stat - bound_modifier), 2), # Ensure lower bound isn't negative
+        "projected_stat": round(projected, 2),
+        "upper_bound": round(upper, 2),
+        "lower_bound": round(lower, 2),
         "analysis": {
-            "recent_avg": round(recent_avg, 2),
-            "vs_opponent_avg": round(opponent_avg, 2) if not pd.isna(opponent_avg) else "N/A",
-            "games_in_pool": len(projection_pool_df)
-        }
+            "recent_avg": recent_avg,
+            "vs_opponent_avg": vs_opponent_avg,
+            "home_avg": round(statistics.mean([get_stat(s) for s in recent_games_stats if getattr(s, "is_home", None)]), 2) if any(getattr(s, "is_home", None) for s in recent_games_stats) else "N/A",
+            "away_avg": round(statistics.mean([get_stat(s) for s in recent_games_stats if getattr(s, "is_home", None) is False]), 2) if any(getattr(s, "is_home", None) is False for s in recent_games_stats) else "N/A",
+            "games_in_pool": len(recent_values) + len(opp_values),
+        },
     }
 

@@ -11,6 +11,8 @@ from sqlalchemy import (
     Boolean
 )
 from database.base import Base
+from sqlalchemy.orm import relationship
+
 
 # --- Mapped Database Tables ---
 
@@ -23,6 +25,11 @@ class Team(Base):
     nickname = Column(String)
     city = Column(String)
     year_founded = Column(Integer)
+    
+    home_games = relationship("Game", foreign_keys="[Game.home_team_id]", back_populates="home_team")
+    away_games = relationship("Game", foreign_keys="[Game.away_team_id]", back_populates="away_team")
+    stats = relationship("PlayerGameStats", back_populates="team")
+
 
 class Player(Base):
     __tablename__ = "basketball_players"
@@ -32,26 +39,34 @@ class Player(Base):
     first_name = Column(String)
     last_name = Column(String)
 
+    stats = relationship("PlayerGameStats", back_populates="player")
+
 class Game(Base):
     __tablename__ = "basketball_games"
-
     id = Column(Integer, primary_key=True)
     game_date = Column(Date, nullable=False, index=True)
-    
+
     home_team_id = Column(Integer, ForeignKey("basketball_teams.id"))
     away_team_id = Column(Integer, ForeignKey("basketball_teams.id"))
-    
+
     home_team_score = Column(Integer)
     away_team_score = Column(Integer)
+
+    home_team = relationship("Team", foreign_keys=[home_team_id], back_populates="home_games")
+    away_team = relationship("Team", foreign_keys=[away_team_id], back_populates="away_games")
+    
+    stats = relationship("PlayerGameStats", back_populates="game")
 
 
 class PlayerGameStats(Base):
     __tablename__ = "basketball_player_game_stats"
 
-    # This table has no single primary key in the CSV, so we'll create one.
     id = Column(Integer, primary_key=True, autoincrement=True)
     player_id = Column(Integer, ForeignKey("basketball_players.id"), index=True)
     game_id = Column(Integer, ForeignKey("basketball_games.id"), index=True)
+    team_id = Column(Integer, ForeignKey("basketball_teams.id"), index=True) # Which team the player played FOR in this game
+    
+    is_home = Column(Boolean, default=False)
     
     points = Column(Integer)
     rebounds = Column(Integer)
@@ -65,4 +80,10 @@ class PlayerGameStats(Base):
     three_pointers_made = Column(Integer)
     free_throws_attempted = Column(Integer)
     free_throws_made = Column(Integer)
-    minutes_played = Column(Integer)
+    fouls_personal = Column(Integer)
+    minutes_played = Column(Float)
+
+    player = relationship("Player", back_populates="stats")
+    game = relationship("Game", back_populates="stats")
+    team = relationship("Team", back_populates="stats")
+

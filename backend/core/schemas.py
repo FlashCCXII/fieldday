@@ -3,7 +3,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, Dict, Any, List
-from .models import PropType, BetDirection, BetStatus # Import enums
+from .models import PropType, BetDirection, BetStatus
 
 # --- Base Models for Database Objects ---
 
@@ -18,7 +18,7 @@ class TeamBase(BaseModel):
     abbreviation: str
     model_config = ConfigDict(from_attributes=True)
 
-# --- New Models for Users and Authentication ---
+# --- Models for Users and Authentication ---
 
 class UserCreate(BaseModel):
     email: str
@@ -31,29 +31,29 @@ class Token(BaseModel):
 class TokenData(BaseModel):
     email: Optional[str] = None
 
-# --- New Models for Bet Tracking ---
+# --- Models for Bet Tracking ---
 
 class BetCreate(BaseModel):
-    player_id: int = Field(..., alias='basketball_player_id')
-    game_id: Optional[int] = Field(None, alias='basketball_game_id')
-    
+    """Schema for data sent FROM the frontend TO create a bet."""
+    basketball_player_id: int
+    basketball_game_id: Optional[int] = None
     prop_type: PropType
     line: float
     direction: BetDirection
     odds: Optional[int] = None
-    
-    model_config = ConfigDict(populate_by_name=True)
 
-class BetBase(BetCreate):
+class BetOut(BaseModel):
+    """Schema for data sent FROM the backend TO the frontend."""
     id: int
-    user_id: int
+    basketball_player_id: int
+    prop_type: PropType
+    line: float
+    direction: BetDirection
     status: BetStatus
-    
-    # --- FIX: Add fields to hold the full names for display ---
     player_name: Optional[str] = None
     opponent_name: Optional[str] = None
 
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(from_attributes=True)
 
 
 # --- Models for API Responses ---
