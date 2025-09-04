@@ -1,6 +1,7 @@
 # main.py
-# This file is the main entry point for the FastAPI backend server.
-# This version is fully updated to handle both player and team projections.
+# This is the final, fully-featured version of the FastAPI server.
+# It includes endpoints for player/team projections, user auth, and unified bet tracking.
+# This version is updated to pass the new is_home parameter to the projection engines.
 
 import sys
 import os
@@ -26,25 +27,26 @@ from database.db_updater import SessionLocal, engine
 from basketball.models import Player, Team, Game, PlayerGameStats, TeamGameStats
 from core.models import User, Bet
 from core.projection_engine import get_player_projection
-from core.team_projection_engine import get_team_projection # <-- Import new engine
+from core.team_projection_engine import get_team_projection
 from core.security import verify_password, get_password_hash, create_access_token, SECRET_KEY, ALGORITHM
 
-# Import Pydantic models
+# Import Pydantic models for request/response validation
 from core.schemas import (
-    PlayerBase, TeamBase, PlayerProjectionResponse, TeamProjectionResponse, # <-- Corrected imports
+    PlayerBase, TeamBase, PlayerProjectionResponse, TeamProjectionResponse,
     UserCreate, Token, BetCreate, BetOut
 )
 
-# Create all database tables
+# Create all database tables (if they don't exist)
 Base.metadata.create_all(bind=engine)
 
+# Initialize the FastAPI app
 app = FastAPI(
     title="Field Day Sports API",
     description="API for calculating sports betting projections.",
     version="1.0.0"
 )
 
-# Configure CORS
+# Add and configure CORS middleware
 origins = ["http://localhost", "http://localhost:5173"]
 app.add_middleware(
     CORSMiddleware,
@@ -54,7 +56,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- Dependencies & Security ---
+# --- Dependency Injection & Security ---
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 def get_db():
@@ -73,14 +75,22 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         email: str = payload.get("sub")
-        if email is None: raise credentials_exception
+        if email is None:
+            raise credentials_exception
     except JWTError:
         raise credentials_exception
     user = db.query(User).filter(User.email == email).first()
-    if user is None: raise credentials_exception
+    if user is None:
+        raise credentials_exception
     return user
 
 # --- API Endpoints ---
+
+@app.get("/")
+def read_root():
+    return {"message": "Welcome to the Field Day Sports API"}
+
+# --- User and Authentication Endpoints ---
 
 @app.post("/users/signup", status_code=status.HTTP_201_CREATED)
 def create_user(user: UserCreate, db: Session = Depends(get_db)):
@@ -106,10 +116,12 @@ async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(
     access_token = create_access_token(data={"sub": user.email})
     return {"access_token": access_token, "token_type": "bearer"}
 
+# --- Bet Tracking Endpoints ---
+
 @app.post("/bets", response_model=BetOut)
 def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    bet_data = bet.model_dump(by_alias=True)
-    new_bet = Bet(**bet_data, user_id=current_user.id)
+    bet_data = bet.model_dump(by_alias=True, exclude_unset=True)
+    new_bet = Bet(**bet_data, user_id=current_user.id, sport="BASKETBALL")
     db.add(new_bet)
     db.commit()
     db.refresh(new_bet)
@@ -122,12 +134,16 @@ def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: U
         team = db.query(Team).filter(Team.id == new_bet.basketball_team_id).first()
         bet_response.team_name = team.full_name if team else "Unknown Team"
         
+    # Add opponent name for context in history
+    if new_bet.opponent_team_id:
+        opponent = db.query(Team).filter(Team.id == new_bet.opponent_team_id).first()
+        bet_response.opponent_name = opponent.full_name if opponent else "Unknown Opponent"
+
     return bet_response
 
 @app.get("/bets/me", response_model=List[BetOut])
 def read_user_bets(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     bets = db.query(Bet).filter(Bet.user_id == current_user.id).order_by(desc(Bet.created_at)).all()
-    
     response_bets = []
     for bet in bets:
         bet_response = BetOut.model_validate(bet)
@@ -137,38 +153,43 @@ def read_user_bets(db: Session = Depends(get_db), current_user: User = Depends(g
         if bet.basketball_team_id:
             team = db.query(Team).filter(Team.id == bet.basketball_team_id).first()
             bet_response.team_name = team.full_name if team else "Unknown Team"
+        if bet.opponent_team_id:
+            opponent = db.query(Team).filter(Team.id == bet.opponent_team_id).first()
+            bet_response.opponent_name = opponent.full_name if opponent else "Unknown Opponent"
         response_bets.append(bet_response)
-        
     return response_bets
+
+# --- Data Endpoints ---
 
 @app.get("/players", response_model=List[PlayerBase])
 def get_all_players(db: Session = Depends(get_db)):
-    five_years_ago = datetime.now().date() - timedelta(days=5*365)
+    five_years_ago = datetime.now().date() - timedelta(days=5 * 365)
     recent_player_ids = db.query(PlayerGameStats.player_id).join(Game).filter(Game.game_date >= five_years_ago).distinct()
     players = db.query(Player).filter(Player.id.in_(recent_player_ids)).all()
     return players
 
 @app.get("/teams", response_model=List[TeamBase])
 def get_all_teams(db: Session = Depends(get_db)):
-    CURRENT_NBA_ABBREVIATIONS = [
+    CURRENT_TEAMS_ABBREV = [
         'ATL', 'BOS', 'BKN', 'CHA', 'CHI', 'CLE', 'DAL', 'DEN', 'DET', 'GSW',
         'HOU', 'IND', 'LAC', 'LAL', 'MEM', 'MIA', 'MIL', 'MIN', 'NOP', 'NYK',
         'OKC', 'ORL', 'PHI', 'PHX', 'POR', 'SAC', 'SAS', 'TOR', 'UTA', 'WAS'
     ]
-    teams = db.query(Team).filter(func.trim(Team.abbreviation).in_(CURRENT_NBA_ABBREVIATIONS)).order_by(Team.full_name).all()
+    teams = db.query(Team).filter(func.trim(Team.abbreviation).in_(CURRENT_TEAMS_ABBREV)).order_by(Team.full_name).all()
     return teams
 
-@app.post("/projections", response_model=PlayerProjectionResponse) # <-- Corrected Response Model
-def create_player_projection(player_id: int, opponent_team_id: int, prop_type: str, db: Session = Depends(get_db)):
-    projection_data = get_player_projection(db, player_id, opponent_team_id, prop_type)
+# --- Projection Endpoints ---
+
+@app.post("/projections", response_model=PlayerProjectionResponse)
+def create_player_projection(player_id: int, opponent_team_id: int, prop_type: str, is_home: bool, line: Optional[float] = None, direction: Optional[str] = None, db: Session = Depends(get_db)):
+    projection_data = get_player_projection(db, player_id, opponent_team_id, prop_type, line, direction, is_home)
     if "error" in projection_data:
         raise HTTPException(status_code=404, detail=projection_data["error"])
     return projection_data
 
-# --- NEW: Endpoint for Team Projections ---
-@app.post("/team-projections", response_model=TeamProjectionResponse) # <-- Corrected Response Model
-def create_team_projection(team_id: int, opponent_team_id: int, prop_type: str, db: Session = Depends(get_db)):
-    projection_data = get_team_projection(db, team_id, opponent_team_id, prop_type)
+@app.post("/team-projections", response_model=TeamProjectionResponse)
+def create_team_projection(team_id: int, opponent_team_id: int, prop_type: str, is_home: bool, line: Optional[float] = None, direction: Optional[str] = None, db: Session = Depends(get_db)):
+    projection_data = get_team_projection(db, team_id, opponent_team_id, prop_type, line, direction, is_home)
     if "error" in projection_data:
         raise HTTPException(status_code=404, detail=projection_data["error"])
     return projection_data

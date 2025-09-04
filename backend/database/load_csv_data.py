@@ -1,9 +1,13 @@
 # database/load_csv_data.py
+# This is the final, corrected version of the data loader.
+# It populates all tables, including the new 'is_home' field.
+
 import os
 import sys
 import pandas as pd
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.exc import IntegrityError
 
 # Add the parent directory ('backend') to path to allow imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -25,7 +29,6 @@ GAMES_CSV = os.path.join(DATA_PATH, "Games.csv")
 PLAYER_STATS_CSV = os.path.join(DATA_PATH, "PlayerStatistics.csv")
 TEAM_STATS_CSV = os.path.join(DATA_PATH, "TeamStatistics.csv")
 
-
 # --- Functions ---
 
 def create_tables():
@@ -34,7 +37,6 @@ def create_tables():
     print("Creating new tables...")
     Base.metadata.create_all(bind=engine)
     print("Tables created successfully.\n")
-
 
 def load_teams(db_session):
     print("Loading teams from TeamHistories.csv...")
@@ -45,17 +47,21 @@ def load_teams(db_session):
         'HOU', 'IND', 'LAC', 'LAL', 'MEM', 'MIA', 'MIL', 'MIN', 'NOP', 'NYK',
         'OKC', 'ORL', 'PHI', 'PHX', 'POR', 'SAC', 'SAS', 'TOR', 'UTA', 'WAS'
     ]
-
+    
     teams_df['teamAbbrev'] = teams_df['teamAbbrev'].str.strip()
-    missing = set(CURRENT_TEAMS_ABBREV) - set(teams_df['teamAbbrev'])
-    if missing:
-        print(f"⚠️ WARNING: Missing {len(missing)} team(s): {missing}")
+    
+    # Filter for only the 30 current teams
+    teams_df = teams_df[teams_df['teamAbbrev'].isin(CURRENT_TEAMS_ABBREV)]
+    
+    # Get the most recent entry for each team to ensure correct names
+    teams_df = teams_df.sort_values('seasonActiveTill', ascending=False)
+    teams_df = teams_df.drop_duplicates(subset='teamAbbrev', keep='first')
+
+    if len(teams_df) != 30:
+         print(f"⚠️ WARNING: Found {len(teams_df)} teams, expected 30. Check abbreviations.")
     else:
         print("✅ All 30 teams loaded successfully.")
 
-    teams_df = teams_df[teams_df['teamAbbrev'].isin(CURRENT_TEAMS_ABBREV)]
-    teams_df = teams_df.sort_values('seasonActiveTill', ascending=False)
-    teams_df = teams_df.drop_duplicates(subset='teamAbbrev', keep='first')
     teams_df = teams_df.rename(columns={
         'teamId': 'id', 'teamName': 'nickname', 'teamCity': 'city',
         'teamAbbrev': 'abbreviation', 'seasonFounded': 'year_founded'
@@ -72,8 +78,10 @@ def load_players(db_session):
     print("Loading players from Players.csv...")
     players_df = pd.read_csv(PLAYERS_CSV)
     players_df.dropna(subset=['firstName', 'lastName'], inplace=True)
-    players_df['full_name'] = players_df['firstName'].str.strip() + ' ' + players_df['lastName'].str.strip()
+    
+    # Rename columns before creating the new 'full_name' column
     players_df = players_df.rename(columns={'personId': 'id', 'firstName': 'first_name', 'lastName': 'last_name'})
+    players_df['full_name'] = players_df['first_name'].str.strip() + ' ' + players_df['last_name'].str.strip()
     
     players_to_load = players_df[['id', 'full_name', 'first_name', 'last_name']]
     players_to_load.to_sql('basketball_players', con=engine, if_exists='append', index=False)
@@ -114,6 +122,9 @@ def load_player_stats(db_session, valid_game_ids):
         chunk['team_id'] = chunk['playerteamName'].str.strip().map(team_name_to_id)
         chunk = chunk.dropna(subset=['team_id'])
         chunk['team_id'] = chunk['team_id'].astype(int)
+        
+        # Add is_home column
+        chunk['is_home'] = chunk['home'] == 1
 
         chunk = chunk.rename(columns={
             'personId': 'player_id', 'gameId': 'game_id', 'points': 'points',
@@ -124,7 +135,7 @@ def load_player_stats(db_session, valid_game_ids):
             'freeThrowsMade': 'free_throws_made', 'numMinutes': 'minutes_played'
         })
 
-        stats_to_load = chunk[['player_id', 'game_id', 'team_id', 'points', 'rebounds', 'assists',
+        stats_to_load = chunk[['player_id', 'game_id', 'team_id', 'is_home', 'points', 'rebounds', 'assists',
                                'steals', 'blocks', 'turnovers', 'field_goals_attempted', 'field_goals_made',
                                'three_pointers_attempted', 'three_pointers_made', 'free_throws_attempted',
                                'free_throws_made', 'minutes_played']]
@@ -132,7 +143,6 @@ def load_player_stats(db_session, valid_game_ids):
         total_loaded += len(stats_to_load)
 
     print(f"Finished loading {total_loaded} player stats.\n")
-
 
 def load_team_stats(db_session, valid_game_ids):
     print("Loading team stats from TeamStatistics.csv... (This may take a few minutes)")
@@ -143,25 +153,20 @@ def load_team_stats(db_session, valid_game_ids):
         print(f"  - Processing chunk {i + 1}...")
         
         chunk = chunk[chunk['gameId'].isin(valid_game_ids)].copy()
+
+        # Add is_home column
+        chunk['is_home'] = chunk['home'] == 1
+        
         chunk = chunk.rename(columns={
-            'teamId': 'team_id',
-            'gameId': 'game_id',
-            'teamScore': 'points',
-            'opponentScore': 'opponent_points',
-            'assists': 'assists',
-            'reboundsTotal': 'rebounds',
-            'blocks': 'blocks',
-            'steals': 'steals',
-            'fieldGoalsAttempted': 'field_goals_attempted',
-            'fieldGoalsMade': 'field_goals_made',
-            'threePointersAttempted': 'three_pointers_attempted',
-            'threePointersMade': 'three_pointers_made',
-            'freeThrowsAttempted': 'free_throws_attempted',
-            'freeThrowsMade': 'free_throws_made',
+            'teamId': 'team_id', 'gameId': 'game_id', 'teamScore': 'points', 'opponentScore': 'opponent_points',
+            'assists': 'assists', 'reboundsTotal': 'rebounds', 'blocks': 'blocks', 'steals': 'steals',
+            'fieldGoalsAttempted': 'field_goals_attempted', 'fieldGoalsMade': 'field_goals_made',
+            'threePointersAttempted': 'three_pointers_attempted', 'threePointersMade': 'three_pointers_made',
+            'freeThrowsAttempted': 'free_throws_attempted', 'freeThrowsMade': 'free_throws_made',
             'turnovers': 'turnovers'
         })
         
-        insert_cols = ['team_id', 'game_id', 'points', 'opponent_points', 'assists', 'rebounds',
+        insert_cols = ['team_id', 'game_id', 'is_home', 'points', 'opponent_points', 'assists', 'rebounds',
                        'blocks', 'steals', 'field_goals_attempted', 'field_goals_made',
                        'three_pointers_attempted', 'three_pointers_made',
                        'free_throws_attempted', 'free_throws_made', 'turnovers']
@@ -187,3 +192,4 @@ if __name__ == "__main__":
         print(f"\nAn error occurred during data loading: {e}")
     finally:
         db.close()
+

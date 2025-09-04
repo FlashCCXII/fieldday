@@ -1,12 +1,15 @@
 # core/schemas.py
-# This file contains Pydantic models for data validation and serialization.
-# This version updates the analysis schema for spread projections.
+# This is the final, corrected version of the schemas file.
+# It makes the analysis fields optional to fix the validation error.
 
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, Dict, Any, List, Union
-from .models import PropType, BetDirection, BetStatus # Import enums
 
-# --- Base Models ---
+# Import enums
+from .models import PropType, BetDirection, BetStatus
+
+# --- Base Models for Database Objects ---
+
 class PlayerBase(BaseModel):
     id: int
     full_name: str
@@ -18,7 +21,8 @@ class TeamBase(BaseModel):
     abbreviation: str
     model_config = ConfigDict(from_attributes=True)
 
-# --- Users and Authentication ---
+# --- New Models for Users and Authentication ---
+
 class UserCreate(BaseModel):
     email: str
     password: str
@@ -30,35 +34,50 @@ class Token(BaseModel):
 class TokenData(BaseModel):
     email: Optional[str] = None
 
-# --- Bet Tracking ---
+# --- New Models for Bet Tracking ---
+
 class BetCreate(BaseModel):
     player_id: Optional[int] = Field(None, alias='basketball_player_id')
     team_id: Optional[int] = Field(None, alias='basketball_team_id')
-    prop_type: str
+    opponent_team_id: Optional[int] = None
+    
+    prop_type: str # Use string here for flexibility
     line: float
     direction: str
-    odds: Optional[int] = None
-    model_config = ConfigDict(populate_by_name=True, extra='ignore')
+    is_home: bool
+    
+    model_config = ConfigDict(populate_by_name=True)
 
 class BetOut(BaseModel):
     id: int
-    basketball_player_id: Optional[int] = None
-    basketball_team_id: Optional[int] = None
+    user_id: int
     prop_type: str
     line: float
     direction: str
     status: str
+    
+    basketball_player_id: Optional[int] = None
+    basketball_team_id: Optional[int] = None
+    opponent_team_id: Optional[int] = None
+
     player_name: Optional[str] = None
     team_name: Optional[str] = None
     opponent_name: Optional[str] = None
+
     model_config = ConfigDict(from_attributes=True)
 
-# --- Projections ---
+
+# --- Models for API Responses ---
+
+class Likelihood(BaseModel):
+    percentage: int
+    text: str
+
 class PlayerAnalysis(BaseModel):
     recent_avg: float
     vs_opponent_avg: Union[float, str]
-    home_avg: Union[float, str]
-    away_avg: Union[float, str]
+    home_avg: float
+    away_avg: float
     games_in_pool: int
 
 class PlayerProjectionResponse(BaseModel):
@@ -66,17 +85,22 @@ class PlayerProjectionResponse(BaseModel):
     upper_bound: float
     lower_bound: float
     analysis: PlayerAnalysis
+    likelihood: Optional[Likelihood] = None
 
 class TeamAnalysis(BaseModel):
-    recent_avg: Union[float, str]
-    vs_opponent_avg: Union[float, str]
-    # --- New optional fields for spread projections ---
+    # Make all fields optional to handle different prop types
+    recent_avg: Optional[Union[float, str]] = None
+    vs_opponent_avg: Optional[Union[float, str]] = None
+    home_avg: Optional[float] = None
+    away_avg: Optional[float] = None
+    games_in_pool: Optional[int] = None
     team_projected_score: Optional[float] = None
     opponent_projected_score: Optional[float] = None
-    games_in_pool: int
 
 class TeamProjectionResponse(BaseModel):
     projected_stat: float
     upper_bound: float
     lower_bound: float
     analysis: TeamAnalysis
+    likelihood: Optional[Likelihood] = None
+

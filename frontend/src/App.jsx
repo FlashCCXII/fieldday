@@ -1,8 +1,8 @@
 // src/App.jsx
-// Final version with a complete UI/UX overhaul.
-// Features a new sidebar layout, a modern dark theme, icons, and improved components.
+// Final version with a complete UI/UX overhaul and all features.
+// Includes Home/Away toggle, fixed state bugs, and redesigned Winner prop.
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 
 const API_URL = 'http://127.0.0.1:8000';
@@ -34,7 +34,6 @@ const LogoutIcon = () => (
         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line>
     </svg>
 );
-
 
 // --- Reusable UI Components ---
 
@@ -112,68 +111,73 @@ const SearchableInput = ({ label, options, onSelect, disabled, value }) => {
   );
 };
 
-const ProjectionDisplay = ({ data, onTrackBet, isLoggedIn, line, setLine, betDirection, setBetDirection, selectedProp }) => {
+const LikelihoodDisplay = ({ likelihood }) => {
+  if (!likelihood) return null;
+
+  const getLikelihoodColor = (text) => {
+    switch (text) {
+      case 'Near Guarantee': return 'bg-green-500';
+      case 'Likely': return 'bg-green-600';
+      case 'Possible': return 'bg-yellow-500';
+      case 'Unlikely': return 'bg-red-600';
+      default: return 'bg-gray-500';
+    }
+  };
+
+  return (
+    <div className="mt-6 text-center">
+        <p className="text-sm text-gray-400 uppercase tracking-wider mb-2">Likelihood to Hit</p>
+        <div className={`inline-flex items-center justify-center p-4 rounded-full ${getLikelihoodColor(likelihood.text)}`}>
+            <p className="text-3xl font-bold text-white">{likelihood.percentage}%</p>
+        </div>
+        <p className={`mt-2 font-semibold text-lg ${getLikelihoodColor(likelihood.text).replace('bg-', 'text-')}`}>{likelihood.text}</p>
+    </div>
+  )
+}
+
+
+const ProjectionDisplay = ({ data, onTrackBet, isLoggedIn }) => {
   if (!data) return null;
-  
-  const formattedProjectedStat = selectedProp === 'SPREAD' 
-    ? (data.projected_stat > 0 ? `+${data.projected_stat}` : data.projected_stat)
-    : data.projected_stat;
 
   return (
     <div className="mt-8 bg-gray-900 border border-gray-700 p-6 rounded-lg shadow-xl animate-fade-in">
-      <h3 className="text-xl font-bold text-center mb-6 text-indigo-400">Projection Result</h3>
+      {data.likelihood && <LikelihoodDisplay likelihood={data.likelihood} />}
+      <h3 className="text-xl font-bold text-center mt-6 mb-4 text-indigo-400">Projection Details</h3>
       <div className="grid grid-cols-3 gap-4 text-center">
         <div>
-          <p className="text-xs text-gray-400 uppercase tracking-wider">Lower Bound</p>
-          <p className="text-2xl font-semibold text-red-400">{data.lower_bound > 0 && selectedProp === 'SPREAD' ? `+${data.lower_bound}` : data.lower_bound}</p>
+          <p className="text-xs text-gray-400 uppercase tracking-wider">Bust Projection</p>
+          <p className="text-2xl font-semibold text-red-400">{data.lower_bound}</p>
         </div>
         <div className="border-l border-r border-gray-700">
           <p className="text-xs text-gray-400 uppercase tracking-wider">Projected Stat</p>
-          <p className="text-4xl font-bold text-indigo-400">{formattedProjectedStat}</p>
+          <p className="text-4xl font-bold text-indigo-400">{data.projected_stat}</p>
         </div>
         <div>
-          <p className="text-xs text-gray-400 uppercase tracking-wider">Upper Bound</p>
-          <p className="text-2xl font-semibold text-blue-400">{data.upper_bound > 0 && selectedProp === 'SPREAD' ? `+${data.upper_bound}`: data.upper_bound}</p>
+          <p className="text-xs text-gray-400 uppercase tracking-wider">Boom Projection</p>
+          <p className="text-2xl font-semibold text-blue-400">{data.upper_bound}</p>
         </div>
       </div>
       <div className="mt-6 border-t border-gray-700 pt-4 text-sm text-gray-300 space-y-2">
         <p className="font-semibold text-gray-400">Analysis Breakdown:</p>
-        {selectedProp === 'SPREAD' ? (
-          <>
-            <p>- Team Projected Score: <span className="font-mono text-indigo-300">{data.analysis.team_projected_score}</span></p>
-            <p>- Opponent Projected Score: <span className="font-mono text-indigo-300">{data.analysis.opponent_projected_score}</span></p>
-          </>
+        {data.analysis.team_projected_score !== undefined ? (
+            <>
+                <p>- Team Projected Score: <span className="font-mono text-indigo-300">{data.analysis.team_projected_score}</span></p>
+                <p>- Opponent Projected Score: <span className="font-mono text-indigo-300">{data.analysis.opponent_projected_score}</span></p>
+            </>
         ) : (
-          <>
-            <p>- Recent 10 Game Avg: <span className="font-mono text-indigo-300">{data.analysis.recent_avg}</span></p>
-            <p>- Last 4 vs Opponent Avg: <span className="font-mono text-indigo-300">{data.analysis.vs_opponent_avg}</span></p>
-            <p>- Home/Away Avg: <span className="font-mono text-indigo-300">{data.analysis.home_avg} / {data.analysis.away_avg}</span></p>
-            <p>- Games in Analysis Pool: <span className="font-mono text-indigo-300">{data.analysis.games_in_pool}</span></p>
-          </>
+            <>
+                <p>- Recent 10 Game Avg: <span className="font-mono text-indigo-300">{data.analysis.recent_avg}</span></p>
+                <p>- Last 4 vs Opponent Avg: <span className="font-mono text-indigo-300">{data.analysis.vs_opponent_avg}</span></p>
+                <p>- Home/Away Avg: <span className="font-mono text-indigo-300">{data.analysis.home_avg} / {data.analysis.away_avg}</span></p>
+                <p>- Games in Analysis Pool: <span className="font-mono text-indigo-300">{data.analysis.games_in_pool}</span></p>
+            </>
         )}
       </div>
       {isLoggedIn && (
-        <div className="mt-6 space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-400 mb-2">Betting Line</label>
-              <div className="flex gap-2">
-                 <input
-                    type="number"
-                    value={line}
-                    onChange={(e) => setLine(e.target.value)}
-                    className="flex-grow p-3 bg-gray-800 border border-gray-700 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 transition"
-                    placeholder="e.g., 25.5"
-                  />
-                  <div className="flex rounded-lg shadow-sm">
-                    <button onClick={() => setBetDirection('OVER')} className={`px-4 py-2 rounded-l-lg transition ${betDirection === 'OVER' ? 'bg-indigo-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>Over</button>
-                    <button onClick={() => setBetDirection('UNDER')} className={`px-4 py-2 rounded-r-lg transition ${betDirection === 'UNDER' ? 'bg-indigo-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>Under</button>
-                  </div>
-              </div>
-            </div>
+        <div className="mt-6">
             <button
               onClick={onTrackBet}
-              disabled={!line}
-              className="w-full p-3 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed transition shadow-lg"
+              className="w-full p-3 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 transition shadow-lg"
             >
               Track This Bet
             </button>
@@ -182,6 +186,7 @@ const ProjectionDisplay = ({ data, onTrackBet, isLoggedIn, line, setLine, betDir
     </div>
   );
 };
+
 
 const AuthModal = ({ mode, setMode, onLogin }) => {
   const [email, setEmail] = useState('');
@@ -235,7 +240,6 @@ const AuthModal = ({ mode, setMode, onLogin }) => {
 const LoadingSkeleton = () => (
     <div className="bg-gray-800 p-6 rounded-lg shadow-lg animate-pulse">
         <div className="space-y-6">
-            <div className="h-10 bg-gray-700 rounded w-full"></div>
             <div className="h-6 bg-gray-700 rounded w-1/4"></div>
             <div className="h-12 bg-gray-700 rounded"></div>
             <div className="h-6 bg-gray-700 rounded w-1/4"></div>
@@ -253,7 +257,6 @@ const LoadingSkeleton = () => (
     </div>
 );
 
-
 // --- Page Components ---
 
 const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, onBetTracked }) => {
@@ -261,61 +264,64 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [selectedTeam, setSelectedTeam] = useState(null);
   const [selectedOpponent, setSelectedOpponent] = useState(null);
-  const [selectedProp, setSelectedProp] = useState('PTS');
+  const [selectedProp, setSelectedProp] = useState(null);
   const [projection, setProjection] = useState(null);
   const [line, setLine] = useState('');
   const [betDirection, setBetDirection] = useState('OVER');
-  const [isCalculating, setIsCalculating] = useState(false);
+  const [isHome, setIsHome] = useState(true);
 
   const playerPropOptions = { PTS: "Points", REB: "Rebounds", AST: "Assists", STL: "Steals", BLK: "Blocks", FGM: "FGM", FGA: "FGA", "3PM": "3PM", "3PA": "3PA", TOV: "Turnovers" };
-  const teamPropOptions = { TEAM_POINTS: "Points", TEAM_REB: "Rebounds", TEAM_AST: "Assists", COMBINED_SCORE: "Total Score", SPREAD: "Spread" };
+  const teamPropOptions = { TEAM_POINTS: "Points", TEAM_REB: "Rebounds", TEAM_AST: "Assists", COMBINED_SCORE: "Total Score", SPREAD: "Spread", MONEYLINE: "Winner" };
 
-  useEffect(() => {
-    if (selectedTeam && selectedOpponent && selectedTeam.id === selectedOpponent.id) {
-      setSelectedOpponent(null);
-    }
-  }, [selectedTeam, selectedOpponent]);
-
-  const opponentOptions = useMemo(() => {
-    if (projectionMode === 'team' && selectedTeam) {
-      return teams.filter(t => t.id !== selectedTeam.id);
-    }
-    return teams;
-  }, [teams, selectedTeam, projectionMode]);
+  const resetSelections = () => {
+    setSelectedPlayer(null);
+    setSelectedTeam(null);
+    setSelectedOpponent(null);
+    setProjection(null);
+    setLine('');
+    setSelectedProp(null);
+  };
+  
+  const handleModeChange = (mode) => {
+    setProjectionMode(mode);
+    resetSelections();
+  }
 
   const handleGetProjection = async () => {
-    const isPlayerMode = projectionMode === 'player';
-    if ((isPlayerMode && !selectedPlayer) || (!isPlayerMode && !selectedTeam) || !selectedOpponent || !selectedProp) {
+    if ((projectionMode === 'player' && !selectedPlayer) || (projectionMode === 'team' && !selectedTeam) || !selectedOpponent || !selectedProp) {
       alert('Please make all selections.');
       return;
     }
-    setIsCalculating(true);
-    setProjection(null);
-    setError(null);
-
     try {
-      const endpoint = isPlayerMode ? '/projections' : '/team-projections';
-      const params = isPlayerMode
-        ? { player_id: selectedPlayer.id, opponent_team_id: selectedOpponent.id, prop_type: selectedProp }
-        : { team_id: selectedTeam.id, opponent_team_id: selectedOpponent.id, prop_type: selectedProp };
+      setProjection(null);
+      setError(null);
+      const endpoint = projectionMode === 'player' ? '/projections' : '/team-projections';
+      const params = {
+        player_id: projectionMode === 'player' ? selectedPlayer.id : null,
+        team_id: projectionMode === 'team' ? selectedTeam.id : null,
+        opponent_team_id: selectedOpponent.id,
+        prop_type: selectedProp,
+        is_home: isHome,
+        line: line ? parseFloat(line) : undefined,
+        direction: line ? betDirection : undefined,
+      };
 
       const response = await api.post(endpoint, null, { params });
       setProjection(response.data);
     } catch (err) {
       setError(err.response?.data?.detail || 'An error occurred.');
-    } finally {
-        setIsCalculating(false);
     }
   };
 
   const handleTrackBet = async () => {
-    const isPlayerMode = projectionMode === 'player';
     const payload = {
       prop_type: selectedProp,
       line: parseFloat(line),
       direction: betDirection,
+      opponent_team_id: selectedOpponent.id,
+      is_home: isHome
     };
-    if (isPlayerMode) {
+    if (projectionMode === 'player') {
       payload.player_id = selectedPlayer.id;
     } else {
       payload.team_id = selectedTeam.id;
@@ -325,30 +331,13 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
       await api.post('/bets', payload);
       alert("Bet successfully tracked!");
       onBetTracked(); 
-      setProjection(null);
-      setLine('');
     } catch (error) {
       alert("Failed to track bet. Please try again.");
     }
   };
 
   const currentPropOptions = projectionMode === 'player' ? playerPropOptions : teamPropOptions;
-  
-  const resetSelections = () => {
-    setSelectedPlayer(null);
-    setSelectedTeam(null);
-    setSelectedOpponent(null);
-    setProjection(null);
-    setLine('');
-    setSelectedProp(projectionMode === 'player' ? 'PTS' : 'TEAM_POINTS');
-  };
-  
-  const handleModeChange = (mode) => {
-    setProjectionMode(mode);
-    resetSelections();
-  }
-
-  if (loading) return <LoadingSkeleton />;
+  const filteredOpponentOptions = teams.filter(t => projectionMode === 'player' || (selectedTeam && t.id !== selectedTeam.id));
 
   return (
     <main className="bg-gray-800 p-6 rounded-lg shadow-lg border border-gray-700">
@@ -363,49 +352,64 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
         ) : (
           <SearchableInput label="Team" options={teams} value={selectedTeam} onSelect={setSelectedTeam} disabled={loading} />
         )}
-        <SearchableInput label="Opponent" options={opponentOptions} value={selectedOpponent} onSelect={setSelectedOpponent} disabled={loading} />
+        <SearchableInput label="Opponent" options={filteredOpponentOptions} value={selectedOpponent} onSelect={setSelectedOpponent} disabled={loading} />
+
+        <div>
+          <label className="block text-sm font-medium text-gray-400 mb-2">Location</label>
+          <div className="flex rounded-lg shadow-sm">
+            <button onClick={() => setIsHome(true)} className={`w-1/2 py-2 rounded-l-lg transition ${isHome ? 'bg-indigo-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>Home</button>
+            <button onClick={() => setIsHome(false)} className={`w-1/2 py-2 rounded-r-lg transition ${!isHome ? 'bg-indigo-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>Away</button>
+          </div>
+        </div>
         
         <div>
           <label className="block text-sm font-medium text-gray-400 mb-2">Prop Type</label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
             {Object.entries(currentPropOptions).map(([key, value]) => (
-              <button key={key} onClick={() => setSelectedProp(key)} disabled={loading} className={`p-3 rounded-md text-center text-sm font-semibold transition ${selectedProp === key ? 'bg-indigo-500 text-white shadow-md' : 'bg-gray-700 hover:bg-gray-600'}`}>
+              <button key={key} onClick={() => setSelectedProp(key)} disabled={loading} className={`p-3 rounded-lg text-center font-semibold transition text-xs ${selectedProp === key ? 'bg-indigo-600 text-white shadow-md' : 'bg-gray-700 hover:bg-gray-600'}`}>
                 {value}
               </button>
             ))}
           </div>
         </div>
 
-        <button onClick={handleGetProjection} disabled={isCalculating || (projectionMode === 'player' && !selectedPlayer) || (projectionMode === 'team' && !selectedTeam) || !selectedOpponent} className="w-full p-4 bg-purple-600 text-white font-bold rounded-lg hover:bg-purple-700 disabled:bg-gray-600 disabled:cursor-not-allowed transition shadow-lg">
-          {isCalculating ? 'Calculating...' : 'Get Projection'}
+        {selectedProp !== 'MONEYLINE' && (
+          <div>
+            <label className="block text-sm font-medium text-gray-400 mb-2">Betting Line (Optional)</label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={line}
+                onChange={(e) => setLine(e.target.value)}
+                className="flex-grow p-3 bg-gray-800 border border-gray-700 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 transition"
+                placeholder={selectedProp === 'SPREAD' ? "e.g., -7.5 or +10" : "e.g., 25.5"}
+              />
+              <div className="flex rounded-lg shadow-sm">
+                <button onClick={() => setBetDirection('OVER')} className={`px-4 py-2 rounded-l-lg transition ${betDirection === 'OVER' ? 'bg-indigo-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>Over</button>
+                <button onClick={() => setBetDirection('UNDER')} className={`px-4 py-2 rounded-r-lg transition ${betDirection === 'UNDER' ? 'bg-indigo-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}>Under</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <button onClick={handleGetProjection} disabled={loading} className="w-full p-4 bg-purple-600 text-white font-bold rounded-lg hover:bg-purple-700 disabled:bg-gray-600 disabled:cursor-not-allowed transition shadow-lg">
+          {loading ? 'Loading...' : 'Get Projection'}
         </button>
       </div>
       {error && <p className="text-red-400 text-center mt-4">{error}</p>}
-      {projection && <ProjectionDisplay data={projection} onTrackBet={handleTrackBet} isLoggedIn={isLoggedIn} line={line} setLine={setLine} betDirection={betDirection} setBetDirection={setBetDirection} selectedProp={selectedProp} />}
+      {projection && <ProjectionDisplay data={projection} onTrackBet={handleTrackBet} isLoggedIn={isLoggedIn} />}
     </main>
   );
 };
 
-const BetHistoryPage = ({ refreshKey }) => {
-  const [bets, setBets] = useState([]);
-  const [loading, setLoading] = useState(true);
+
+const BetHistoryPage = ({ bets, loading, refreshBets }) => {
 
   useEffect(() => {
-    const fetchBets = async () => {
-      setLoading(true);
-      try {
-        const response = await api.get('/bets/me');
-        setBets(response.data);
-      } catch (error) {
-        console.error("Failed to fetch bets", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchBets();
-  }, [refreshKey]);
+    refreshBets(); // Refresh on page load
+  }, []);
 
-  if (loading) return <p className="text-center">Loading bet history...</p>;
+  if (loading) return <p>Loading bet history...</p>;
 
   return (
     <div className="bg-gray-800 p-6 rounded-lg shadow-lg border border-gray-700">
@@ -416,9 +420,10 @@ const BetHistoryPage = ({ refreshKey }) => {
         <ul className="space-y-4">
           {bets.map(bet => (
             <li key={bet.id} className="bg-gray-900 p-4 rounded-lg border border-gray-700">
-              <p className="font-semibold text-white">{bet.player_name || bet.team_name}</p>
-              <p className="text-lg text-indigo-300">{bet.prop_type.replace(/_/g, ' ')} {bet.direction} {bet.line}</p>
-              <p className="text-sm text-gray-400">Status: <span className="font-semibold text-yellow-400">{bet.status}</span></p>
+              <p className="font-bold text-lg">{bet.player_name || bet.team_name}</p>
+              <p className="text-md text-indigo-300">{bet.prop_type} {bet.direction} {bet.line}</p>
+              <p className="text-sm text-gray-400 mt-1">vs {bet.opponent_name || 'N/A'}</p>
+              <p className={`text-sm font-semibold mt-2 ${bet.status === 'WON' ? 'text-green-400' : bet.status === 'LOST' ? 'text-red-400' : 'text-gray-400'}`}>Status: {bet.status}</p>
             </li>
           ))}
         </ul>
@@ -438,14 +443,17 @@ function App() {
   const [token, setToken] = useState(localStorage.getItem('authToken'));
   const [authMode, setAuthMode] = useState(null);
   const [currentPage, setCurrentPage] = useState('projections');
-  const [betHistoryRefreshKey, setBetHistoryRefreshKey] = useState(0);
+  const [bets, setBets] = useState([]);
+  const [loadingBets, setLoadingBets] = useState(false);
 
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
         setLoading(true);
-        const teamsResponse = await api.get('/teams');
-        const playersResponse = await api.get('/players');
+        const [teamsResponse, playersResponse] = await Promise.all([
+          api.get('/teams'),
+          api.get('/players')
+        ]);
         const sortedPlayers = playersResponse.data.sort((a, b) => a.full_name.localeCompare(b.full_name));
         setTeams(teamsResponse.data);
         setPlayers(sortedPlayers);
@@ -458,6 +466,19 @@ function App() {
     fetchInitialData();
   }, []);
 
+  const fetchBets = async () => {
+      if (!token) return;
+      setLoadingBets(true);
+      try {
+        const response = await api.get('/bets/me');
+        setBets(response.data);
+      } catch (error) {
+        console.error("Failed to fetch bets", error);
+      } finally {
+        setLoadingBets(false);
+      }
+  };
+
   const handleLogin = (newToken) => {
     localStorage.setItem('authToken', newToken);
     setToken(newToken);
@@ -467,65 +488,61 @@ function App() {
     localStorage.removeItem('authToken');
     setToken(null);
     setCurrentPage('projections');
-  };
-  
-  const handleBetTracked = () => {
-    setBetHistoryRefreshKey(prevKey => prevKey + 1);
+    setBets([]);
   };
 
   return (
-    <div className="min-h-screen bg-black text-gray-200 font-sans">
-        <div className="flex">
-            {/* Sidebar */}
-            <aside className="w-64 bg-gray-900 p-6 border-r border-gray-800 min-h-screen flex flex-col justify-between">
-                <div>
-                    <h1 className="text-2xl font-bold text-white mb-8">Field Day</h1>
-                    <nav className="space-y-2">
-                        <a href="#" className="flex items-center gap-3 px-4 py-2 rounded-lg bg-indigo-600 text-white">
-                            <BasketballIcon />
-                            <span>Basketball</span>
-                        </a>
-                        {/* Future sports can be added here */}
-                    </nav>
-                </div>
-                {token && (
-                    <button onClick={handleLogout} className="flex items-center gap-3 w-full text-left px-4 py-2 rounded-lg hover:bg-red-600 text-gray-300">
-                        <LogoutIcon />
-                        <span>Logout</span>
-                    </button>
-                )}
-            </aside>
+    <div className="min-h-screen bg-black text-white font-sans">
+      <div className="flex">
+        {/* Sidebar */}
+        <aside className="w-64 bg-gray-900 p-6 border-r border-gray-800 min-h-screen">
+          <h1 className="text-3xl font-bold text-indigo-400 mb-10">Field Day</h1>
+          <nav className="space-y-4">
+            <button className="w-full flex items-center gap-3 p-3 rounded-lg bg-indigo-600 text-white font-semibold">
+              <BasketballIcon /> Basketball
+            </button>
+            {/* Future sports can be added here */}
+          </nav>
 
-            {/* Main Content */}
-            <div className="flex-1 p-8">
-                <header className="flex justify-between items-center mb-8">
-                    <div>
-                        <h2 className="text-3xl font-bold">Projections</h2>
-                        <p className="text-gray-400">Player & Team Prop Projection Engine</p>
-                    </div>
-                    <div>
-                         {token ? (
-                            <button onClick={() => setCurrentPage(currentPage === 'history' ? 'projections' : 'history')} className="bg-gray-800 px-6 py-3 rounded-lg font-semibold hover:bg-gray-700 transition">
-                                {currentPage === 'history' ? 'View Projections' : 'View Bet History'}
-                            </button>
-                        ) : (
-                          <>
-                            <button onClick={() => setAuthMode('login')} className="bg-indigo-600 px-6 py-3 rounded-lg font-semibold hover:bg-indigo-700 transition">Login</button>
-                            <button onClick={() => setAuthMode('signup')} className="ml-4 bg-gray-800 px-6 py-3 rounded-lg font-semibold hover:bg-gray-700 transition">Sign Up</button>
-                          </>
-                        )}
-                    </div>
-                </header>
-                
-                <AuthModal mode={authMode} setMode={setAuthMode} onLogin={handleLogin} />
-                
-                {currentPage === 'projections' && <ProjectionPage teams={teams} players={players} loading={loading} error={error} setError={setError} isLoggedIn={!!token} onBetTracked={handleBetTracked} />}
-                {currentPage === 'history' && token && <BetHistoryPage refreshKey={betHistoryRefreshKey} />}
+          <div className="absolute bottom-6">
+            {token && (
+              <button onClick={handleLogout} className="w-full flex items-center gap-3 p-3 rounded-lg hover:bg-red-600 text-red-400 hover:text-white font-semibold transition">
+                  <LogoutIcon /> Logout
+              </button>
+            )}
+          </div>
+        </aside>
 
+        {/* Main Content */}
+        <div className="flex-1 p-10">
+          <header className="flex justify-between items-center mb-10">
+            <div>
+              <h2 className="text-3xl font-bold">Projections</h2>
+              <p className="text-gray-400">Player & Team Prop Projection Engine</p>
             </div>
+            <div>
+              {token ? (
+                <button onClick={() => setCurrentPage(currentPage === 'history' ? 'projections' : 'history')} className="bg-gray-800 px-6 py-3 rounded-lg font-semibold hover:bg-gray-700 transition">
+                  {currentPage === 'history' ? 'View Projections' : 'View Bet History'}
+                </button>
+              ) : (
+                <div className="flex gap-2">
+                  <button onClick={() => setAuthMode('login')} className="bg-indigo-600 px-6 py-3 rounded-lg font-semibold hover:bg-indigo-700 transition">Login</button>
+                  <button onClick={() => setAuthMode('signup')} className="bg-gray-800 px-6 py-3 rounded-lg font-semibold hover:bg-gray-700 transition">Sign Up</button>
+                </div>
+              )}
+            </div>
+          </header>
+
+          <AuthModal mode={authMode} setMode={setAuthMode} onLogin={handleLogin} />
+
+          {currentPage === 'projections' && <ProjectionPage teams={teams} players={players} loading={loading} error={error} setError={setError} isLoggedIn={!!token} onBetTracked={fetchBets}/>}
+          {currentPage === 'history' && token && <BetHistoryPage bets={bets} loading={loadingBets} refreshBets={fetchBets} />}
         </div>
+      </div>
     </div>
   );
 }
 
 export default App;
+

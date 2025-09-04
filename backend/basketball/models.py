@@ -1,5 +1,5 @@
 # basketball/models.py
-# This version adds the new TeamGameStats table.
+# This version adds an 'is_home' field to the stats tables.
 
 from sqlalchemy import (
     Column,
@@ -42,20 +42,17 @@ class Game(Base):
 
     home_team = relationship("Team", foreign_keys=[home_team_id])
     away_team = relationship("Team", foreign_keys=[away_team_id])
-    
-    # Relationship to player stats
     player_stats = relationship("PlayerGameStats", back_populates="game")
-    # Relationship to team stats
     team_stats = relationship("TeamGameStats", back_populates="game")
-
 
 class PlayerGameStats(Base):
     __tablename__ = "basketball_player_game_stats"
     id = Column(Integer, primary_key=True, autoincrement=True)
     player_id = Column(Integer, ForeignKey("basketball_players.id"), index=True)
     game_id = Column(Integer, ForeignKey("basketball_games.id"), index=True)
-    team_id = Column(Integer, ForeignKey("basketball_teams.id"), index=True) # Team player was on for this game
-    
+    team_id = Column(Integer, ForeignKey("basketball_teams.id"), index=True)
+    is_home = Column(Boolean) # <-- ADDED
+
     points = Column(Integer)
     rebounds = Column(Integer)
     assists = Column(Integer)
@@ -68,18 +65,19 @@ class PlayerGameStats(Base):
     three_pointers_made = Column(Integer)
     free_throws_attempted = Column(Integer)
     free_throws_made = Column(Integer)
-    minutes_played = Column(Integer)
+    minutes_played = Column(Float)
 
     game = relationship("Game", back_populates="player_stats")
     player = relationship("Player")
     team = relationship("Team")
 
-# --- NEW: Table for Team-level Game Stats ---
 class TeamGameStats(Base):
     __tablename__ = 'basketball_team_game_stats'
-    id = Column(Integer, primary_key=True, autoincrement=True) # Added autoincrement=True
+    id = Column(Integer, primary_key=True, autoincrement=True)
     team_id = Column(Integer, ForeignKey('basketball_teams.id'))
     game_id = Column(Integer, ForeignKey('basketball_games.id'))
+    is_home = Column(Boolean) # <-- ADDED
+    
     points = Column(Integer)
     opponent_points = Column(Integer)
     assists = Column(Integer)
@@ -94,6 +92,5 @@ class TeamGameStats(Base):
     free_throws_made = Column(Integer)
     turnovers = Column(Integer)
 
-    # --- THE FIX: Add the missing relationship back to the Game model ---
     game = relationship("Game", back_populates="team_stats")
-
+    team = relationship("Team")
