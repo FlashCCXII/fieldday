@@ -2,7 +2,7 @@
 // Final version with a complete UI/UX overhaul.
 // Features a new sidebar layout, a modern dark theme, icons, and improved components.
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
 
 const API_URL = 'http://127.0.0.1:8000';
@@ -270,6 +270,19 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
   const playerPropOptions = { PTS: "Points", REB: "Rebounds", AST: "Assists", STL: "Steals", BLK: "Blocks", FGM: "FGM", FGA: "FGA", "3PM": "3PM", "3PA": "3PA", TOV: "Turnovers" };
   const teamPropOptions = { TEAM_POINTS: "Points", TEAM_REB: "Rebounds", TEAM_AST: "Assists", COMBINED_SCORE: "Total Score", SPREAD: "Spread" };
 
+  useEffect(() => {
+    if (selectedTeam && selectedOpponent && selectedTeam.id === selectedOpponent.id) {
+      setSelectedOpponent(null);
+    }
+  }, [selectedTeam, selectedOpponent]);
+
+  const opponentOptions = useMemo(() => {
+    if (projectionMode === 'team' && selectedTeam) {
+      return teams.filter(t => t.id !== selectedTeam.id);
+    }
+    return teams;
+  }, [teams, selectedTeam, projectionMode]);
+
   const handleGetProjection = async () => {
     const isPlayerMode = projectionMode === 'player';
     if ((isPlayerMode && !selectedPlayer) || (!isPlayerMode && !selectedTeam) || !selectedOpponent || !selectedProp) {
@@ -350,7 +363,7 @@ const ProjectionPage = ({ teams, players, loading, error, setError, isLoggedIn, 
         ) : (
           <SearchableInput label="Team" options={teams} value={selectedTeam} onSelect={setSelectedTeam} disabled={loading} />
         )}
-        <SearchableInput label="Opponent" options={teams} value={selectedOpponent} onSelect={setSelectedOpponent} disabled={loading} />
+        <SearchableInput label="Opponent" options={opponentOptions} value={selectedOpponent} onSelect={setSelectedOpponent} disabled={loading} />
         
         <div>
           <label className="block text-sm font-medium text-gray-400 mb-2">Prop Type</label>
