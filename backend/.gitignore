@@ -1,0 +1,10 @@
+venv/
+*.pyc
+.env
+last_run_date.txt
+*.sqlite
+*.sqlite3
+instance/
+__pycache__/
+basketball/data/*.csv
+basketball/data/*.sql

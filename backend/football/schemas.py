@@ -1,0 +1,98 @@
+# backend/football/schemas.py
+# This file contains all Pydantic models specific to football.
+
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Optional, List, Union
+
+# Import shared models from core
+from core.schemas import Likelihood
+
+
+# --- Base Models ---
+
+class NFLTeamBase(BaseModel):
+    id: int
+    team_abbr: str
+    team_name: str
+    team_conf: Optional[str] = None
+    team_division: Optional[str] = None
+    team_color: Optional[str] = None
+    team_logo_wikipedia: Optional[str] = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class NFLPlayerBase(BaseModel):
+    id: str
+    display_name: str
+    position: Optional[str] = None
+    team_abbr: Optional[str] = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Projection Response Models ---
+
+class NFLPlayerAnalysis(BaseModel):
+    recent_avg: float
+    vs_opponent_avg: Union[float, str]
+    home_avg: float
+    away_avg: float
+    games_in_pool: int
+
+
+class NFLPlayerProjectionResponse(BaseModel):
+    projected_stat: float
+    upper_bound: float
+    lower_bound: float
+    analysis: NFLPlayerAnalysis
+    likelihood: Optional[Likelihood] = None
+
+
+class NFLTeamAnalysis(BaseModel):
+    recent_avg: Optional[Union[float, str]] = None
+    vs_opponent_avg: Optional[Union[float, str]] = None
+    home_avg: Optional[float] = None
+    away_avg: Optional[float] = None
+    games_in_pool: Optional[int] = None
+    team_projected_score: Optional[float] = None
+    opponent_projected_score: Optional[float] = None
+    winner_name: Optional[str] = None
+
+
+class NFLTeamProjectionResponse(BaseModel):
+    projected_stat: float
+    upper_bound: float
+    lower_bound: float
+    analysis: NFLTeamAnalysis
+    likelihood: Optional[Likelihood] = None
+
+
+# --- Summary Response Models ---
+
+class NFLPlayerProjectionSummary(BaseModel):
+    """Summary of all NFL player projections"""
+    PASS_ATTEMPTS: Optional[float] = None
+    PASS_COMPLETIONS: Optional[float] = None
+    PASSING_YARDS: Optional[float] = None
+    PASSING_TDS: Optional[float] = None
+    INTERCEPTIONS: Optional[float] = None
+    RUSHING_ATTEMPTS: Optional[float] = None
+    RUSHING_YARDS: Optional[float] = None
+    RUSHING_TDS: Optional[float] = None
+    RECEPTIONS: Optional[float] = None
+    RECEIVING_YARDS: Optional[float] = None
+    RECEIVING_TDS: Optional[float] = None
+    FUMBLES_LOST: Optional[float] = None
+
+
+class NFLTeamProjectionSummary(BaseModel):
+    """Summary of all NFL team projections"""
+    TEAM_POINTS: Optional[float] = None
+    TOTAL_YARDS: Optional[float] = None
+    PASSING_YARDS: Optional[float] = None
+    RUSHING_YARDS: Optional[float] = None
+    COMBINED_SCORE: Optional[float] = None
+    SPREAD: Optional[float] = None
+    MONEYLINE: Optional[str] = None
+
+
+# --- Summaries (like basketball) ---

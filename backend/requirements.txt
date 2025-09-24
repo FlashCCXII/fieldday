@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+sqlalchemy
+psycopg2-binary
+pandas
+python-jose[cryptography]
+passlib[bcrypt]
+requests
+python-multipart
+python-dotenv
+boto3
+nfl_data_py

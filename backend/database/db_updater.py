@@ -1,22 +1,18 @@
 # database/db_updater.py
-# This script now primarily handles the connection to our local PostgreSQL database.
+# This version is updated to use an environment variable for the database URL.
 
-import sys
 import os
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from dotenv import load_dotenv
 
-# --- Database URL for PostgreSQL ---
-DATABASE_URL = "postgresql://user:password@localhost:5432/field_day_db"
+# Load environment variables from a .env file (for local development)
+load_dotenv()
 
-# Create the SQLAlchemy engine
-engine = create_engine(DATABASE_URL)  # no SQLite-specific arguments
+# --- Database Connection ---
+# Use the environment variable for the database URL.
+# Fallback to a local PostgreSQL instance if not set.
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://user:password@localhost:5432/field_day_db")
 
-# SessionLocal class for creating sessions
+engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-if __name__ == '__main__':
-    print("Database connection configured for PostgreSQL.")
-    print("You can now build your API endpoints to read from this database.")

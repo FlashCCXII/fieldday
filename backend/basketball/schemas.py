@@ -1,0 +1,75 @@
+# backend/basketball/schemas.py
+# This file contains all Pydantic models specific to basketball.
+
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Optional, List, Union
+
+# Import shared models from core
+from core.schemas import Likelihood
+
+# --- Base Models ---
+
+class NBAPlayerBase(BaseModel):
+    id: int
+    full_name: str
+    model_config = ConfigDict(from_attributes=True)
+
+class NBATeamBase(BaseModel):
+    id: int
+    full_name: str
+    abbreviation: str
+    model_config = ConfigDict(from_attributes=True)
+    
+# --- Projection Response Models ---
+
+class NBAPlayerAnalysis(BaseModel):
+    recent_avg: float
+    vs_opponent_avg: Union[float, str]
+    home_avg: float
+    away_avg: float
+    games_in_pool: int
+
+class NBAPlayerProjectionResponse(BaseModel):
+    projected_stat: float
+    upper_bound: float
+    lower_bound: float
+    analysis: NBAPlayerAnalysis
+    likelihood: Optional[Likelihood] = None
+
+class NBATeamAnalysis(BaseModel):
+    recent_avg: Optional[Union[float, str]] = None
+    vs_opponent_avg: Optional[Union[float, str]] = None
+    home_avg: Optional[float] = None
+    away_avg: Optional[float] = None
+    games_in_pool: Optional[int] = None
+    team_projected_score: Optional[float] = None
+    opponent_projected_score: Optional[float] = None
+    winner_name: Optional[str] = None
+
+class NBATeamProjectionResponse(BaseModel):
+    projected_stat: float
+    upper_bound: float
+    lower_bound: float
+    analysis: NBATeamAnalysis
+    likelihood: Optional[Likelihood] = None
+
+class NBAPlayerProjectionSummary(BaseModel):
+    PTS: Optional[float] = None
+    REB: Optional[float] = None
+    AST: Optional[float] = None
+    STL: Optional[float] = None
+    BLK: Optional[float] = None
+    FGM: Optional[float] = None
+    FGA: Optional[float] = None
+    three_pm: Optional[float] = Field(None, alias='3PM')
+    three_pa: Optional[float] = Field(None, alias='3PA')
+    TOV: Optional[float] = None
+    model_config = ConfigDict(populate_by_name=True)
+
+class NBATeamProjectionSummary(BaseModel):
+    TEAM_POINTS: Optional[float] = None
+    TEAM_REB: Optional[float] = None
+    TEAM_AST: Optional[float] = None
+    COMBINED_SCORE: Optional[float] = None
+    SPREAD: Optional[float] = None
+    MONEYLINE: Optional[str] = None
