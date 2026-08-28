@@ -1,0 +1,28 @@
+# Keep the build context small - without this, Docker uploads node_modules,
+# both venvs and ~640MB of stale CSVs before the build even starts.
+.git
+**/.git
+**/.DS_Store
+
+node_modules
+**/node_modules
+frontend/dist
+
+venv
+**/venv
+__pycache__
+**/__pycache__
+*.pyc
+
+# Stale NBA CSV dumps - superseded by the hoopR parquet feed.
+backend/basketball/data/
+
+unused/
+analysis/__pycache__
+
+.env
+**/.env
+!frontend/.env.example
+
+docker-compose.yml
+*.md

@@ -1,6 +1,34 @@
 // src/services/api.js
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+// An EMPTY string is meaningful: it means "same origin", which is how the
+// single-service deployment works (FastAPI serves the built frontend, so
+// /teams resolves against the page's own host). `||` would treat "" as
+// missing and wrongly fall back to localhost in production, so use `??`,
+// which only substitutes when the variable is genuinely undefined.
+const API_BASE = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
+
+// FastAPI returns errors as { "detail": "..." } (or a list of validation
+// errors for 422s). Older code here looked for `.message`, which FastAPI
+// never sends, so real backend error text was always swallowed.
+async function extractErrorMessage(res, fallback) {
+  let errorData = null;
+  try {
+    errorData = await res.json();
+  } catch {
+    // Response wasn't JSON (e.g. HTML error page) - fall through to fallback.
+  }
+
+  if (errorData) {
+    if (typeof errorData.detail === "string") return errorData.detail;
+    if (Array.isArray(errorData.detail)) {
+      // FastAPI/Pydantic validation error format
+      return errorData.detail.map((d) => d.msg || JSON.stringify(d)).join("; ");
+    }
+    if (typeof errorData.message === "string") return errorData.message;
+  }
+
+  return `${fallback} (${res.status} ${res.statusText})`;
+}
 
 export const api = {
   get: async (endpoint, token = null) => {
@@ -12,8 +40,7 @@ export const api = {
       },
     });
     if (!res.ok) {
-      const errorData = await res.json();
-      throw new Error(errorData.message || "GET request failed");
+      throw new Error(await extractErrorMessage(res, "GET request failed"));
     }
     return res.json();
   },
@@ -28,8 +55,7 @@ export const api = {
       body: JSON.stringify(data),
     });
     if (!res.ok) {
-      const errorData = await res.json();
-      throw new Error(errorData.message || "POST request failed");
+      throw new Error(await extractErrorMessage(res, "POST request failed"));
     }
     return res.json();
   },
@@ -44,8 +70,7 @@ export const api = {
       body: JSON.stringify(data),
     });
     if (!res.ok) {
-      const errorData = await res.json();
-      throw new Error(errorData.message || "PUT request failed");
+      throw new Error(await extractErrorMessage(res, "PUT request failed"));
     }
     return res.json();
   },
@@ -59,8 +84,7 @@ export const api = {
       },
     });
     if (!res.ok) {
-      const errorData = await res.json();
-      throw new Error(errorData.message || "DELETE request failed");
+      throw new Error(await extractErrorMessage(res, "DELETE request failed"));
     }
     return res.json();
   },

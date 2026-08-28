@@ -1,314 +1,298 @@
 // src/pages/ProjectionPage.jsx
-import React, { useState, useEffect } from "react";
-import SearchableInput from "../components/SearchableInput";
-import ProjectionResultDisplay from "../components/ProjectionResultDisplay";
+import React, { useEffect, useMemo, useState } from "react";
+import { AlertCircle, Home, Plane } from "lucide-react";
 
-function ProjectionPage({ teams = [], players = [], league, token, setToken, clearInputs }) {
-  const [mode, setMode] = useState("player"); // 'player' or 'team'
-  const [selectedPlayer, setSelectedPlayer] = useState(null);
-  const [selectedTeam, setSelectedTeam] = useState(null);
-  const [selectedOpponent, setSelectedOpponent] = useState(null);
-  const [summaryData, setSummaryData] = useState(null);
-  const [detailData, setDetailData] = useState(null);
+import Combobox from "../components/ui/Combobox.jsx";
+import Button from "../components/ui/Button.jsx";
+import Card, { CardBody } from "../components/ui/Card.jsx";
+import EmptyState from "../components/ui/EmptyState.jsx";
+import ProjectionResultDisplay from "../components/ProjectionResultDisplay.jsx";
+import { cn } from "../utils/cn.js";
+import { useAuth } from "../contexts/AuthContext.jsx";
+import { useRosters, useProjectionSummary, useProjectionDetail } from "../hooks/useProjections.js";
+import { useTrackBet } from "../hooks/useBets.js";
+
+const DEBOUNCE_MS = 400;
+
+export default function ProjectionPage({ league }) {
+  const { isAuthenticated } = useAuth();
+
+  const [mode, setMode] = useState("player");
+  const [subject, setSubject] = useState(null);
+  const [opponent, setOpponent] = useState(null);
+  const [isHome, setIsHome] = useState(true);
   const [selectedProp, setSelectedProp] = useState(null);
   const [line, setLine] = useState("");
+  const [debouncedLine, setDebouncedLine] = useState("");
   const [betDirection, setBetDirection] = useState("OVER");
-  const [isHome, setIsHome] = useState(true);
-  const [isLoadingProjection, setIsLoadingProjection] = useState(false);
-  const [isCalculatingLikelihood, setIsCalculatingLikelihood] = useState(false);
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [formError, setFormError] = useState(null);
+  const [toast, setToast] = useState(null);
 
-  const handleModeChange = (newMode) => {
-    setMode(newMode);
-    setSelectedPlayer(null);
-    setSelectedTeam(null);
-    setSelectedOpponent(null);
-    setSummaryData(null);
-    setDetailData(null);
-    setLine("");
-    setSelectedProp(null);
-  };
+  const { teams, players } = useRosters(league);
+  const trackBet = useTrackBet();
 
-  // Clear inputs when league changes
-  useEffect(() => {
-    if (clearInputs) {
-      setSelectedPlayer(null);
-      setSelectedTeam(null);
-      setSelectedOpponent(null);
-      setSummaryData(null);
-      setDetailData(null);
-      setLine("");
-      setSelectedProp(null);
-    }
-  }, [clearInputs]);
-
-  const filteredOpponentOptions = (teams || []).filter(
-    t => (mode === "team" && selectedTeam ? t.id !== selectedTeam.id : true)
+  const subjectOptions = mode === "player" ? players.data ?? [] : teams.data ?? [];
+  const opponentOptions = useMemo(
+    () => (teams.data ?? []).filter((t) => !(mode === "team" && subject && t.id === subject.id)),
+    [teams.data, mode, subject]
   );
 
-  const handleGetSummary = async () => {
-    if ((mode === "player" && !selectedPlayer) || (mode === "team" && !selectedTeam) || !selectedOpponent) {
-      alert("Please select a player/team and an opponent.");
-      return;
-    }
-
-    setIsLoadingProjection(true);
-    setError(null);
+  const resetSelection = () => {
+    setSubject(null);
+    setOpponent(null);
     setSelectedProp(null);
-    setDetailData(null);
     setLine("");
-
-    try {
-      let endpoint, params;
-      
-      if (league === "nba") {
-        endpoint = mode === "player" ? "/projections/summary" : "/team-projections/summary";
-        params = new URLSearchParams({
-          ...(mode === "player" ? { player_id: selectedPlayer.id } : { team_id: selectedTeam.id }),
-          opponent_team_id: selectedOpponent.id,
-          is_home: isHome
-        }).toString();
-      } else {
-        // NFL summary endpoints (similar to NBA)
-        endpoint = mode === "player" ? "/nfl/projections/summary/player" : "/nfl/projections/summary/team";
-        params = new URLSearchParams({
-          ...(mode === "player" ? { player_id: selectedPlayer.id } : { team_id: selectedTeam.id }),
-          opponent_team_id: selectedOpponent.id,
-          is_home: isHome
-        }).toString();
-      }
-
-      const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-      const res = await fetch(API_BASE + endpoint + "?" + params);
-      if (!res.ok) throw new Error(`Error fetching summary: ${res.statusText}`);
-      const data = await res.json();
-      
-      // Both NBA and NFL now work the same way
-      setSummaryData(data);
-    } catch (err) {
-      console.error(err);
-      setError(err.message || "Failed to fetch summary.");
-    } finally {
-      setIsLoadingProjection(false);
-    }
+    setDebouncedLine("");
+    setSubmitted(false);
+    setFormError(null);
   };
 
-  const handlePropSelect = async (propKey) => {
-    if (selectedProp === propKey) {
-      setSelectedProp(null);
-      setDetailData(null);
-      setLine("");
+  // Clear everything when the league changes - the previous selections refer
+  // to entities that no longer exist in the new league.
+  useEffect(() => {
+    resetSelection();
+    setMode("player");
+  }, [league]);
+
+  // Debounce the line so typing doesn't fire a request per keystroke.
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedLine(line), DEBOUNCE_MS);
+    return () => clearTimeout(id);
+  }, [line]);
+
+  const summary = useProjectionSummary({
+    league,
+    mode,
+    subject,
+    opponent,
+    isHome,
+    enabled: submitted,
+  });
+
+  const detail = useProjectionDetail({
+    league,
+    mode,
+    subject,
+    opponent,
+    isHome,
+    propType: selectedProp,
+    line: debouncedLine,
+    direction: betDirection,
+  });
+
+  const handleModeChange = (nextMode) => {
+    setMode(nextMode);
+    resetSelection();
+  };
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    if (!subject || !opponent) {
+      // Inline error rather than alert()
+      setFormError(`Select a ${mode} and an opponent to continue.`);
       return;
     }
-
-    setSelectedProp(propKey);
-    await fetchDetailedProjection(propKey, line, betDirection);
+    setFormError(null);
+    setSelectedProp(null);
+    setLine("");
+    setDebouncedLine("");
+    setSubmitted(true);
   };
 
-  const fetchDetailedProjection = async (propKey, lineValue, direction) => {
-    if (!propKey) return;
-
-    setIsLoadingProjection(true);
-    setError(null);
-
-    try {
-      let endpoint, params;
-      
-      if (league === "nba") {
-        endpoint = mode === "player" ? "/projections/player" : "/team-projections";
-        params = new URLSearchParams({
-          ...(mode === "player" ? { player_id: selectedPlayer.id } : { team_id: selectedTeam.id }),
-          opponent_team_id: selectedOpponent.id,
-          prop_type: propKey,
-          is_home: isHome,
-          ...(lineValue ? { line: lineValue } : {}),
-          ...(lineValue ? { direction: direction } : {}),
-        }).toString();
-      } else {
-        // NFL endpoints (now with is_home parameter)
-        endpoint = mode === "player" ? "/nfl/projections/player" : "/nfl/projections/team";
-        params = new URLSearchParams({
-          ...(mode === "player" ? { player_id: selectedPlayer.id } : { team_id: selectedTeam.id }),
-          opponent_team_id: selectedOpponent.id,
-          prop_type: propKey,
-          is_home: isHome,
-          ...(lineValue ? { line: lineValue } : {}),
-          ...(lineValue ? { direction: direction } : {}),
-        }).toString();
-      }
-
-      const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-      const res = await fetch(API_BASE + endpoint + "?" + params, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (!res.ok) throw new Error(`Error fetching detail: ${res.statusText}`);
-      const data = await res.json();
-      setDetailData(data);
-    } catch (err) {
-      console.error(err);
-      setError(err.message || "Failed to fetch details.");
-      setSelectedProp(null);
-    } finally {
-      setIsLoadingProjection(false);
-      setIsCalculatingLikelihood(false);
-    }
+  const handlePropSelect = (propKey) => {
+    setSelectedProp((current) => (current === propKey ? null : propKey));
   };
-
-  // Re-fetch detailed projection when line or direction changes (with debounce for line input)
-  useEffect(() => {
-    if (selectedProp && line && betDirection) {
-      // Only fetch if line is a valid number
-      const lineNumber = parseFloat(line);
-      if (!isNaN(lineNumber)) {
-        setIsCalculatingLikelihood(true);
-        const timeoutId = setTimeout(() => {
-          fetchDetailedProjection(selectedProp, line, betDirection);
-        }, 500); // Wait 500ms after user stops typing
-
-        return () => {
-          clearTimeout(timeoutId);
-          setIsCalculatingLikelihood(false);
-        };
-      } else {
-        setIsCalculatingLikelihood(false);
-      }
-    }
-  }, [line]); // Only debounce line changes
-
-  // Handle direction changes immediately (no debounce needed)
-  useEffect(() => {
-    if (selectedProp && line && betDirection) {
-      const lineNumber = parseFloat(line);
-      if (!isNaN(lineNumber)) {
-        setIsCalculatingLikelihood(true);
-        fetchDetailedProjection(selectedProp, line, betDirection);
-      }
-    }
-  }, [betDirection]);
 
   const handleTrackBet = async () => {
-    if (!selectedProp || !line) return alert("Enter a betting line to track this prop.");
-
+    if (!selectedProp || !line) return;
     const payload = {
       sport: league === "nba" ? "BASKETBALL" : "FOOTBALL",
       prop_type: selectedProp,
       line: parseFloat(line),
       direction: betDirection,
-      opponent_team_id: selectedOpponent.id,
+      opponent_team_id: opponent.id,
       is_home: isHome,
-      ...(mode === "player" 
-        ? (league === "nba" 
-          ? { basketball_player_id: selectedPlayer.id }
-          : { nfl_player_id: selectedPlayer.id })
-        : (league === "nba"
-          ? { basketball_team_id: selectedTeam.id }
-          : { nfl_team_id: selectedTeam.id }))
+      ...(mode === "player"
+        ? league === "nba"
+          ? { basketball_player_id: subject.id }
+          : { nfl_player_id: subject.id }
+        : league === "nba"
+          ? { basketball_team_id: subject.id }
+          : { nfl_team_id: subject.id }),
     };
 
     try {
-      const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-      const headers = { "Content-Type": "application/json" };
-      
-      // Add Authorization header if token is available
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
-      
-      const res = await fetch(API_BASE + "/bets", {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload),
-      });
-      
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.detail || "Failed to track bet");
-      }
-      
-      alert("Bet tracked successfully!");
-      // Optionally refresh data or update UI
+      await trackBet.mutateAsync(payload);
+      setToast({ tone: "positive", message: "Bet tracked." });
     } catch (err) {
-      alert(err.message || "Error tracking bet");
+      setToast({ tone: "negative", message: err.message || "Could not track bet." });
     }
   };
 
+  useEffect(() => {
+    if (!toast) return undefined;
+    const id = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  const rosterError = teams.isError || players.isError;
+
   return (
-    <main className="bg-gray-800 p-6 rounded-lg shadow-lg border border-gray-700">
-      <div className="space-y-6">
+    <div className="space-y-4">
+      <Card>
+        <CardBody className="space-y-5">
+          {/* Player / Team mode */}
+          <div
+            role="radiogroup"
+            aria-label="Projection subject"
+            className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
+          >
+            {["player", "team"].map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={mode === m}
+                onClick={() => handleModeChange(m)}
+                className={cn(
+                  "flex-1 rounded-md py-2 text-sm font-medium capitalize transition-colors",
+                  mode === m
+                    ? "bg-accent text-accent-fg"
+                    : "text-muted hover:bg-elevated hover:text-content"
+                )}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
 
-      {/* Mode Selection */}
-      <div className="mb-6 flex justify-center bg-gray-900 rounded-lg p-1">
-        <button onClick={() => handleModeChange("player")} className={`w-1/2 py-2 rounded-md font-semibold transition ${mode === "player" ? "bg-indigo-600 text-white" : "text-gray-400"}`}>Player</button>
-        <button onClick={() => handleModeChange("team")} className={`w-1/2 py-2 rounded-md font-semibold transition ${mode === "team" ? "bg-indigo-600 text-white" : "text-gray-400"}`}>Team</button>
-      </div>
+          {rosterError ? (
+            <EmptyState
+              icon={AlertCircle}
+              tone="negative"
+              title="Couldn't load rosters"
+              description={
+                teams.error?.message || players.error?.message || "The API may be unreachable."
+              }
+              action={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    teams.refetch();
+                    players.refetch();
+                  }}
+                >
+                  Retry
+                </Button>
+              }
+            />
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Combobox
+                  label={mode === "player" ? "Player" : "Team"}
+                  options={subjectOptions}
+                  value={subject}
+                  onSelect={setSubject}
+                  disabled={teams.isLoading || players.isLoading}
+                />
+                <Combobox
+                  label="Opponent"
+                  options={opponentOptions}
+                  value={opponent}
+                  onSelect={setOpponent}
+                  disabled={teams.isLoading}
+                />
+              </div>
 
-      {/* Selectors */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {mode === "player" ? (
-          <SearchableInput
-            label="Player"
-            options={players || []}
-            onSelect={setSelectedPlayer}
-            value={selectedPlayer}
+              <div>
+                <span className="mb-1.5 block text-sm font-medium text-muted">Location</span>
+                <div
+                  role="radiogroup"
+                  aria-label="Location"
+                  className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
+                >
+                  {[
+                    { value: true, label: "Home", icon: Home },
+                    { value: false, label: "Away", icon: Plane },
+                  ].map(({ value, label, icon: Icon }) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="radio"
+                      aria-checked={isHome === value}
+                      onClick={() => setIsHome(value)}
+                      className={cn(
+                        "flex flex-1 items-center justify-center gap-1.5 rounded-md py-2 text-sm font-medium transition-colors",
+                        isHome === value
+                          ? "bg-accent text-accent-fg"
+                          : "text-muted hover:bg-elevated hover:text-content"
+                      )}
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {formError ? (
+                <p role="alert" className="text-sm text-negative">
+                  {formError}
+                </p>
+              ) : null}
+
+              <Button type="submit" size="lg" className="w-full" loading={summary.isFetching}>
+                {summary.isFetching ? "Calculating…" : "Get projection summary"}
+              </Button>
+            </form>
+          )}
+        </CardBody>
+      </Card>
+
+      {!submitted && !rosterError ? (
+        <Card>
+          <EmptyState
+            title="No projection yet"
+            description={`Choose a ${mode} and an opponent above, then run the projection to see stat-by-stat breakdowns.`}
           />
-        ) : (
-          <SearchableInput
-            label="Team"
-            options={teams || []}
-            onSelect={setSelectedTeam}
-            value={selectedTeam}
-          />
-        )}
+        </Card>
+      ) : null}
 
-        <SearchableInput
-          label="Opponent Team"
-          options={filteredOpponentOptions}
-          onSelect={setSelectedOpponent}
-          value={selectedOpponent}
-        />
-      </div>
-
-      {/* Home/Away */}
-      <div className="mb-6">
-        <label className="block text-sm font-medium text-gray-400 mb-2">Location</label>
-        <div className="flex rounded-lg shadow-sm">
-          <button onClick={() => setIsHome(true)} className={`w-1/2 p-3 rounded-l-lg transition ${isHome ? "bg-indigo-600 text-white" : "bg-gray-700 hover:bg-gray-600"}`}>Home</button>
-          <button onClick={() => setIsHome(false)} className={`w-1/2 p-3 rounded-r-lg transition ${!isHome ? "bg-indigo-600 text-white" : "bg-gray-700 hover:bg-gray-600"}`}>Away</button>
-        </div>
-      </div>
-
-      {/* Get Summary Button */}
-      <button onClick={handleGetSummary} disabled={isLoadingProjection} className="w-full p-4 bg-purple-600 text-white font-bold rounded-lg hover:bg-purple-700 disabled:bg-gray-600 disabled:cursor-not-allowed transition shadow-lg">
-        {isLoadingProjection ? "Calculating..." : "Get Projection Summary"}
-      </button>
-
-      {error && <p className="text-red-400 text-center mt-4">{error}</p>}
-      {isLoadingProjection && <p className="text-center mt-4">Calculating...</p>}
-      
-      {!isLoadingProjection && (
+      {submitted ? (
         <ProjectionResultDisplay
-          summaryData={summaryData}
-          detailData={detailData}
-          isTeam={mode === "team"}
           league={league}
-          onPropSelect={handlePropSelect}
+          isTeam={mode === "team"}
+          summaryQuery={summary}
+          detailQuery={detail}
           selectedProp={selectedProp}
-          onTrackBet={handleTrackBet}
-          isLoggedIn={!!token}
+          onPropSelect={handlePropSelect}
           line={line}
           setLine={setLine}
           betDirection={betDirection}
           setBetDirection={setBetDirection}
-          selectedTeam={selectedTeam}
-          selectedOpponent={selectedOpponent}
-          isCalculatingLikelihood={isCalculatingLikelihood}
+          isLoggedIn={isAuthenticated}
+          onTrackBet={handleTrackBet}
+          isTrackingBet={trackBet.isPending}
         />
-      )}
-      </div>
-    </main>
+      ) : null}
+
+      {toast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className={cn(
+            "fixed bottom-4 left-1/2 z-50 -translate-x-1/2 animate-fade-in rounded-lg border px-4 py-2.5 text-sm font-medium shadow-lg",
+            toast.tone === "positive"
+              ? "border-positive/30 bg-surface text-positive"
+              : "border-negative/30 bg-surface text-negative"
+          )}
+        >
+          {toast.message}
+        </div>
+      ) : null}
+    </div>
   );
 }
-
-export default ProjectionPage;

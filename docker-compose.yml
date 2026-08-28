@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:16
+    container_name: fieldday-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fieldday
+      POSTGRES_PASSWORD: fieldday
+      POSTGRES_DB: fieldday
+    ports:
+      - "5433:5432"
+    volumes:
+      - fieldday_pgdata:/var/lib/postgresql/data
+
+volumes:
+  fieldday_pgdata:

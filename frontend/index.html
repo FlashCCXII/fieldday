@@ -1,10 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Field Day Sports - NBA and NFL player and team prop projections with boom/bust ranges and hit-rate analysis."
+    />
+    <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <title>Field Day Sports</title>
+    <script>
+      // Resolve the theme before first paint. Without this the document renders
+      // with the default class, then React swaps it on mount, producing a
+      // white flash on every load for dark-mode users.
+      (function () {
+        try {
+          var stored = localStorage.getItem("fieldday-theme");
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var isDark = stored === "dark" || ((!stored || stored === "system") && prefersDark);
+          document.documentElement.classList.toggle("dark", isDark);
+        } catch (e) {
+          /* localStorage can throw in private mode - fall back to the default class */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

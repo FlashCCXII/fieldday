@@ -2,11 +2,14 @@ fastapi
 uvicorn
 sqlalchemy
 psycopg2-binary
-pandas
+numpy<2
+pandas>=1.0,<2.0
+pyarrow
 python-jose[cryptography]
 passlib[bcrypt]
 requests
 python-multipart
 python-dotenv
 boto3
-nfl_data_py
+nfl_data_py==0.3.3
+firebase-admin

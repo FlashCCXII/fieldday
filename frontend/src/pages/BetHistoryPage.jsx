@@ -1,62 +1,89 @@
 // src/pages/BetHistoryPage.jsx
-import React, { useEffect, useState } from "react";
-import { api } from "../services/api";
+import React from "react";
+import { AlertCircle, ClipboardList } from "lucide-react";
 
-const BetHistoryPage = ({ bets, token, isAuthenticated }) => {
-  const [loading, setLoading] = useState(false);
-  const [userBets, setUserBets] = useState(bets || []);
+import Card, { CardBody } from "../components/ui/Card.jsx";
+import Badge from "../components/ui/Badge.jsx";
+import Button from "../components/ui/Button.jsx";
+import EmptyState from "../components/ui/EmptyState.jsx";
+import { useBets } from "../hooks/useBets.js";
 
-  const refreshBets = async () => {
-    if (!isAuthenticated || !token) return;
-    
-    setLoading(true);
-    try {
-      const response = await api.get("/bets/me", token);
-      setUserBets(response);
-    } catch (error) {
-      console.error("Failed to fetch bets:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
+const STATUS_TONE = { WON: "positive", LOST: "negative", PUSH: "neutral", PENDING: "warning" };
 
-  useEffect(() => {
-    refreshBets();
-  }, [isAuthenticated, token]);
+function BetRow({ bet }) {
+  return (
+    <li className="flex items-center justify-between gap-4 border-t border-line px-5 py-3.5 first:border-t-0">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-content">
+          {bet.player_name || bet.team_name || "Unknown"}
+        </p>
+        <p className="tnum mt-0.5 text-sm text-muted">
+          {bet.prop_type}{" "}
+          <span className={bet.direction === "OVER" ? "text-positive" : "text-negative"}>
+            {bet.direction === "OVER" ? "Over" : "Under"} {bet.line}
+          </span>
+        </p>
+        <p className="mt-0.5 truncate text-xs text-subtle">vs {bet.opponent_name || "—"}</p>
+      </div>
+      <Badge tone={STATUS_TONE[bet.status] || "neutral"}>{bet.status}</Badge>
+    </li>
+  );
+}
 
-  if (loading) return <p>Loading bet history...</p>;
+export default function BetHistoryPage() {
+  const { data: bets, isLoading, isError, error, refetch } = useBets();
+
+  if (isLoading) {
+    return (
+      <Card>
+        <CardBody className="space-y-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="skeleton h-16" />
+          ))}
+        </CardBody>
+      </Card>
+    );
+  }
+
+  // Previously a failed fetch rendered the same "you haven't tracked any bets"
+  // message as a genuinely empty list, hiding real errors.
+  if (isError) {
+    return (
+      <Card>
+        <EmptyState
+          icon={AlertCircle}
+          tone="negative"
+          title="Couldn't load your bets"
+          description={error?.message}
+          action={
+            <Button variant="secondary" size="sm" onClick={() => refetch()}>
+              Retry
+            </Button>
+          }
+        />
+      </Card>
+    );
+  }
+
+  if (!bets?.length) {
+    return (
+      <Card>
+        <EmptyState
+          icon={ClipboardList}
+          title="No tracked bets yet"
+          description="Run a projection, enter a betting line, and track it to see it here."
+        />
+      </Card>
+    );
+  }
 
   return (
-    <div className="bg-gray-800 p-6 rounded-lg shadow-lg border border-gray-700">
-      <h2 className="text-2xl font-bold mb-4 text-indigo-400">Your Tracked Bets</h2>
-      {userBets.length === 0 ? (
-        <p className="text-gray-400">You haven't tracked any bets yet.</p>
-      ) : (
-        <ul className="space-y-4">
-          {userBets.map((bet) => (
-            <li key={bet.id} className="bg-gray-900 p-4 rounded-lg border border-gray-700">
-              <p className="font-bold text-lg">{bet.player_name || bet.team_name}</p>
-              <p className="text-md text-indigo-300">
-                {bet.prop_type} {bet.direction} {bet.line}
-              </p>
-              <p className="text-sm text-gray-400 mt-1">vs {bet.opponent_name || "N/A"}</p>
-              <p
-                className={`text-sm font-semibold mt-2 ${
-                  bet.status === "WON"
-                    ? "text-green-400"
-                    : bet.status === "LOST"
-                    ? "text-red-400"
-                    : "text-gray-400"
-                }`}
-              >
-                Status: {bet.status}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <Card>
+      <ul>
+        {bets.map((bet) => (
+          <BetRow key={bet.id} bet={bet} />
+        ))}
+      </ul>
+    </Card>
   );
-};
-
-export default BetHistoryPage;
+}

@@ -15,8 +15,13 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from database.base import Base
 from football.models import NFLTeam, NFLPlayer, NFLGame, NFLPlayerGameStats, NFLTeamGameStats
+from dotenv import load_dotenv
 
 # --- Configuration ---
+# Same trap as data_seeder.py had: without load_dotenv() this script silently
+# falls back to localhost:5432 and updates a different database than the app.
+load_dotenv()
+
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://user:password@localhost:5432/field_day_db")
 DATA_DIR = "/tmp/field_day_data"
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -48,9 +53,13 @@ def timestamp():
     return datetime.now().strftime("%Y%m%d_%H%M%S")
 
 # --- NFL Data Fetching ---
+# nflverse player_stats release: latest confirmed is 2024; 2025+ may 404
+LAST_AVAILABLE_SEASON = 2024
+
 def fetch_nfl_data():
     current_year = datetime.now().year
-    years_to_fetch = list(range(current_year - 10, current_year + 1))
+    start_year = max(1999, current_year - 10)
+    years_to_fetch = [y for y in range(start_year, current_year + 1) if y <= LAST_AVAILABLE_SEASON]
     print(f"Fetching NFL data for seasons: {years_to_fetch}")
 
     weekly_df = nfl.import_weekly_data(years_to_fetch, downcast=True)

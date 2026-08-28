@@ -1,5 +1,6 @@
 // src/components/ErrorBoundary.jsx
-import React from 'react';
+import React from "react";
+import { AlertTriangle } from "lucide-react";
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -12,23 +13,29 @@ class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    console.error('ErrorBoundary caught an error:', error, errorInfo);
+    console.error("ErrorBoundary caught an error:", error, errorInfo);
   }
 
   render() {
     if (this.state.hasError) {
       return (
-        <div className="p-4 bg-red-900 border border-red-600 rounded-lg">
-          <h2 className="text-lg font-bold text-red-200 mb-2">Something went wrong</h2>
-          <p className="text-red-300 mb-4">
-            {this.state.error?.message || 'An unexpected error occurred'}
-          </p>
-          <button
-            onClick={() => this.setState({ hasError: false, error: null })}
-            className="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
-          >
-            Try again
-          </button>
+        <div className="rounded-card border border-negative/25 bg-negative/10 p-5">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-negative" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold text-content">Something went wrong</h2>
+              <p className="mt-1 text-sm text-muted">
+                {this.state.error?.message || "An unexpected error occurred."}
+              </p>
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, error: null })}
+                className="mt-3 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-content transition-colors hover:border-line-strong"
+              >
+                Try again
+              </button>
+            </div>
+          </div>
         </div>
       );
     }

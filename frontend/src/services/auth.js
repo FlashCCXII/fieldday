@@ -1,9 +1,9 @@
 // src/services/auth.js
-import { 
-  signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword, 
-  signOut, 
-  onAuthStateChanged,
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  onIdTokenChanged,
   GoogleAuthProvider,
   signInWithPopup
 } from 'firebase/auth';
@@ -82,8 +82,13 @@ export const logout = async () => {
 };
 
 // Auth state listener
+// Uses onIdTokenChanged (not onAuthStateChanged) so this also fires when
+// Firebase silently refreshes the ID token in the background (tokens expire
+// hourly). onAuthStateChanged only fires on sign-in/sign-out, which meant
+// the token cached in React state/localStorage would go stale after an
+// hour and the backend would start rejecting it with 401s.
 export const onAuthStateChange = (callback) => {
-  return onAuthStateChanged(auth, async (user) => {
+  return onIdTokenChanged(auth, async (user) => {
     if (user) {
       const token = await user.getIdToken();
       callback({

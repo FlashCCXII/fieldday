@@ -52,6 +52,10 @@ class NFLPlayerGameStats(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     player_id = Column(String, ForeignKey("nfl_players.id"), index=True)
     game_id = Column(Integer, ForeignKey("nfl_games.id"), index=True)
+    # The team the player was on FOR THIS GAME. Without it, home/away can only
+    # be inferred from the player's *current* team, which misattributes every
+    # game played before a trade and drops games where neither side matches.
+    team_abbr = Column(String, index=True)
     
     # Passing Stats
     pass_attempts = Column(Integer, default=0)

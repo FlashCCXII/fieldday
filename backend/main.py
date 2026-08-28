@@ -7,8 +7,14 @@ from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, status, Qu
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import datetime, timedelta
-from sqlalchemy import desc, func
+from sqlalchemy import desc, func, text
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+# Built frontend, copied here by the Docker build (see Dockerfile). Absent in
+# local dev, where Vite serves the frontend on its own port instead.
+FRONTEND_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 # Path for sibling folder imports
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -40,9 +46,6 @@ from football.schemas import (
     NFLPlayerBase, NFLTeamBase, NFLPlayerProjectionResponse, NFLTeamProjectionResponse, NFLPlayerProjectionSummary, NFLTeamProjectionSummary
 )
 
-# Create tables
-Base.metadata.create_all(bind=engine)
-
 # FastAPI app
 app = FastAPI(
     title="Field Day Sports API",
@@ -65,6 +68,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# --- Startup Event ---
+@app.on_event("startup")
+async def startup_event():
+    """Create database tables on startup."""
+    try:
+        Base.metadata.create_all(bind=engine)
+        print("✅ Database tables created/verified successfully")
+    except Exception as e:
+        print(f"⚠️  Warning: Could not connect to database on startup: {e}")
+        print("⚠️  Tables will be created on first database access")
 
 # --- Dependencies ---
 def get_db():
@@ -113,7 +127,21 @@ async def get_current_user(
 # --- Root ---
 @app.get("/")
 def read_root():
+    # In the single-service deployment the built frontend is served here
+    # instead; this JSON response is the API-only fallback for local dev.
+    if FRONTEND_DIST and os.path.isfile(os.path.join(FRONTEND_DIST, "index.html")):
+        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
     return {"message": "Welcome to the Field Day Sports API"}
+
+# --- Health Check (used by Render, see DEPLOYMENT.md) ---
+@app.get("/health")
+def health_check(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        db_status = "ok"
+    except Exception as e:
+        db_status = f"error: {e}"
+    return {"status": "ok", "database": db_status}
 
 # --- Debug ---
 @app.post("/debug/auth")
@@ -129,10 +157,6 @@ def debug_auth(authorization: str = Header(None)):
         return {"success": True, "user": user_data}
     except Exception as e:
         return {"error": str(e), "type": type(e).__name__}
-
-# --- User & Auth ---
-# Note: Authentication is now handled by Firebase on the frontend
-# The backend only verifies Firebase tokens
 
 # --- Bet Tracking ---
 @app.post("/bets", response_model=BetOut)
@@ -217,11 +241,26 @@ def get_all_teams(db: Session = Depends(get_db)):
 # --- Football Data ---
 @app.get("/nfl/players", response_model=List[NFLPlayerBase])
 def get_all_nfl_players(db: Session = Depends(get_db)):
-    return db.query(NFLPlayer).all()
+    players = db.query(NFLPlayer).all()
+    print(f"🔍 Found {len(players)} NFL players in database")
+    return players
 
 @app.get("/nfl/teams", response_model=List[NFLTeamBase])
 def get_all_nfl_teams(db: Session = Depends(get_db)):
-    return db.query(NFLTeam).all()
+    teams = db.query(NFLTeam).all()
+    print(f"🔍 Found {len(teams)} NFL teams in database")
+    return teams
+
+@app.get("/nfl/data-status")
+def check_nfl_data_status(db: Session = Depends(get_db)):
+    """Check if NFL data is populated"""
+    player_count = db.query(NFLPlayer).count()
+    team_count = db.query(NFLTeam).count()
+    return {
+        "players": player_count,
+        "teams": team_count,
+        "has_data": player_count > 0 and team_count > 0
+    }
 
 # --- Basketball Projections ---
 @app.post("/projections/player", response_model=NBAPlayerProjectionResponse)
@@ -320,30 +359,78 @@ def get_nfl_projection_summary(
 
 # --- Database Seeding ---
 SEED_SECRET = os.getenv("SEED_SECRET", "changeme")
-seed_status = {"running": False, "last": None, "error": None}
+seed_status = {"running": False, "last": None, "error": None, "results": None}
+
+VALID_SEED_SPORTS = ("football", "basketball")
 
 @app.post("/seed-database")
-def seed_database(secret: str, background_tasks: BackgroundTasks):
+def seed_database(
+    secret: str,
+    background_tasks: BackgroundTasks,
+    sport: Optional[str] = Query(
+        None,
+        description="Seed a single sport ('football' or 'basketball'). Omit to seed both.",
+    ),
+):
     if secret != SEED_SECRET:
         raise HTTPException(status_code=403, detail="Invalid seed secret")
     if seed_status["running"]:
         return {"message": "Seeding already in progress"}
-    
+
+    if sport is not None and sport not in VALID_SEED_SPORTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid sport '{sport}'. Use one of: {', '.join(VALID_SEED_SPORTS)}",
+        )
+
+    sports = (sport,) if sport else VALID_SEED_SPORTS
+
     def run_seed():
         try:
-            seed_status.update({"running": True, "error": None})
-            data_seeder.seed_database()
-            seed_status.update({"running": False, "last": datetime.utcnow()})
+            seed_status.update({"running": True, "error": None, "results": None})
+            results = data_seeder.seed_database(sports=sports)
+            failed = [s for s, r in results.items() if r["status"] == "failed"]
+            seed_status.update({
+                "running": False,
+                "last": datetime.utcnow(),
+                "results": results,
+                # Only a total failure is an "error"; partial success is
+                # reported per-sport in `results`.
+                "error": f"Failed: {', '.join(failed)}" if failed else None,
+            })
         except Exception as e:
             seed_status.update({"running": False, "error": str(e)})
 
     background_tasks.add_task(run_seed)
-    return {"message": "Seeding started in background"}
+    return {"message": f"Seeding started in background for: {', '.join(sports)}"}
 
 @app.get("/seed-status")
 def get_seed_status():
     return seed_status
 
+# --- Static frontend (single-service deployment) ---
+#
+# Registered LAST on purpose. FastAPI matches routes in registration order, so
+# every API route above is checked before this catch-all. Anything left over is
+# either a real build asset or a client-side route like /history, which must
+# return index.html so a browser refresh doesn't 404.
+if os.path.isdir(FRONTEND_DIST):
+    assets_dir = os.path.join(FRONTEND_DIST, "assets")
+    if os.path.isdir(assets_dir):
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        candidate = os.path.normpath(os.path.join(FRONTEND_DIST, full_path))
+        # Guard against path traversal via ../ in the URL.
+        if candidate.startswith(FRONTEND_DIST) and os.path.isfile(candidate):
+            return FileResponse(candidate)
+        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
+
+    print(f"✅ Serving frontend from {FRONTEND_DIST}")
+else:
+    print("ℹ️  No built frontend found - running API only (Vite serves the UI in dev)")
+
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))

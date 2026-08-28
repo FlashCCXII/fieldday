@@ -69,8 +69,10 @@ def get_nfl_team_projection_points_only(db: Session, team_id: int, opponent_team
 
     recent_avg = round(statistics.mean(recent_values), 1) if recent_values else 0.0
     vs_opponent_avg = round(statistics.mean(opp_values), 1) if opp_values else "N/A"
-    home_avg = round(statistics.mean(home_values), 1) if home_values else 0.0
-    away_avg = round(statistics.mean(away_values), 1) if away_values else 0.0
+    # Fall back to recent_avg, not 0.0 - an empty home/away split previously
+    # multiplied 0.0 by the 30% location weight, deflating the projection.
+    home_avg = round(statistics.mean(home_values), 1) if home_values else recent_avg
+    away_avg = round(statistics.mean(away_values), 1) if away_values else recent_avg
 
     # Use home/away average based on is_home parameter
     home_away_avg = home_avg if is_home else away_avg
@@ -204,8 +206,10 @@ def get_nfl_team_projection(db: Session, team_id: int, opponent_team_id: int, pr
 
     recent_avg = round(statistics.mean(recent_values), 1) if recent_values else 0.0
     vs_opponent_avg = round(statistics.mean(opp_values), 1) if opp_values else "N/A"
-    home_avg = round(statistics.mean(home_values), 1) if home_values else 0.0
-    away_avg = round(statistics.mean(away_values), 1) if away_values else 0.0
+    # Fall back to recent_avg, not 0.0 - an empty home/away split previously
+    # multiplied 0.0 by the 30% location weight, deflating the projection.
+    home_avg = round(statistics.mean(home_values), 1) if home_values else recent_avg
+    away_avg = round(statistics.mean(away_values), 1) if away_values else recent_avg
 
     # Use home/away average based on is_home parameter
     home_away_avg = home_avg if is_home else away_avg

@@ -1,2 +1,31 @@
-backend/basketball/data/NBA_Database.sql
-backend/basketball/data/PlayerStatistics.csv
+# --- Secrets ---
+.env
+**/.env
+!**/.env.example
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+venv/
+**/venv/
+.pytest_cache/
+
+# --- Node ---
+node_modules/
+**/node_modules/
+frontend/dist/
+
+# --- OS / editor ---
+.DS_Store
+**/.DS_Store
+.vscode/
+.idea/
+
+# --- Stale NBA data dumps ---
+# Superseded by the hoopR parquet feed in basketball_seeder.py. These were
+# ~640MB on disk (37MB of it tracked) and are no longer read by any code.
+backend/basketball/data/
+
+# --- Stray files that were previously committed ---
+backend/.zshrc
+last_run_date.txt

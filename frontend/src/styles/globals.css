@@ -1,0 +1,123 @@
+/* src/styles/globals.css
+ *
+ * Design tokens for Field Day.
+ *
+ * Values are space-separated RGB triplets so Tailwind alpha modifiers work
+ * (see tailwind.config.js). Components should only ever reference the semantic
+ * names - bg-surface, text-muted, border-line - never raw palette classes like
+ * bg-gray-800. That indirection is what makes light/dark a single source of
+ * truth instead of a per-component concern.
+ *
+ * Neutral ramp is Zinc (slightly warmer than Gray, less blue cast).
+ */
+
+@import "@fontsource-variable/inter";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Light mode */
+    --fd-canvas: 255 255 255;
+    --fd-surface: 250 250 250;
+    --fd-elevated: 244 244 245;
+
+    --fd-line: 228 228 231;
+    --fd-line-strong: 212 212 216;
+
+    --fd-content: 24 24 27;
+    --fd-muted: 82 82 91;
+    --fd-subtle: 113 113 122;
+
+    /* Brand fill (white text sits on this) and a darker variant for when the
+       accent is used as text, which needs 4.5:1 against the page. */
+    --fd-accent: 109 94 248;
+    --fd-accent-hover: 91 75 232;
+    --fd-accent-text: 91 75 232;
+    --fd-accent-fg: 255 255 255;
+
+    /* Darker weights in light mode to hold >=4.5:1 on white */
+    --fd-positive: 21 128 61;
+    --fd-negative: 220 38 38;
+    --fd-warning: 180 83 9;
+
+    color-scheme: light;
+  }
+
+  .dark {
+    --fd-canvas: 9 9 11;
+    --fd-surface: 24 24 27;
+    --fd-elevated: 31 31 35;
+
+    --fd-line: 39 39 42;
+    --fd-line-strong: 63 63 70;
+
+    --fd-content: 250 250 250;
+    --fd-muted: 161 161 170;
+    --fd-subtle: 143 143 153;
+
+    --fd-accent: 109 94 248;
+    --fd-accent-hover: 124 109 242;
+    --fd-accent-text: 155 140 250;
+    --fd-accent-fg: 255 255 255;
+
+    /* Lighter weights in dark mode for the same reason */
+    --fd-positive: 74 222 128;
+    --fd-negative: 248 113 113;
+    --fd-warning: 251 191 36;
+
+    color-scheme: dark;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-canvas text-content font-sans antialiased;
+  }
+
+  /* Every number in the app aligns on a fixed advance width, so debounced
+     projection updates don't cause the layout to jitter. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  /* Single global focus treatment. Previously there was none, which left
+     keyboard focus nearly invisible against dark surfaces. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-canvas;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .skeleton {
+    @apply relative overflow-hidden bg-elevated rounded-md;
+  }
+
+  .skeleton::after {
+    content: "";
+    @apply absolute inset-0 -translate-x-full animate-shimmer;
+    background-image: linear-gradient(
+      90deg,
+      rgb(var(--fd-line) / 0) 0,
+      rgb(var(--fd-line) / 0.55) 50%,
+      rgb(var(--fd-line) / 0) 100%
+    );
+  }
+}

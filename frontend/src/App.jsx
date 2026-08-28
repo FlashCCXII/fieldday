@@ -1,114 +1,107 @@
 // src/App.jsx
-import React, { useState, useEffect } from "react";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import React, { useState } from "react";
+import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 
-import Sidebar from "./components/Sidebar";
-import Navbar from "./components/Navbar";
-import ErrorBoundary from "./components/ErrorBoundary";
+import Sidebar from "./components/Sidebar.jsx";
+import Navbar from "./components/Navbar.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import ProtectedRoute from "./components/ProtectedRoute.jsx";
 
-import ProjectionPage from "./pages/ProjectionPage";
-import BetHistoryPage from "./pages/BetHistoryPage";
-import SettingsPage from "./pages/SettingsPage";
+import ProjectionPage from "./pages/ProjectionPage.jsx";
+import BetHistoryPage from "./pages/BetHistoryPage.jsx";
+import SettingsPage from "./pages/SettingsPage.jsx";
 
-import { api } from "./services/api";
-import { useAuth } from "./hooks/useAuth";
-import "./styles/globals.css";
+import Spinner from "./components/ui/Spinner.jsx";
+import { useAuth } from "./contexts/AuthContext.jsx";
 
-function App() {
-  const { token, user, isAuthenticated, loading } = useAuth();
+const PAGE_META = {
+  "/": { title: "Projections", subtitle: "Player & team prop projection engine" },
+  "/history": { title: "Bet History", subtitle: "Every prop you've tracked" },
+  "/settings": { title: "Settings", subtitle: "Preferences and account" },
+};
+
+function Shell({ league, setLeague }) {
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const location = useLocation();
+  const meta = PAGE_META[location.pathname] || { title: "Field Day" };
+
+  return (
+    <div className="flex min-h-screen bg-canvas text-content">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:text-accent-fg"
+      >
+        Skip to content
+      </a>
+
+      <Sidebar
+        league={league}
+        setLeague={setLeague}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Navbar
+          title={meta.title}
+          subtitle={meta.subtitle}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+        />
+
+        {/* Single <main> landmark. Previously App and ProjectionPage each
+            rendered one, nesting two main elements. */}
+        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <ErrorBoundary>
+                  <ProjectionPage league={league} />
+                </ErrorBoundary>
+              }
+            />
+            <Route
+              path="/history"
+              element={
+                <ProtectedRoute>
+                  <ErrorBoundary>
+                    <BetHistoryPage />
+                  </ErrorBoundary>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <ProtectedRoute>
+                  <ErrorBoundary>
+                    <SettingsPage league={league} setLeague={setLeague} />
+                  </ErrorBoundary>
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const { loading } = useAuth();
   const [league, setLeague] = useState("nba");
-  const [teams, setTeams] = useState([]);
-  const [players, setPlayers] = useState([]);
-  const [bets, setBets] = useState([]);
-  const [clearProjectionInputs, setClearProjectionInputs] = useState(false);
 
-  const fetchInitialData = async () => {
-    try {
-      const [teamsRes, playersRes] = await Promise.all([
-        api.get(league === "nba" ? "/teams" : "/nfl/teams"),
-        api.get(league === "nba" ? "/players" : "/nfl/players"),
-      ]);
-      
-      setTeams(teamsRes || []);
-      
-      // Filter NFL players to only include offensive skill positions
-      let filteredPlayers = playersRes || [];
-      if (league === "nfl") {
-        const offensivePositions = ["QB", "RB", "WR", "TE"];
-        filteredPlayers = filteredPlayers.filter(player => 
-          offensivePositions.includes(player.position)
-        );
-      }
-      
-      setPlayers(filteredPlayers.sort((a, b) => {
-        const nameA = a.full_name || a.display_name || '';
-        const nameB = b.full_name || b.display_name || '';
-        return nameA.localeCompare(nameB);
-      }));
-    } catch (err) {
-      console.error("Failed to fetch initial data", err);
-      setTeams([]);
-      setPlayers([]);
-    }
-  };
-
-  useEffect(() => {
-    fetchInitialData();
-    setClearProjectionInputs(true);
-  }, [league]);
-
-  useEffect(() => {
-    if (clearProjectionInputs) {
-      setClearProjectionInputs(false);
-    }
-  }, [clearProjectionInputs]);
-
-  // Loading state while Firebase initializes
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-black text-white">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-500 mx-auto mb-4"></div>
-          <p>Loading...</p>
-        </div>
+      <div className="flex min-h-screen items-center justify-center bg-canvas">
+        <Spinner size="lg" label="Loading Field Day" />
       </div>
     );
   }
 
   return (
     <Router>
-      <div className="min-h-screen flex bg-black text-white font-sans">
-        <Sidebar league={league} setLeague={setLeague} isAuthenticated={isAuthenticated} user={user} />
-        <div className="flex-1 flex flex-col">
-          <Navbar isAuthenticated={isAuthenticated} user={user} />
-          <main className="p-8 flex-1 overflow-auto">
-            <Routes>
-              <Route
-                path="/"
-                element={
-                  <ErrorBoundary>
-                  <ProjectionPage
-                    teams={teams}
-                    players={players}
-                    league={league}
-                    token={token}
-                    isAuthenticated={isAuthenticated}
-                    clearInputs={clearProjectionInputs}
-                  />
-                  </ErrorBoundary>
-                }
-              />
-              <Route
-                path="/history"
-                element={<BetHistoryPage token={token} isAuthenticated={isAuthenticated} />}
-              />
-              <Route path="/settings" element={<SettingsPage />} />
-            </Routes>
-          </main>
-        </div>
-      </div>
+      <Shell league={league} setLeague={setLeague} />
     </Router>
   );
 }
-
-export default App;
