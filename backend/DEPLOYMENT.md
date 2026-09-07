@@ -50,18 +50,18 @@ is respected instead of falling back to localhost.
 
 ```bash
 docker build \
-  --build-arg VITE_FIREBASE_API_KEY=... \
+  --build-arg VITE_FIREBASE_API_KEY=AIzaSyAJc8J8PngwI7c7caVOTU8IWDr94-Anh84 \
   --build-arg VITE_FIREBASE_AUTH_DOMAIN=fieldday-sports.firebaseapp.com \
   --build-arg VITE_FIREBASE_PROJECT_ID=fieldday-sports \
   --build-arg VITE_FIREBASE_STORAGE_BUCKET=fieldday-sports.firebasestorage.app \
-  --build-arg VITE_FIREBASE_MESSAGING_SENDER_ID=... \
-  --build-arg VITE_FIREBASE_APP_ID=... \
+  --build-arg VITE_FIREBASE_MESSAGING_SENDER_ID=788128957085 \
+  --build-arg VITE_FIREBASE_APP_ID=1:788128957085:web:eff7aef2cf083aad388a74 \
   -t fieldday .
 
 docker run --rm -p 8000:8000 \
   -e DATABASE_URL='postgresql://fieldday:fieldday@host.docker.internal:5433/fieldday' \
   -e FIREBASE_PROJECT_ID=fieldday-sports \
-  -e SEED_SECRET=changeme \
+  -e SEED_SECRET=0eaa574ddf77156d8b1bbebc9f05b8b6 \
   fieldday
 ```
 

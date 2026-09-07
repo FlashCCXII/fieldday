@@ -56,6 +56,10 @@ class NFLPlayerGameStats(Base):
     # be inferred from the player's *current* team, which misattributes every
     # game played before a trade and drops games where neither side matches.
     team_abbr = Column(String, index=True)
+    # Offensive snaps for this game, from the nflverse snap_counts release.
+    # Distinguishes "played but recorded nothing" from a true DNP - without it
+    # the only signal is whether a stat was recorded, which conflates the two.
+    offense_snaps = Column(Float, default=0)
     
     # Passing Stats
     pass_attempts = Column(Integer, default=0)

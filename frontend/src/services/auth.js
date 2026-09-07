@@ -26,6 +26,9 @@ export const login = async (email, password) => {
       }
     };
   } catch (error) {
+    // Keep the raw error in the console - the mapped message is for humans,
+    // this is what you actually debug config problems with.
+    console.error('[auth]', error.code, error.message, error);
     throw new Error(getFirebaseErrorMessage(error.code));
   }
 };
@@ -46,6 +49,9 @@ export const register = async (email, password) => {
       }
     };
   } catch (error) {
+    // Keep the raw error in the console - the mapped message is for humans,
+    // this is what you actually debug config problems with.
+    console.error('[auth]', error.code, error.message, error);
     throw new Error(getFirebaseErrorMessage(error.code));
   }
 };
@@ -68,6 +74,9 @@ export const signInWithGoogle = async () => {
       }
     };
   } catch (error) {
+    // Keep the raw error in the console - the mapped message is for humans,
+    // this is what you actually debug config problems with.
+    console.error('[auth]', error.code, error.message, error);
     throw new Error(getFirebaseErrorMessage(error.code));
   }
 };
@@ -77,6 +86,9 @@ export const logout = async () => {
   try {
     await signOut(auth);
   } catch (error) {
+    // Keep the raw error in the console - the mapped message is for humans,
+    // this is what you actually debug config problems with.
+    console.error('[auth]', error.code, error.message, error);
     throw new Error(getFirebaseErrorMessage(error.code));
   }
 };
@@ -106,9 +118,28 @@ export const onAuthStateChange = (callback) => {
   });
 };
 
-// Helper function to convert Firebase error codes to user-friendly messages
+// Helper function to convert Firebase error codes to user-friendly messages.
+//
+// Unrecognised codes previously collapsed to a generic "Authentication failed",
+// which hid exactly the errors you hit when deploying for the first time -
+// unauthorised domain, bad API key, provider not enabled. Those now get
+// explicit messages, and anything still unknown surfaces its raw code instead
+// of being swallowed.
 const getFirebaseErrorMessage = (errorCode) => {
   switch (errorCode) {
+    // --- Deployment/config errors (not user mistakes) ---
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorised in Firebase. Add it under Authentication → Settings → Authorised domains.';
+    case 'auth/invalid-api-key':
+    case 'auth/api-key-not-valid':
+    case 'auth/api-key-not-valid.-please-pass-a-valid-api-key.':
+      return 'Invalid Firebase API key — the VITE_FIREBASE_* build args may be missing or wrong.';
+    case 'auth/configuration-not-found':
+      return 'Firebase config not found. Is the Email/Password provider enabled for this project?';
+    case 'auth/operation-not-allowed':
+      return 'This sign-in method is disabled in the Firebase console.';
+    case 'auth/invalid-credential':
+      return 'Incorrect email or password.';
     case 'auth/user-not-found':
       return 'No account found with this email address.';
     case 'auth/wrong-password':
@@ -127,7 +158,12 @@ const getFirebaseErrorMessage = (errorCode) => {
       return 'Network error. Please check your connection.';
     case 'auth/popup-closed-by-user':
       return 'Sign-in popup was closed. Please try again.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the sign-in popup. Allow popups and retry.';
     default:
-      return 'Authentication failed. Please try again.';
+      // Surface the raw code rather than hiding it - an unrecognised code is
+      // almost always a configuration problem, and the code is the only thing
+      // that identifies which one.
+      return `Authentication failed (${errorCode || 'unknown error'}).`;
   }
 };

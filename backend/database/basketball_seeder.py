@@ -32,10 +32,17 @@ from basketball.models import Team, Player, Game, PlayerGameStats, TeamGameStats
 load_dotenv()
 
 # --- Configuration ---
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://user:password@localhost:5432/field_day_db")
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError(
+        "DATABASE_URL is not set. Add it to backend/.env, or pass it inline: "
+        "DATABASE_URL='postgresql://...' python <script>. Refusing to fall "
+        "back to a localhost default, which silently targets the wrong database."
+    )
 
 # --- Database Connection ---
 engine = create_engine(DATABASE_URL)
+print(f"Target database: {DATABASE_URL.rsplit(chr(64), 1)[-1]}")
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 HOOPR_BASE = "https://raw.githubusercontent.com/sportsdataverse/hoopR-nba-data/main/nba"
