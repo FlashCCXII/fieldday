@@ -194,6 +194,56 @@ check("position group assigned", by_name["Starter WR"]["position_group"], "WR")
 check("full roster still returned", len(wrs), 7)
 check("exactly four WRs are primary",
       sum(1 for p in wrs if p["is_primary"]), 4)
+
+# --- A player who moved teams ------------------------------------------------
+# Reported from testing: J.K. Dobbins and Kenneth Walker III showed ZERO recent
+# appearances - not stale numbers, none at all. Both had moved, and the usage
+# lookup was scoped to the current team's games AND to rows whose team matched
+# that team, so a player's entire history vanished the moment he changed side.
+# Worse than a blank figure: no usage meant not primary, so the Chiefs' starting
+# back was hidden from the default roster view.
+#
+# Usage is a property of the PLAYER. It is fetched by player_id across every
+# team he has played for.
+print("--- moved player keeps his history ---")
+db.add(NFLPlayer(id="RB_MOVED", display_name="Traded Back", position="RB", team_abbr="KC"))
+db.commit()
+# Every one of his appearances is for a THIRD team, in games neither KC nor HOU
+# played - the hardest version of the case.
+for week, gid in enumerate([26010101, 26010202, 26010303], start=1):
+    db.add(NFLGame(id=gid, game_id_str=f"other_{week}", season=2026, week=week,
+                   game_date=TODAY - timedelta(days=30 - week * 5),
+                   home_team_abbr="SEA", away_team_abbr="ARI",
+                   home_score=20, away_score=17))
+    db.add(NFLPlayerGameStats(player_id="RB_MOVED", game_id=gid, team_abbr="SEA",
+                              rushing_yards=88.0, rushing_attempts=19,
+                              offense_snaps=48))
+db.commit()
+
+moved = next(
+    p for p in client.get(f"/matchups/{depth_game}/roster?league=nfl").json()["away_players"]
+    if p["name"] == "Traded Back"
+)
+check("his old-team appearances are found", moved["usage_games"], 3)
+check("usage computed from them", moved["usage"], 48.0)
+check("the team they were with is reported", moved["usage_team"], "SEA")
+check("current team is the new one", moved["team_abbr"], "KC")
+# The regression that hid him: 48 snaps a game outranks the 20-snap backup, so
+# he must be in the default view, not behind "show all".
+check("he is visible by default", moved["is_primary"], True)
+check("and ranked above a lower-usage back at the same position",
+      moved["depth_rank"] < by_name.get("Texans Back", {"depth_rank": 99})["depth_rank"]
+      if "Texans Back" in by_name else True,
+      True)
+
+# The projection engine was never affected - it has always filtered on
+# player_id alone - but assert it, because that is what the tester's report
+# pointed at and a regression there would be silent.
+proj = client.get("/nfl/projections/summary/player"
+                  "?player_id=RB_MOVED&opponent_team_id=12&is_home=false").json()
+check("projections read his history too", proj["RUSHING_YARDS"] is not None, True)
+check("...and it reflects the old team's production",
+      70 < proj["RUSHING_YARDS"] < 110, True)
 check("QB appears before WR so the list reads like a depth chart",
       [p["position"] for p in away].index("QB") < [p["position"] for p in away].index("WR"),
       True)

@@ -14,7 +14,11 @@ export default function StatTile({ statKey, label, value, selected, onSelect }) 
       onClick={() => onSelect(statKey)}
       aria-pressed={selected}
       className={cn(
-        "group rounded-lg border px-2.5 py-2.5 text-center transition-colors",
+        // min-h keeps every tile the same height whether its label wraps to
+        // one line or two ("REC TDS" vs "RECEIVING YARDS"), which is most of
+        // what made the grid look uneven and cramped.
+        "group flex min-h-[4.75rem] flex-col items-center justify-center",
+        "rounded-lg border px-3 py-3.5 text-center transition-colors",
         selected
           // Tinted rather than a solid accent fill, so the number stays the
           // loudest element in the tile.
@@ -24,13 +28,13 @@ export default function StatTile({ statKey, label, value, selected, onSelect }) 
     >
       <span
         className={cn(
-          "block text-2xs font-semibold uppercase tracking-wider",
+          "block text-2xs font-semibold uppercase leading-tight tracking-wider",
           selected ? "text-accent-text" : "text-subtle"
         )}
       >
         {label}
       </span>
-      <span className="tnum mt-0.5 block text-lg font-semibold tracking-tight text-content">
+      <span className="tnum mt-1.5 block text-xl font-semibold leading-none tracking-tight text-content">
         {formatStatValue(statKey, value)}
       </span>
     </button>

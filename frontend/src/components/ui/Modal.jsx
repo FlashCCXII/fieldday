@@ -74,12 +74,16 @@ export default function Modal({ open, onClose, title, description, children, cla
         aria-label={title}
         onKeyDown={handleKeyDown}
         className={cn(
-          "relative w-full animate-fade-in rounded-t-2xl border border-line bg-surface shadow-2xl",
+          "relative flex w-full flex-col animate-fade-in rounded-t-2xl border border-line bg-surface shadow-2xl",
+          // Cap the height and let the body scroll. Without this a tall dialog
+          // just runs off the bottom of a phone - and the projection panel got
+          // taller when its tiles did.
+          "max-h-[90dvh] sm:max-h-[88vh]",
           "sm:max-w-md sm:rounded-card",
           className
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div>
             <h2 className="text-base font-semibold tracking-tight text-content">{title}</h2>
             {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
@@ -93,7 +97,8 @@ export default function Modal({ open, onClose, title, description, children, cla
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        {/* Scrolls on its own so the header and close button stay reachable. */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
       </div>
     </div>
   );

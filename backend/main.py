@@ -463,6 +463,10 @@ def _rank_by_usage(players, usage_by_id, group_of, primary_limit):
         stats = usage_by_id.get(str(p.id))
         p.usage = round(stats[0], 1) if stats else None
         p.usage_games = stats[1] if stats else 0
+        # Which team those appearances were with. Differs from the player's
+        # current team exactly when he has moved and not yet played, which is
+        # the case the UI needs to explain rather than show as a bare number.
+        p.usage_team = stats[2] if stats else None
         p.position_group = group_of(p)
 
     by_group = {}
@@ -482,63 +486,100 @@ def _rank_by_usage(players, usage_by_id, group_of, primary_limit):
     return ranked
 
 
-def _nfl_usage(db: Session, abbr: str, before_date):
-    """Average offensive snaps per game for a team's players, most recent games."""
-    gq = (
-        db.query(NFLGame.id)
-        .filter(or_(NFLGame.home_team_abbr == abbr, NFLGame.away_team_abbr == abbr))
-    )
-    if before_date:
-        gq = gq.filter(NFLGame.game_date < before_date)
-    game_ids = [r[0] for r in gq.order_by(desc(NFLGame.game_date)).limit(USAGE_GAMES).all()]
-    if not game_ids:
+# How far back to look for a player's appearances. A season plus an offseason,
+# so a player who moved in the summer still has last season's workload on file.
+USAGE_LOOKBACK_DAYS = 400
+
+
+def _summarise_usage(rows, games):
+    """
+    Fold (player_id, usage, team, date) rows, newest first, into per-player
+    averages over each player's OWN most recent `games` appearances.
+
+    Done in Python rather than SQL because "the last N rows per player" needs a
+    window function, and the row count here is a roster's worth of one season.
+    """
+    per_player = {}
+    for pid, value, team, _date in rows:
+        bucket = per_player.setdefault(str(pid), {"values": [], "team": team})
+        if len(bucket["values"]) < games:
+            bucket["values"].append(float(value or 0))
+
+    return {
+        pid: (sum(b["values"]) / len(b["values"]), len(b["values"]), b["team"])
+        for pid, b in per_player.items()
+        if b["values"]
+    }
+
+
+def _nfl_usage(db: Session, player_ids, before_date):
+    """
+    Snaps per game for these players, from THEIR OWN last appearances -
+    whoever they were playing for at the time.
+
+    This used to scope the lookup to the current team's games and to rows whose
+    team_abbr matched that team. A player who had just moved therefore matched
+    nothing: Kenneth Walker started every game for Seattle last season, but
+    none of those rows appear in Kansas City's fixtures, so the app reported
+    "no recent appearances" and - worse - marked him non-primary and hid him
+    from the default roster view entirely. He is the Chiefs' starting back.
+
+    What this question actually asks is "how heavily is this player used", and
+    that is a property of the player, not of the roster he currently sits on.
+    His Seattle snap counts are the best available answer until he plays a game
+    for Kansas City. The team he accumulated them with is returned alongside so
+    the UI can say so rather than presenting them as current-team numbers.
+
+    Note the projection engines were never affected: _fetch_recent filters on
+    player_id alone and always has.
+    """
+    if not player_ids:
         return {}
 
-    rows = (
+    q = (
         db.query(
             NFLPlayerGameStats.player_id,
-            func.avg(NFLPlayerGameStats.offense_snaps),
-            func.count(NFLPlayerGameStats.id),
+            NFLPlayerGameStats.offense_snaps,
+            NFLPlayerGameStats.team_abbr,
+            NFLGame.game_date,
         )
-        .filter(
-            NFLPlayerGameStats.game_id.in_(game_ids),
-            NFLPlayerGameStats.team_abbr == abbr,
-        )
-        .group_by(NFLPlayerGameStats.player_id)
-        .all()
-    )
-    return {str(pid): (float(avg or 0), n) for pid, avg, n in rows}
-
-
-def _nba_usage(db: Session, team_id: int, before_date):
-    """Average minutes per game for a team's players, most recent games."""
-    gq = (
-        db.query(PlayerGameStats.game_id)
-        .join(Game, PlayerGameStats.game_id == Game.id)
-        .filter(PlayerGameStats.team_id == team_id)
+        .join(NFLGame, NFLPlayerGameStats.game_id == NFLGame.id)
+        .filter(NFLPlayerGameStats.player_id.in_(list(player_ids)))
     )
     if before_date:
-        gq = gq.filter(Game.game_date < before_date)
-    game_ids = [r[0] for r in gq.order_by(desc(Game.game_date)).distinct()
-                .limit(USAGE_GAMES).all()]
-    if not game_ids:
+        q = q.filter(
+            NFLGame.game_date < before_date,
+            NFLGame.game_date >= before_date - timedelta(days=USAGE_LOOKBACK_DAYS),
+        )
+    rows = q.order_by(desc(NFLGame.game_date)).all()
+    return _summarise_usage(rows, USAGE_GAMES)
+
+
+def _nba_usage(db: Session, player_ids, before_date):
+    """Minutes per game for these players, from their own last appearances."""
+    if not player_ids:
         return {}
 
-    rows = (
+    q = (
         db.query(
             PlayerGameStats.player_id,
-            func.avg(PlayerGameStats.minutes_played),
-            func.count(PlayerGameStats.id),
+            PlayerGameStats.minutes_played,
+            PlayerGameStats.team_id,
+            Game.game_date,
         )
+        .join(Game, PlayerGameStats.game_id == Game.id)
         .filter(
-            PlayerGameStats.game_id.in_(game_ids),
-            PlayerGameStats.team_id == team_id,
+            PlayerGameStats.player_id.in_(list(player_ids)),
             PlayerGameStats.minutes_played > 0,
         )
-        .group_by(PlayerGameStats.player_id)
-        .all()
     )
-    return {str(pid): (float(avg or 0), n) for pid, avg, n in rows}
+    if before_date:
+        q = q.filter(
+            Game.game_date < before_date,
+            Game.game_date >= before_date - timedelta(days=USAGE_LOOKBACK_DAYS),
+        )
+    rows = q.order_by(desc(Game.game_date)).all()
+    return _summarise_usage(rows, USAGE_GAMES)
 
 
 def _league_or_400(league: str):
@@ -706,7 +747,7 @@ def get_matchup_roster(
             # top of the rotation by minutes is what gets shown.
             return _rank_by_usage(
                 players,
-                _nba_usage(db, team_id, game.game_date),
+                _nba_usage(db, [p.id for p in players], game.game_date),
                 group_of=lambda p: "ALL",
                 primary_limit=lambda _group: NBA_PRIMARY_COUNT,
             )
@@ -744,7 +785,7 @@ def get_matchup_roster(
         ]
         ranked = _rank_by_usage(
             players,
-            _nfl_usage(db, abbr, game.game_date),
+            _nfl_usage(db, [p.id for p in players], game.game_date),
             group_of=lambda p: NFL_POSITION_GROUP.get(p.position, "OTHER"),
             primary_limit=lambda group: NFL_PRIMARY_DEPTH.get(group, 0),
         )

@@ -65,9 +65,9 @@ const STAT_LABELS = {
 
 function StatGridSkeleton() {
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
       {Array.from({ length: 10 }).map((_, i) => (
-        <div key={i} className="skeleton h-[62px]" />
+        <div key={i} className="skeleton h-[4.75rem]" />
       ))}
     </div>
   );
@@ -143,14 +143,14 @@ export default function ProjectionResultDisplay({
   const numericLineEntered = line !== "" && !Number.isNaN(Number(line));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card>
         <CardBody>
           <p className="mb-3 text-2xs font-semibold uppercase tracking-wider text-subtle">
             Projection summary — select a stat for detail
           </p>
           <div
-            className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+            className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
             role="group"
             aria-label="Projected stats"
           >

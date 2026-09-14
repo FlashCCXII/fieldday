@@ -126,6 +126,10 @@ class RosterPlayer(BaseModel):
     # anyone the snap-count crosswalk missed.
     usage: Optional[float] = None
     usage_games: int = 0
+    # The team those appearances were with. When it differs from team_abbr the
+    # player has moved and not yet played for the new side - the UI says so
+    # rather than presenting old-team numbers as current ones.
+    usage_team: Optional[str] = None
     # Position group, and rank within it by usage. 1 is the starter.
     position_group: Optional[str] = None
     depth_rank: Optional[int] = None

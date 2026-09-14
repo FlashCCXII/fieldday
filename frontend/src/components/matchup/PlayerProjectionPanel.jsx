@@ -143,14 +143,14 @@ export default function PlayerProjectionPanel({
         ` ${player.is_home ? "vs" : "@"} ` +
         `${player.is_home ? matchup.away_team_abbr : matchup.home_team_abbr}`
       }
-      className="sm:max-w-2xl"
+      className="sm:max-w-3xl"
     >
-      <div className="space-y-4">
+      <div className="space-y-6">
         {/* --- Markets --- */}
         {summary.isLoading ? (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
             {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="skeleton h-[62px]" />
+              <div key={i} className="skeleton h-[4.75rem]" />
             ))}
           </div>
         ) : summary.isError ? (
@@ -166,7 +166,7 @@ export default function PlayerProjectionPanel({
               Select a market
             </p>
             <div
-              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+              className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4"
               role="group"
               aria-label="Projected stats"
             >
@@ -186,7 +186,7 @@ export default function PlayerProjectionPanel({
 
         {/* --- Detail for the chosen market --- */}
         {selectedProp ? (
-          <div className="animate-fade-in space-y-4 border-t border-line pt-4">
+          <div className="animate-fade-in space-y-5 border-t border-line pt-5">
             <div className="flex items-baseline justify-between gap-3">
               <h3 className="text-sm font-semibold text-content">
                 {selectedProp.replace(/_/g, " ")}

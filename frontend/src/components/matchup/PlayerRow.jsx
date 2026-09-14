@@ -26,11 +26,17 @@ export default function PlayerRow({ player, selectedCount, onOpen }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-content">{player.name}</span>
           {player.usage != null ? (
-            <span className="tnum block text-2xs text-subtle">
+            <span className="tnum block truncate text-2xs text-subtle">
               {player.usage} {player.position ? "snaps" : "min"} / game
+              {/* A player who has moved carries his old team's workload until
+                  he plays for the new one. Saying whose numbers these are is
+                  the difference between useful context and a wrong figure. */}
+              {player.usage_team && player.usage_team !== player.team_abbr ? (
+                <span className="text-muted"> · with {player.usage_team}</span>
+              ) : null}
             </span>
           ) : (
-            <span className="block text-2xs text-subtle">no recent appearances</span>
+            <span className="block text-2xs text-subtle">no appearances on record</span>
           )}
         </span>
 
