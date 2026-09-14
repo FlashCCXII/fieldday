@@ -152,6 +152,11 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
     actually saw at `as_of` rather than by hindsight.
     """
     errors, actuals, sds, keys = [], [], [], []
+    # An adjustment that silently does nothing looks exactly like an adjustment
+    # that doesn't help. Tracking what it actually applied is what separates
+    # them - the first NFL defence sweep returned identical numbers for every
+    # parameter because the columns it read were NULL, and nothing said so.
+    multipliers, no_data = [], 0
     calibration = defaultdict(lambda: {"n": 0, "hits": 0})
 
     project = project or project_player_stat
@@ -170,6 +175,11 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
             continue
         if subset is not None and not subset(result):
             continue
+
+        if "defense_multiplier" in result:
+            multipliers.append(result["defense_multiplier"])
+            if result.get("defense_samples", 0) == 0:
+                no_data += 1
 
         actual = getattr(stat_row, stat_col, 0) or 0
         projected, sd = result["projected"], result["sd"]
@@ -225,6 +235,8 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
         "bias": statistics.mean(errors),
         "calibration": calibration,
         "mean_actual": statistics.mean(actuals),
+        "mean_multiplier": statistics.mean(multipliers) if multipliers else None,
+        "no_defense_data": no_data,
     }
 
 
@@ -242,6 +254,12 @@ def paired_bootstrap(a_by_key, b_by_key, iterations=2000, seed=7):
         return None, len(shared)
     rng = random.Random(seed)
     diffs = [a_by_key[k] - b_by_key[k] for k in shared]  # positive => b better
+    # Two configs that produce byte-identical projections give all-zero diffs.
+    # The resampling loop then never sees a positive sample, reports P=0.00,
+    # and the caller reads P<0.05 as "significantly worse" - which is how a
+    # sweep of an inert parameter came back flagged significant nine times.
+    if all(abs(d) < 1e-12 for d in diffs):
+        return None, len(shared)
     n = len(diffs)
     wins = 0
     for _ in range(iterations):
@@ -308,6 +326,42 @@ ROLE_SWEEP_NBA = [
     ("both, aggressive", ProjectionConfig(team_change_discount=0.20, usage_scale=0.35)),
 ]
 
+# Opposing-defence strength. Unlike everything above it, this adds information
+# the model has never seen - the opponent's recent form against the whole
+# league - rather than reweighting the subject's own history. Run over the FULL
+# population, not --only-moved: every game has an opponent.
+DEFENSE_SWEEP_NBA = [
+    ("no defence adjustment", ProjectionConfig(w_defense=0.0)),
+    ("defence w=0.25", ProjectionConfig(w_defense=0.25)),
+    ("defence w=0.50 (default)", ProjectionConfig(w_defense=0.50)),
+    ("defence w=0.75", ProjectionConfig(w_defense=0.75)),
+    ("defence w=1.00", ProjectionConfig(w_defense=1.00)),
+    ("w=0.50, short window (6)", ProjectionConfig(w_defense=0.50, defense_games=6)),
+    ("w=0.50, long window (20)", ProjectionConfig(w_defense=0.50, defense_games=20)),
+    ("w=0.50, light shrink (k=2)", ProjectionConfig(w_defense=0.50, k_defense=2.0)),
+    ("w=0.50, heavy shrink (k=8)", ProjectionConfig(w_defense=0.50, k_defense=8.0)),
+    # Does the defence term make the stale "vs this franchise" term redundant?
+    ("defence instead of vs-opponent",
+     ProjectionConfig(w_defense=0.50, w_opponent=0.0)),
+]
+
+DEFENSE_SWEEP_NFL = [
+    ("no defence adjustment", NFLProjectionConfig(w_defense=0.0)),
+    ("defence w=0.25", NFLProjectionConfig(w_defense=0.25)),
+    ("defence w=0.50 (default)", NFLProjectionConfig(w_defense=0.50)),
+    ("defence w=0.75", NFLProjectionConfig(w_defense=0.75)),
+    ("defence w=1.00", NFLProjectionConfig(w_defense=1.00)),
+    ("w=0.50, short window (4)", NFLProjectionConfig(w_defense=0.50, defense_games=4)),
+    ("w=0.50, long window (10)", NFLProjectionConfig(w_defense=0.50, defense_games=10)),
+    ("w=0.50, light shrink (k=2)", NFLProjectionConfig(w_defense=0.50, k_defense=2.0)),
+    ("w=0.50, heavy shrink (k=8)", NFLProjectionConfig(w_defense=0.50, k_defense=8.0)),
+    # In the NFL the vs-opponent term is four meetings across up to five years.
+    # If the defence term subsumes it, that's worth knowing.
+    ("defence instead of vs-opponent",
+     NFLProjectionConfig(w_defense=0.50, w_opponent=0.0)),
+]
+
+
 ROLE_SWEEP_NFL = [
     ("no role adjustment", NFLProjectionConfig(team_change_discount=1.0, usage_scale=None)),
     ("team discount only", NFLProjectionConfig(team_change_discount=0.40, usage_scale=None)),
@@ -340,10 +394,10 @@ NFL_SWEEP = [
 
 LEAGUES = {
     "nba": dict(stats=VALID_STATS, sweep=SWEEP, role_sweep=ROLE_SWEEP_NBA,
-                default=ProjectionConfig(),
+                defense_sweep=DEFENSE_SWEEP_NBA, default=ProjectionConfig(),
                 project=project_player_stat, default_stat="pts"),
     "nfl": dict(stats=NFL_VALID_PLAYER_STATS, sweep=NFL_SWEEP, role_sweep=ROLE_SWEEP_NFL,
-                default=NFLProjectionConfig(),
+                defense_sweep=DEFENSE_SWEEP_NFL, default=NFLProjectionConfig(),
                 project=project_nfl_player_stat, default_stat="RECEIVING_YARDS"),
 }
 
@@ -355,6 +409,9 @@ def main():
     parser.add_argument("--stat", action="append", default=None)
     parser.add_argument("--games", type=int, default=400)
     parser.add_argument("--sweep", action="store_true")
+    parser.add_argument("--defense-sweep", action="store_true",
+                        help="Sweep the opposing-defence adjustment. Run over the "
+                             "full population - every game has an opponent.")
     parser.add_argument("--role-sweep", action="store_true",
                         help="Sweep the player-movement / role-change parameters.")
     parser.add_argument("--only-moved", action="store_true",
@@ -389,7 +446,9 @@ def main():
             stat_col = league["stats"][stat_key]
             print(f"\n=== {stat_key.upper()} ===")
 
-            if args.role_sweep:
+            if args.defense_sweep:
+                configs = league["defense_sweep"]
+            elif args.role_sweep:
                 configs = league["role_sweep"]
             elif args.sweep:
                 configs = league["sweep"]
@@ -406,21 +465,35 @@ def main():
                         project=league["project"], subset=subset)
                 if r:
                     results.append(r)
+                    extra = ""
+                    if r.get("mean_multiplier") is not None:
+                        extra = f"  defx={r['mean_multiplier']:.3f}"
+                        if r["no_defense_data"]:
+                            extra += f" (!{r['no_defense_data']} no data)"
                     print(f"  {label:<28} MAE={r['mae']:6.2f}  RMSE={r['rmse']:6.2f}"
                           f"  bias={r['bias']:+6.2f}  calErr={r['cal_error']:5.2f}"
-                          f"  n={r['n']}")
+                          f"  n={r['n']}{extra}")
 
             if not results:
                 continue
 
             if len(results) > 1:
+                maes = {round(r["mae"], 4) for r in results}
+                if len(maes) == 1:
+                    print("\n  ** Every config produced an IDENTICAL MAE. The parameter "
+                          "being swept is not reaching the projection at all - check "
+                          "for a column that is NULL or a factor stuck at 1.0, rather "
+                          "than concluding the adjustment doesn't help. **")
+
                 base = results[0]
                 print(f"\n  Paired bootstrap vs '{base['label']}' "
                       f"(P that the difference is real, not noise):")
                 for r in results[1:]:
                     p, shared = paired_bootstrap(base["by_key"], r["by_key"])
                     if p is None:
-                        print(f"    {r['label']:<28} too few shared samples ({shared})")
+                        note = ("identical to the baseline - the parameter had no effect"
+                                if shared >= 30 else f"too few shared samples ({shared})")
+                        print(f"    {r['label']:<28} {note}")
                         continue
                     # Recompute both MAEs on the shared subset only.
                     common = sorted(set(base["by_key"]) & set(r["by_key"]))

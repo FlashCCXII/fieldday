@@ -22,6 +22,7 @@ from core.projection_math import (
     combine_weights,
     decayed_mean,
     decayed_weights,
+    defense_factor,
     dispersion,
     hit_probability,
     shrunk_delta,
@@ -29,6 +30,7 @@ from core.projection_math import (
     usage_weights,
     weighted_mean,
 )
+from core import defense
 
 # --- Player Valid Stats ---
 NFL_VALID_PLAYER_STATS = {
@@ -57,6 +59,18 @@ class NFLProjectionConfig:
     half_life: float = 4.0
     k_opponent: float = 6.0
     k_location: float = 4.0
+    # UNDER SUSPICION. In the NFL this term is the player's own last four
+    # meetings with that franchise - which can span five years and two coaching
+    # staffs. The defence sweep measured turning it off, and it was the single
+    # best result in the table: MAE 17.19 -> 17.03 and bias +0.94 -> +0.59,
+    # P=1.00, on top of whatever the defence adjustment contributes (the two
+    # effects are additive, -0.124 and -0.149 summing to the -0.276 observed).
+    #
+    # Left on for now because it does help calibration (4.10 -> 4.23 when
+    # removed) and because one stat isn't enough to delete a term. It deserves
+    # its own sweep across several stats before being cut. The NBA version is
+    # fine - there the same test came back noise (P=0.34), which makes sense in
+    # a league where teams meet three or four times a season.
     w_opponent: float = 0.60
     w_location: float = 0.50
     skewed_probability: bool = True
@@ -117,6 +131,53 @@ class NFLProjectionConfig:
     # Floor so a single unusual game is discounted, never erased.
     usage_floor: float = 0.25
 
+    # --- Opposing defence -------------------------------------------------
+    #
+    # Fitted on 2,419 held-out NFL player-games (--defense-sweep):
+    #
+    #                            MAE     dMAE      P     calErr    bias
+    #   no defence adjustment   17.31       -       -      3.99   +1.27
+    #   w=0.25                  17.24   -0.067   1.00      4.12   +1.10
+    #   w=0.50                  17.19   -0.124   1.00      4.10   +0.94
+    #   w=0.75                  17.14   -0.170   1.00      4.28   +0.78
+    #   w=1.00                  17.11   -0.200   1.00      4.26   +0.62
+    #   w=0.50, window 4        17.21   -0.099   1.00      3.87   +0.97  <- chosen
+    #   w=0.50, window 10       17.17   -0.142   1.00      3.98   +0.93
+    #   w=0.50, k=2             17.16   -0.150   1.00      4.26   +0.86
+    #   w=0.50, k=8             17.22   -0.093   1.00      4.07   +1.04
+    #   defence, no vs-opponent 17.03   -0.276   1.00      4.23   +0.59
+    #
+    # This is the largest effect any change to this model has produced. The
+    # NBA equivalent is worth 0.05 of MAE; here it's 0.20 at full weight, and
+    # crucially the BIAS falls monotonically from +1.27 to +0.62. The model was
+    # systematically over-projecting, and about half of that was not knowing
+    # who the player was facing.
+    #
+    # The window matters more than the weight, and not monotonically: at w=0.50
+    # a 4-game window calibrates at 3.87 and a 10-game one at 3.98, both BETTER
+    # than the 3.99 baseline, while the 6-game default sits at 4.10. Some of
+    # that spread is noise, but 4 games wins on calibration outright while
+    # still taking 0.099 off MAE at P=1.00 - the only configuration here that
+    # improves both. That's what's chosen.
+    #
+    # Higher weights buy more accuracy for worse calibration (w=1.00: another
+    # 0.10 of MAE for 0.39 of calErr). Same trade rejected for the same reason
+    # as NBA: the model is 1.25 above an irreducible noise floor of 15.78, so
+    # there is little accuracy left to win, and a line is judged on its
+    # probability.
+    #
+    # NOT TESTED: w=0.75 or w=1.00 combined with the 4-game window. The sweep
+    # varied window only at w=0.50, so that corner is unexplored.
+    defense_games: int = 4
+    # Shrinkage, as elsewhere: with k=4 a three-game sample carries 3/7 of its
+    # raw signal. k=2 and k=8 were both worse on calibration.
+    k_defense: float = 4.0
+    w_defense: float = 0.50
+    # A defence conceding a third of league average for four games is a
+    # scheduling artefact far more often than it's real. Bound the multiplier.
+    defense_clip_low: float = 0.75
+    defense_clip_high: float = 1.30
+
 
 DEFAULT_CONFIG = NFLProjectionConfig()
 
@@ -152,6 +213,40 @@ def _fetch_vs_opponent(db: Session, player_id: str, opponent_abbr: str, player_a
     if as_of is not None:
         q = q.filter(NFLGame.game_date < as_of)
     return q.order_by(desc(NFLGame.game_date)).limit(limit).all()
+
+
+def _defense_multiplier(db: Session, opponent_team_id: int, stat_col: str, as_of,
+                        config: "NFLProjectionConfig", column_map=None) -> float:
+    """
+    Scale factor for the defence being faced, 1.0 when unknown or disabled.
+
+    Returns (factor, n_samples). n_samples is what distinguishes "this defence
+    is average" from "we have no idea" - both produce a 1.0 factor, and only
+    the second is a problem worth surfacing.
+
+    Returns 1.0 rather than raising for any stat with no defensive counterpart
+    (fumbles lost, sacks) - an unadjusted projection is right, a guessed
+    adjustment is not.
+    """
+    if not config.w_defense:
+        return 1.0, 0
+
+    column_map = column_map or defense.NFL_PLAYER_DEFENSE_COLUMN
+    column = column_map.get(stat_col)
+    if column is None:
+        return 1.0, 0
+
+    allowed = [v for v in defense.nfl_allowed(
+        db, opponent_team_id, column, config.defense_games, as_of) if v is not None]
+    league = defense.nfl_league_average(db, column, as_of)
+    factor = defense_factor(
+        allowed, league,
+        k=config.k_defense,
+        weight=config.w_defense,
+        half_life=config.half_life,
+        clip=(config.defense_clip_low, config.defense_clip_high),
+    )
+    return factor, len(allowed)
 
 
 def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, stat_col: str,
@@ -234,6 +329,23 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     location_delta = shrunk_delta(location_values, baseline, config.k_location, config.half_life)
 
     projected = max(0.0, baseline + config.w_opponent * opponent_delta + config.w_location * location_delta)
+
+    # --- Opposing defence --------------------------------------------------
+    # Applied last, as a multiplier on the finished projection, because it
+    # scales an expected level rather than shifting it: a defence conceding 20%
+    # below league average should take 20% off a 100-yard back and 20% off a
+    # 40-yard one, not the same flat amount off both.
+    #
+    # Note this is NOT what `opponent_delta` above does. That term is the
+    # player's own history against this franchise - often four meetings across
+    # five years, against a defence that has since changed staff and personnel.
+    # This term is how the defence has actually been playing lately, against
+    # everyone.
+    defense_multiplier, defense_samples = _defense_multiplier(
+        db, opponent_team_id, stat_col, as_of, config
+    )
+    projected = max(0.0, projected * defense_multiplier)
+
     sd = dispersion(recent_values, fallback_mean=projected) * config.sd_inflation
 
     home_values = [get(s) for s in recent if s.game and s.game.home_team_abbr == team_for(s)]
@@ -257,6 +369,14 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         "usage_reference": usage_reference,
         "usage_shift": usage_shift,
         "games_with_current_team": sum(1 for f in same_team_flags if f is not False),
+        # Surfaced so the UI can say "faces a defence conceding 18% below
+        # average" instead of the number simply being lower than the player's
+        # form suggests, with no explanation.
+        "defense_multiplier": round(defense_multiplier, 3),
+        # Zero means the adjustment had NOTHING to work with. That is not the
+        # same as a league-average defence, and conflating the two is how a
+        # whole parameter sweep came back identical across every setting.
+        "defense_samples": defense_samples,
     }
 
 

@@ -16,6 +16,20 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 
 from basketball.models import Team, Game, TeamGameStats
+from core import defense
+from core.projection_math import defense_factor
+
+# Opponent-defence adjustment for the non-scoring team markets. Points already
+# had one (see _expected_score); rebounds and assists did not, because
+# TeamGameStats has no "rebounds allowed" column. It turns out none was needed:
+# the OPPONENT'S ROW in the same game is what the team conceded. core/defense.py
+# does that join, which closes a limitation previously documented here as
+# unfixable.
+DEFENSE_GAMES = 10
+K_DEFENSE = 4.0
+# PROVISIONAL - pending `--defense-sweep`.
+W_DEFENSE = 0.50
+DEFENSE_CLIP = (0.85, 1.18)
 
 VALID_STATS = {
     "TEAM_POINTS": "points",
@@ -104,10 +118,12 @@ def _stat_projection(db: Session, team_id: int, opponent_team_id: int, is_home: 
     """
     Projection for a simple counting stat (points / rebounds / assists).
 
-    Points get the opponent-defense adjustment. Rebounds and assists don't -
-    TeamGameStats has no 'rebounds allowed' or 'assists allowed' column, so
-    there's nothing to adjust against. Noted as a known limitation rather
-    than faked.
+    All three now get an opponent-defence adjustment. Points go through
+    _expected_score, which scales own offence by the opponent's points allowed.
+    Rebounds and assists used to get nothing - the comment here said there was
+    no 'rebounds allowed' column to adjust against, which was true of the table
+    but not of the data: the opponent's own row in each game IS what was
+    conceded. core/defense.py reads it.
     """
     form = _team_form(db, team_id)
     if not form:
@@ -131,6 +147,13 @@ def _stat_projection(db: Session, team_id: int, opponent_team_id: int, is_home: 
     else:
         location_avg = home_avg if is_home else away_avg
         projected = recent_avg * 0.85 + location_avg * 0.15
+        column = defense.NBA_DEFENSE_COLUMN.get(stat_col)
+        if column:
+            projected *= defense_factor(
+                defense.nba_allowed(db, opponent_team_id, column, DEFENSE_GAMES),
+                defense.nba_league_average(db, column),
+                k=K_DEFENSE, weight=W_DEFENSE, clip=DEFENSE_CLIP,
+            )
 
     return {
         "projected_stat": round(projected, 1),

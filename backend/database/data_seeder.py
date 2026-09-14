@@ -91,6 +91,28 @@ def create_and_clean_tables():
             connection.execute(text("TRUNCATE TABLE nfl_team_game_stats, nfl_player_game_stats, nfl_games, nfl_players, nfl_teams RESTART IDENTITY CASCADE;"))
     print("NFL tables are clean and ready.")
 
+def dedupe_to_latest_season(rosters_df):
+    """
+    One row per player, from their MOST RECENT season.
+
+    This was a bare `drop_duplicates(subset=['player_id'])`, which defaults to
+    keep='first'. import_seasonal_rosters returns seasons in ascending order,
+    so "first" meant the OLDEST season in the window - every player was filed
+    under whichever team he played for up to five years ago, and never updated.
+
+    A tester found it the obvious way: Isaiah Likely listed as a Raven, and
+    J.K. Dobbins apparently missing from the site entirely (he was there, filed
+    under Baltimore from 2021). Both were correct in 2021-22.
+    """
+    return (
+        rosters_df[['season', 'player_id', 'player_name', 'position', 'team']]
+        .sort_values('season')
+        .drop_duplicates(subset=['player_id'], keep='last')
+        .drop(columns=['season'])
+        .reset_index(drop=True)
+    )
+
+
 def load_teams_and_players(years_to_fetch):
     """Loads foundational team and player data for the specified years."""
     print("Loading NFL teams...")
@@ -124,12 +146,112 @@ def load_teams_and_players(years_to_fetch):
         raise RuntimeError(f"No roster data available for any of {list(years_to_fetch)}")
     if years != list(years_to_fetch):
         print(f"  (loaded rosters for {years})")
-    players_df = rosters_df[['player_id', 'player_name', 'position', 'team']].drop_duplicates(subset=['player_id'])
+    players_df = dedupe_to_latest_season(rosters_df)
     players_df.rename(columns={'player_id': 'id', 'player_name': 'display_name', 'team': 'team_abbr'}, inplace=True)
     players_df['team_abbr'] = players_df['team_abbr'].replace(TEAM_ABBR_MAP)
+
+    # The seasonal file is one row per player-season, so it lags an in-season
+    # move. Overlay the current season's latest weekly roster where available.
+    players_df = _apply_current_rosters(players_df, max(years))
+
     players_df.to_sql('nfl_players', con=engine, if_exists='append', index=False)
     print(f"Loaded {len(players_df)} players.")
     return teams_df
+
+
+# Set when the weekly roster overlay succeeds. It is a more authoritative
+# statement of "who is on this team now" than the last game a player appeared
+# in - a player traded on Tuesday is on the new team's weekly roster but his
+# most recent box score still says the old one. The game-based reconcile below
+# must not overwrite it.
+_WEEKLY_ROSTERS_APPLIED = False
+
+
+def _apply_current_rosters(players_df, season):
+    """
+    Overlay the newest weekly roster onto the seasonal snapshot.
+
+    Seasonal rosters carry one team per player per season, so a player who
+    signed or was traded during the season keeps his old team until the season
+    ends. Weekly rosters are published per week and reflect the move
+    immediately - including for a player who has joined a team but not yet
+    played a game for them, which no amount of box-score data can tell us.
+
+    Best-effort: a missing or restructured weekly file costs currency, not the
+    seed.
+    """
+    global _WEEKLY_ROSTERS_APPLIED
+    try:
+        weekly = nfl.import_weekly_rosters([season])
+    except Exception as e:
+        print(f"  (no weekly roster for {season}: {type(e).__name__} - "
+              "using the seasonal snapshot)")
+        return players_df
+
+    if weekly is None or weekly.empty or 'week' not in weekly.columns:
+        print(f"  (weekly roster for {season} unusable - using the seasonal snapshot)")
+        return players_df
+
+    latest = (
+        weekly.sort_values('week')
+        .drop_duplicates(subset=['player_id'], keep='last')[['player_id', 'team']]
+        .rename(columns={'player_id': 'id', 'team': '_current_team'})
+    )
+    latest['_current_team'] = latest['_current_team'].replace(TEAM_ABBR_MAP)
+
+    merged = players_df.merge(latest, on='id', how='left')
+    moved = (
+        merged['_current_team'].notna()
+        & (merged['_current_team'] != merged['team_abbr'])
+    ).sum()
+    merged['team_abbr'] = merged['_current_team'].fillna(merged['team_abbr'])
+    _WEEKLY_ROSTERS_APPLIED = True
+    print(f"  Updated {moved:,} players to their week-{int(weekly['week'].max())} team.")
+    return merged.drop(columns=['_current_team'])
+
+
+def reconcile_player_teams():
+    """
+    Final pass: set each player's team from the last game he actually played.
+
+    Fallback only. Skipped when the weekly roster overlay worked, because that
+    is strictly more current: a player traded since his last game is already on
+    the new team's weekly roster, and this would move him back.
+
+    Runs after stats are loaded, since it reads
+    nfl_player_game_stats.team_abbr.
+    """
+    if _WEEKLY_ROSTERS_APPLIED:
+        print("Player teams already set from the weekly roster - "
+              "skipping the box-score fallback.")
+        return
+
+    print("Reconciling player teams from most recent appearance...")
+    with engine.connect() as conn:
+        with conn.begin():
+            before = conn.execute(text(
+                "SELECT COUNT(*) FROM nfl_players p WHERE EXISTS ("
+                "  SELECT 1 FROM nfl_player_game_stats s"
+                "  JOIN nfl_games g ON s.game_id = g.id"
+                "  WHERE s.player_id = p.id AND s.team_abbr IS NOT NULL"
+                "    AND s.team_abbr <> p.team_abbr"
+                "    AND g.game_date = ("
+                "      SELECT MAX(g2.game_date) FROM nfl_player_game_stats s2"
+                "      JOIN nfl_games g2 ON s2.game_id = g2.id"
+                "      WHERE s2.player_id = p.id AND s2.team_abbr IS NOT NULL))"
+            )).scalar()
+
+            conn.execute(text(
+                "UPDATE nfl_players SET team_abbr = ("
+                "  SELECT s.team_abbr FROM nfl_player_game_stats s"
+                "  JOIN nfl_games g ON s.game_id = g.id"
+                "  WHERE s.player_id = nfl_players.id AND s.team_abbr IS NOT NULL"
+                "  ORDER BY g.game_date DESC LIMIT 1)"
+                " WHERE EXISTS ("
+                "  SELECT 1 FROM nfl_player_game_stats s"
+                "  WHERE s.player_id = nfl_players.id AND s.team_abbr IS NOT NULL)"
+            ))
+    print(f"  {before:,} players moved to the team of their latest appearance.")
 
 
 
@@ -520,10 +642,42 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
 
         team_id_map = pd.Series(teams_df.id.values, index=teams_df.team_abbr).to_dict()
         team_stats['team_id'] = team_stats['team_abbr'].map(team_id_map)
-        
-        final_team_stats = team_stats[['team_id', 'game_id', 'points_for', 'points_against', 'total_yards', 'passing_yards', 'rushing_yards', 'sacks', 'interceptions_forced']]
+
+        # What a team ALLOWED is what the other side gained in the same game.
+        #
+        # nfl_team_game_stats has declared yards_allowed, passing_yards_allowed
+        # and rushing_yards_allowed since the schema was written, but they were
+        # never in the insert list - so every row ever loaded had them NULL.
+        # Two things were quietly broken by that: the YARDS_ALLOWED /
+        # PASSING_YARDS_ALLOWED / RUSHING_YARDS_ALLOWED markets projected from
+        # nothing, and the opponent-defence adjustment read empty columns and
+        # returned a neutral multiplier for every NFL game.
+        opponent = team_stats[['game_id', 'team_abbr', 'total_yards',
+                               'passing_yards', 'rushing_yards']].rename(columns={
+            'team_abbr': '_opp_abbr',
+            'total_yards': 'yards_allowed',
+            'passing_yards': 'passing_yards_allowed',
+            'rushing_yards': 'rushing_yards_allowed',
+        })
+        team_stats = team_stats.merge(opponent, on='game_id', how='left')
+        # The merge pairs every team in a game with BOTH sides, including
+        # itself. Keep only the other one.
+        team_stats = team_stats[team_stats['team_abbr'] != team_stats['_opp_abbr']]
+
+        missing_allowed = team_stats['yards_allowed'].isna().sum()
+        if missing_allowed:
+            print(f"  WARNING: {missing_allowed:,} team-games have no opponent row "
+                  "- their allowed columns will be NULL.")
+
+        final_team_stats = team_stats[[
+            'team_id', 'game_id', 'points_for', 'points_against',
+            'total_yards', 'passing_yards', 'rushing_yards',
+            'yards_allowed', 'passing_yards_allowed', 'rushing_yards_allowed',
+            'sacks', 'interceptions_forced',
+        ]]
         final_team_stats.to_sql('nfl_team_game_stats', con=engine, if_exists='append', index=False)
-        print(f"Loaded {len(final_team_stats)} NFL team stat lines.")
+        print(f"Loaded {len(final_team_stats)} NFL team stat lines "
+              f"(incl. yards allowed).")
 
 def load_full_schedule():
     """
@@ -615,6 +769,8 @@ def seed_football():
         # per-season print output reads in order and is easier to diagnose.
         for season in sorted(modern_years):
             load_modern_season(season, schedule, teams_df)
+
+    reconcile_player_teams()
 
     with engine.connect() as conn:
         upcoming = conn.execute(text(

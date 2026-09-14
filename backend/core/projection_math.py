@@ -125,6 +125,48 @@ def usage_weights(usages, reference, scale: float, floor: float = 0.25):
     return weights
 
 
+def defense_factor(allowed_values, league_average, k: float = 4.0, weight: float = 1.0,
+                   half_life: float = None, clip=(0.70, 1.35)):
+    """
+    How much to scale a projection for the quality of the defence being faced.
+
+    Returns a MULTIPLIER. A defence conceding exactly league average returns
+    1.0 and changes nothing. One conceding 30% less pulls the projection down.
+
+    This is the first adjustment in the model that adds information from
+    outside the subject's own history. Everything before it - recency decay,
+    shrinkage, the role weighting - reweights the same games. The
+    "vs opponent" term looks like a defensive adjustment but isn't: it uses the
+    player's personal history against that franchise, which in the NFL can be
+    four meetings spread over five years and a different coaching staff.
+
+    Shrunk by sample size for the same reason as shrunk_delta - three games is
+    not enough to declare a defence elite - and clipped, because an extreme
+    ratio early in a season is almost always schedule noise rather than a
+    defence that will really hold a back to a third of his average.
+
+    On `allowed_values` being per-GAME totals rather than per-play rates: yes,
+    that is partly game script. A defence looks good against the run when its
+    offence goes two scores up and opponents stop running. But the aim here is
+    to PREDICT the next game, not to measure defensive talent in isolation -
+    and the causes of that game script (a good offence, a fast pace) persist
+    week to week, so they belong in the forecast rather than being normalised
+    out of it.
+    """
+    values = [v for v in allowed_values if v is not None]
+    if not values or not league_average or league_average <= 0 or not weight:
+        return 1.0
+
+    allowed = decayed_mean(values, half_life)
+    if allowed is None:
+        return 1.0
+
+    raw_ratio = allowed / league_average
+    n = len(values)
+    shrunk = 1.0 + (raw_ratio - 1.0) * (n / (n + k)) * weight
+    return max(clip[0], min(clip[1], shrunk))
+
+
 def combine_weights(*weight_lists):
     """Element-wise product of several weight vectors."""
     lists = [w for w in weight_lists if w]

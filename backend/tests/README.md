@@ -8,6 +8,8 @@ cd backend
 python tests/test_bet_resolution.py     # unit: sport resolution, verdicts, stable ids
 python tests/test_bet_api.py            # end-to-end: schedule, roster, bets, settlement
 python tests/test_projection_endpoints.py  # summaries return numbers, not nulls
+python tests/test_role_weighting.py     # player movement / role change
+python tests/test_defense_factor.py     # opposing-defence adjustment
 ```
 
 Both run against **in-memory / temp SQLite**, not your real database. They set
@@ -59,6 +61,25 @@ Postgres even if `.env` is present.
   checks, against models, dicts, nested paths, error dicts, and `None`.
 - `3PM`/`3PA` coming back under their aliased keys, which is what the
   frontend's `STAT_LABELS` map expects.
+
+**`test_defense_factor.py`**
+
+- The same player, same form, projected against an elite, an average and a
+  porous defence, and asserting the three come out in that order. That ordering
+  is the entire feature.
+- The stat-to-category map, including the inversion that's easy to get
+  backwards: projecting points a team *allows* keys off the opponent's offence,
+  not their defence.
+- Shrinkage (a two-game sample moves less than a ten-game one), clipping,
+  weight scaling, and that `w_defense=0` leaves the projection *bit-identical*
+  so the sweep's baseline is honest.
+- `as_of` filtering on both the opponent's form and the league baseline — the
+  backtest is worthless if either leaks.
+
+Note the fixtures use `date.today()` as their anchor. The league-average query
+is bounded to games before `as_of`, so fixtures dated in the future are
+invisible to it and every multiplier silently returns 1.0 — which is how the
+first version of this test "passed" the guards while proving nothing.
 
 ## Adding to CI
 

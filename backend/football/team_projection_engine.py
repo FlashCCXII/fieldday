@@ -6,6 +6,35 @@ from sqlalchemy import desc, or_
 
 from football.models import NFLTeam, NFLGame, NFLTeamGameStats
 from football.schemas import NFLTeamProjectionResponse, NFLTeamAnalysis
+from core import defense
+from core.projection_math import defense_factor
+
+# Opponent-defence adjustment.
+#
+# The existing "vs opponent" term here is this team's own last four meetings
+# with that franchise, weighted at a flat 30%. In the NFL those four games can
+# span five years, so it is mostly a stale signal carrying a large weight. This
+# adds what was actually missing: how the opponent has been performing lately,
+# against everyone.
+#
+# NFL_TEAM_DEFENSE_COLUMN inverts for defensive markets - projecting points a
+# team ALLOWS is adjusted by the opponent's offence, not their defence.
+DEFENSE_GAMES = 6
+K_DEFENSE = 4.0
+# PROVISIONAL - pending `--defense-sweep`.
+W_DEFENSE = 0.50
+DEFENSE_CLIP = (0.80, 1.25)
+
+
+def _team_defense_multiplier(db: Session, opponent_team_id: int, stat_col: str) -> float:
+    column = defense.NFL_TEAM_DEFENSE_COLUMN.get(stat_col)
+    if column is None:
+        return 1.0
+    return defense_factor(
+        defense.nfl_allowed(db, opponent_team_id, column, DEFENSE_GAMES),
+        defense.nfl_league_average(db, column),
+        k=K_DEFENSE, weight=W_DEFENSE, clip=DEFENSE_CLIP,
+    )
 
 def get_nfl_team_projection_points_only(db: Session, team_id: int, opponent_team_id: int, is_home: bool = True):
     """Helper function to get team points projection without recursion for betting props"""
@@ -82,6 +111,11 @@ def get_nfl_team_projection_points_only(db: Session, team_id: int, opponent_team
         projected = (recent_avg * 0.4 + vs_opponent_avg * 0.3 + home_away_avg * 0.3)
     else:
         projected = (recent_avg * 0.7 + home_away_avg * 0.3)
+
+    # Scale for how the opponent has actually been playing lately. Applied last
+    # and multiplicatively so it scales the level rather than shifting it.
+    projected = max(0.0, projected * _team_defense_multiplier(db, opponent_team_id, "points_for"))
+
     stdev = statistics.stdev(recent_values) if len(recent_values) > 1 else 0
     lower, upper = max(0, projected - stdev), projected + stdev
 
@@ -219,6 +253,11 @@ def get_nfl_team_projection(db: Session, team_id: int, opponent_team_id: int, pr
         projected = (recent_avg * 0.4 + vs_opponent_avg * 0.3 + home_away_avg * 0.3)
     else:
         projected = (recent_avg * 0.7 + home_away_avg * 0.3)
+
+    # Scale for how the opponent has actually been playing lately. Applied last
+    # and multiplicatively so it scales the level rather than shifting it.
+    projected = max(0.0, projected * _team_defense_multiplier(db, opponent_team_id, stat_col))
+
     stdev = statistics.stdev(recent_values) if len(recent_values) > 1 else 0
     lower, upper = max(0, projected - stdev), projected + stdev
 
