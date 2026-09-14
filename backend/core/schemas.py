@@ -120,6 +120,20 @@ class RosterPlayer(BaseModel):
     team_abbr: Optional[str] = None
     is_home: bool
 
+    # --- Depth, measured rather than declared ---
+    # Recent workload: offensive snaps per game (NFL) or minutes (NBA). None
+    # when the player has no games in the window - a rookie yet to debut, or
+    # anyone the snap-count crosswalk missed.
+    usage: Optional[float] = None
+    usage_games: int = 0
+    # Position group, and rank within it by usage. 1 is the starter.
+    position_group: Optional[str] = None
+    depth_rank: Optional[int] = None
+    # Whether this player belongs in the default (trimmed) roster view. The
+    # rule differs by sport, so the server decides it rather than making every
+    # client reimplement it.
+    is_primary: bool = False
+
 
 class MatchupRoster(BaseModel):
     matchup: MatchupOut

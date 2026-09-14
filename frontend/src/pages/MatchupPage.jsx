@@ -1,13 +1,18 @@
 // src/pages/MatchupPage.jsx
 //
-// Step two of the matchup-first flow: both rosters, scoped to the game the user
-// picked. Several players and several markets each can be ticked off in one
-// pass and submitted as a single slip.
+// Browse matchups, pick a player, see the full projection, add the prop, keep
+// browsing. One screen.
 //
-// What this replaces: a search box per prop. Previously every prop meant
-// re-entering the player name, the opponent, and home/away - so four props on
-// the same game meant doing the same three lookups four times. Here the
-// matchup supplies opponent and location, and they never get typed at all.
+// Two things changed after the first round of testing:
+//
+//   1. The roster showed everyone. That's five receivers who play special
+//      teams and a third quarterback. It now defaults to the players who
+//      actually take the field, ranked by snaps or minutes, with a toggle for
+//      the rare deep-bench lookup.
+//   2. Clicking a player gave a projected number and nothing else, so anyone
+//      wanting the probability or the range had to leave for the Projections
+//      tab and retype the player and opponent. The projection view now opens
+//      over this screen instead, and closing it leaves the slip intact.
 
 import React, { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -17,54 +22,48 @@ import Card, { CardBody } from "../components/ui/Card.jsx";
 import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import BetSlip from "../components/matchup/BetSlip.jsx";
-import PlayerPropPicker from "../components/matchup/PlayerPropPicker.jsx";
+import PlayerRow from "../components/matchup/PlayerRow.jsx";
+import PlayerProjectionPanel from "../components/matchup/PlayerProjectionPanel.jsx";
 import { useMatchupRoster } from "../hooks/useSchedule.js";
 import { useTrackBets } from "../hooks/useBets.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { cn } from "../utils/cn.js";
 
-/** Round a projection to the nearest half, which is how lines are actually posted. */
-function toHalfPoint(value) {
-  if (value == null || Number.isNaN(Number(value))) return "";
-  return String(Math.round(Number(value) * 2) / 2);
-}
+function RosterColumn({ title, subtitle, players, showAll, selectionsByPlayer, onOpenPlayer }) {
+  // `is_primary` is decided server-side because the rule differs by sport -
+  // top N per position group in the NFL, top of the rotation by minutes in the
+  // NBA. Both lists come down in one response, so the toggle is instant and
+  // costs no refetch.
+  const visible = showAll ? players : players.filter((p) => p.is_primary);
+  const hidden = players.length - visible.length;
 
-function RosterColumn({
-  title,
-  subtitle,
-  players,
-  league,
-  propKeys,
-  opponentTeamId,
-  isHome,
-  selectionsByPlayer,
-  onToggleProp,
-}) {
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-line px-4 py-3">
         <h2 className="text-sm font-semibold text-content">{title}</h2>
-        <p className="text-xs text-subtle">{subtitle}</p>
+        <p className="text-xs text-subtle">
+          {subtitle}
+          {hidden > 0 ? ` · ${hidden} more hidden` : ""}
+        </p>
       </div>
-      {players.length ? (
-        <ul className="max-h-[28rem] overflow-y-auto">
-          {players.map((player) => (
-            <PlayerPropPicker
+
+      {visible.length ? (
+        <ul className="max-h-[30rem] overflow-y-auto">
+          {visible.map((player) => (
+            <PlayerRow
               key={player.id}
               player={player}
-              league={league}
-              props={propKeys}
-              opponentTeamId={opponentTeamId}
-              isHome={isHome}
-              selectedProps={selectionsByPlayer.get(String(player.id)) ?? new Set()}
-              onToggleProp={onToggleProp}
+              selectedCount={(selectionsByPlayer.get(String(player.id)) ?? new Set()).size}
+              onOpen={onOpenPlayer}
             />
           ))}
         </ul>
       ) : (
         <CardBody>
           <p className="text-sm text-muted">
-            No roster found for this team. The player data may not cover this
-            season yet.
+            {players.length
+              ? "No players with recent appearances. Turn on “show all” to see the full roster."
+              : "No roster found for this team. The player data may not cover this season yet."}
           </p>
         </CardBody>
       )}
@@ -78,9 +77,10 @@ export default function MatchupPage() {
   const { data, isLoading, isError, error, refetch } = useMatchupRoster(league, gameId);
   const trackBets = useTrackBets();
 
-  // Keyed by `${playerId}::${prop}` so the same player can carry several
-  // markets and the same market can appear for several players.
+  // Keyed `${playerId}::${prop}` so one player can carry several markets.
   const [selections, setSelections] = useState({});
+  const [showAll, setShowAll] = useState(false);
+  const [activePlayer, setActivePlayer] = useState(null);
   const [submitError, setSubmitError] = useState(null);
   const [confirmation, setConfirmation] = useState(null);
 
@@ -96,37 +96,24 @@ export default function MatchupPage() {
     return map;
   }, [selections]);
 
-  const handleToggleProp = (player, prop, projected) => {
+  const handleAdd = ({ player, prop, projected, line, direction, opponentTeamId }) => {
     const key = `${player.id}::${prop}`;
     setSubmitError(null);
-    setSelections((current) => {
-      if (current[key]) {
-        const { [key]: _removed, ...rest } = current;
-        return rest;
-      }
-      // The player's own team is the subject; the other side is the opponent.
-      const opponentTeamId = player.is_home
-        ? matchup.away_team_id
-        : matchup.home_team_id;
-      return {
-        ...current,
-        [key]: {
-          key,
-          subjectId: player.id,
-          subjectName: player.name,
-          teamId: player.team_id,
-          opponentTeamId,
-          isHome: player.is_home,
-          prop,
-          projected,
-          // Pre-filling from the projection makes the common case one click:
-          // the user is usually adjusting a posted line by half a point, not
-          // typing a number from scratch.
-          line: toHalfPoint(projected),
-          direction: "OVER",
-        },
-      };
-    });
+    setSelections((current) => ({
+      ...current,
+      [key]: {
+        key,
+        subjectId: player.id,
+        subjectName: player.name,
+        teamId: player.team_id,
+        opponentTeamId,
+        isHome: player.is_home,
+        prop,
+        projected,
+        line,
+        direction,
+      },
+    }));
   };
 
   const handleChange = (key, patch) =>
@@ -192,11 +179,15 @@ export default function MatchupPage() {
   }
 
   const selectionList = Object.values(selections);
+  const totalPlayers = data.home_players.length + data.away_players.length;
+  const primaryPlayers = [...data.home_players, ...data.away_players].filter(
+    (p) => p.is_primary
+  ).length;
 
   return (
     <div className="space-y-4">
       <Link
-        to="/matchups"
+        to="/"
         className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted hover:text-content"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -213,8 +204,8 @@ export default function MatchupPage() {
             {matchup.away_team_name} at {matchup.home_team_name}
           </h1>
           <p className="mt-1 text-xs text-subtle">
-            Home and away come from the schedule — every projection below is
-            already set for the right side.
+            Tap a player for their full projection. Home and away come from the
+            schedule.
           </p>
         </CardBody>
       </Card>
@@ -232,28 +223,42 @@ export default function MatchupPage() {
         </Card>
       ) : null}
 
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-subtle">
+          Showing {showAll ? totalPlayers : primaryPlayers} of {totalPlayers} players
+        </p>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showAll}
+          onClick={() => setShowAll((v) => !v)}
+          className={cn(
+            "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+            showAll
+              ? "border-accent bg-accent/12 text-accent-text"
+              : "border-line bg-surface text-muted hover:border-line-strong hover:text-content"
+          )}
+        >
+          {showAll ? "Showing full roster" : "Show all players"}
+        </button>
+      </div>
+
       <div className="grid gap-3 lg:grid-cols-2">
         <RosterColumn
           title={matchup.away_team_name || matchup.away_team_abbr}
           subtitle="Away"
           players={data.away_players}
-          league={league}
-          propKeys={data.player_props}
-          opponentTeamId={matchup.home_team_id}
-          isHome={false}
+          showAll={showAll}
           selectionsByPlayer={selectionsByPlayer}
-          onToggleProp={handleToggleProp}
+          onOpenPlayer={setActivePlayer}
         />
         <RosterColumn
           title={matchup.home_team_name || matchup.home_team_abbr}
           subtitle="Home"
           players={data.home_players}
-          league={league}
-          propKeys={data.player_props}
-          opponentTeamId={matchup.away_team_id}
-          isHome
+          showAll={showAll}
           selectionsByPlayer={selectionsByPlayer}
-          onToggleProp={handleToggleProp}
+          onOpenPlayer={setActivePlayer}
         />
       </div>
 
@@ -262,7 +267,7 @@ export default function MatchupPage() {
           <EmptyState
             icon={Users}
             title="Nothing selected yet"
-            description="Expand a player to see their projections, then tick the markets you want. Pick as many as you like across both teams — they're tracked together."
+            description="Tap a player to see their projection, probability and range, then add the markets you want. Picks from both teams are tracked together."
           />
         </Card>
       ) : null}
@@ -276,6 +281,20 @@ export default function MatchupPage() {
         submitting={trackBets.isPending}
         isLoggedIn={isAuthenticated}
         error={submitError}
+      />
+
+      {/* Rendered last so it layers over everything. Selections live up here,
+          so dismissing it leaves the slip exactly as it was. */}
+      <PlayerProjectionPanel
+        open={Boolean(activePlayer)}
+        onClose={() => setActivePlayer(null)}
+        player={activePlayer}
+        matchup={matchup}
+        league={league}
+        propKeys={data.player_props}
+        selections={selections}
+        onAdd={handleAdd}
+        onRemove={handleRemove}
       />
     </div>
   );

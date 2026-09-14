@@ -1,7 +1,7 @@
 // src/components/Sidebar.jsx
 import React, { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { BarChart3, CalendarDays, ClipboardList, Settings, X } from "lucide-react";
+import { CalendarDays, ClipboardList, Settings, X } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { cn } from "../utils/cn.js";
 
@@ -10,9 +10,16 @@ const LEAGUES = [
   { id: "nfl", label: "NFL" },
 ];
 
+// Projections is no longer a tab. Browsing a matchup and reading a projection
+// were two halves of one job, and splitting them across tabs meant re-entering
+// the player and opponent by hand to finish it - the projection view now opens
+// over the matchup screen instead.
+//
+// The route survives (linked from the matchups screen) because it's the only
+// way to reach a player who isn't in a scheduled game: a bye week, a fixture
+// outside the window, or a hypothetical matchup.
 const NAV = [
   { to: "/", label: "Matchups", icon: CalendarDays, protected: false },
-  { to: "/projections", label: "Projections", icon: BarChart3, protected: false },
   { to: "/history", label: "Bet History", icon: ClipboardList, protected: true },
   { to: "/settings", label: "Settings", icon: Settings, protected: true },
 ];

@@ -416,6 +416,130 @@ NFL_PROP_POSITIONS = ("QB", "RB", "FB", "WR", "TE")
 # drop anyone traded away.
 NBA_ROSTER_LOOKBACK_DAYS = 21
 
+# --- Trimming the roster to the players anyone actually bets on -------------
+#
+# The full roster is noisy: five receivers who play special teams, a third
+# quarterback, practice-squad call-ups. Testers reported it as clutter, and
+# they're right - the useful list is the players who take the field.
+#
+# Depth is MEASURED, not declared. The nflverse depth-chart feed was evaluated
+# for this (see analysis/check_depth_charts.py) and rejected: it has zero rows
+# for 2025 and 2026. Snap counts say the same thing better anyway - a listed
+# WR3 routinely out-snaps the listed WR2.
+#
+# How many of each position group are shown by default. WR gets four because
+# three- and four-receiver sets are standard; QB2 is included because a backup
+# who starts is exactly the case someone goes looking for.
+NFL_PRIMARY_DEPTH = {"QB": 2, "RB": 3, "WR": 4, "TE": 3}
+# A fullback is a running back for this purpose - there is never more than one.
+NFL_POSITION_GROUP = {"QB": "QB", "RB": "RB", "FB": "RB", "WR": "WR", "TE": "TE"}
+# Display order, so the trimmed list reads like a depth chart.
+NFL_GROUP_ORDER = ["QB", "RB", "WR", "TE"]
+
+# basketball_players has no position column, so there are no groups to rank
+# within - a rotation is about nine deep, and the top eight by minutes is the
+# set worth showing.
+NBA_PRIMARY_COUNT = 8
+
+# How many of the team's recent games define current usage. Deliberately a
+# count of GAMES rather than a date window: early in a season a date window
+# finds nothing, and the sensible fallback is the tail of last season rather
+# than an empty list.
+USAGE_GAMES = 8
+
+
+def _rank_by_usage(players, usage_by_id, group_of, primary_limit):
+    """
+    Attach usage, position group, depth rank and the is_primary flag.
+
+    `primary_limit` is a callable taking a group name and returning how many of
+    that group are shown by default; `group_of` maps a player to their group.
+
+    Players with no usage recorded sort last and are never primary. That is
+    deliberate: an unknown is not a starter, and putting them at the top of the
+    default view is exactly the clutter this removes.
+    """
+    for p in players:
+        stats = usage_by_id.get(str(p.id))
+        p.usage = round(stats[0], 1) if stats else None
+        p.usage_games = stats[1] if stats else 0
+        p.position_group = group_of(p)
+
+    by_group = {}
+    for p in players:
+        by_group.setdefault(p.position_group, []).append(p)
+
+    ranked = []
+    for group, members in by_group.items():
+        # Sort unknown usage to the bottom without letting None compare.
+        members.sort(key=lambda p: (p.usage is None, -(p.usage or 0), p.name))
+        limit = primary_limit(group)
+        for i, p in enumerate(members, start=1):
+            p.depth_rank = i
+            p.is_primary = i <= limit and p.usage is not None and p.usage > 0
+        ranked.extend(members)
+
+    return ranked
+
+
+def _nfl_usage(db: Session, abbr: str, before_date):
+    """Average offensive snaps per game for a team's players, most recent games."""
+    gq = (
+        db.query(NFLGame.id)
+        .filter(or_(NFLGame.home_team_abbr == abbr, NFLGame.away_team_abbr == abbr))
+    )
+    if before_date:
+        gq = gq.filter(NFLGame.game_date < before_date)
+    game_ids = [r[0] for r in gq.order_by(desc(NFLGame.game_date)).limit(USAGE_GAMES).all()]
+    if not game_ids:
+        return {}
+
+    rows = (
+        db.query(
+            NFLPlayerGameStats.player_id,
+            func.avg(NFLPlayerGameStats.offense_snaps),
+            func.count(NFLPlayerGameStats.id),
+        )
+        .filter(
+            NFLPlayerGameStats.game_id.in_(game_ids),
+            NFLPlayerGameStats.team_abbr == abbr,
+        )
+        .group_by(NFLPlayerGameStats.player_id)
+        .all()
+    )
+    return {str(pid): (float(avg or 0), n) for pid, avg, n in rows}
+
+
+def _nba_usage(db: Session, team_id: int, before_date):
+    """Average minutes per game for a team's players, most recent games."""
+    gq = (
+        db.query(PlayerGameStats.game_id)
+        .join(Game, PlayerGameStats.game_id == Game.id)
+        .filter(PlayerGameStats.team_id == team_id)
+    )
+    if before_date:
+        gq = gq.filter(Game.game_date < before_date)
+    game_ids = [r[0] for r in gq.order_by(desc(Game.game_date)).distinct()
+                .limit(USAGE_GAMES).all()]
+    if not game_ids:
+        return {}
+
+    rows = (
+        db.query(
+            PlayerGameStats.player_id,
+            func.avg(PlayerGameStats.minutes_played),
+            func.count(PlayerGameStats.id),
+        )
+        .filter(
+            PlayerGameStats.game_id.in_(game_ids),
+            PlayerGameStats.team_id == team_id,
+            PlayerGameStats.minutes_played > 0,
+        )
+        .group_by(PlayerGameStats.player_id)
+        .all()
+    )
+    return {str(pid): (float(avg or 0), n) for pid, avg, n in rows}
+
 
 def _league_or_400(league: str):
     sport = sport_registry.LEAGUE_TO_SPORT.get((league or "").lower())
@@ -573,11 +697,19 @@ def get_matchup_roster(
                 .all()
             )
             abbr = teams.get(team_id, {}).get("abbr")
-            return [
+            players = [
                 RosterPlayer(id=r.id, name=r.full_name, team_id=team_id,
                              team_abbr=abbr, is_home=is_home)
                 for r in rows
             ]
+            # No positions in basketball_players, so there's one group and the
+            # top of the rotation by minutes is what gets shown.
+            return _rank_by_usage(
+                players,
+                _nba_usage(db, team_id, game.game_date),
+                group_of=lambda p: "ALL",
+                primary_limit=lambda _group: NBA_PRIMARY_COUNT,
+            )
 
         return MatchupRoster(
             matchup=matchup,
@@ -604,12 +736,22 @@ def get_matchup_roster(
             .order_by(NFLPlayer.position, NFLPlayer.display_name)
             .all()
         )
-        return [
+        players = [
             RosterPlayer(id=p.id, name=p.display_name, position=p.position,
                          team_id=getattr(team, "id", None), team_abbr=abbr,
                          is_home=is_home)
             for p in rows
         ]
+        ranked = _rank_by_usage(
+            players,
+            _nfl_usage(db, abbr, game.game_date),
+            group_of=lambda p: NFL_POSITION_GROUP.get(p.position, "OTHER"),
+            primary_limit=lambda group: NFL_PRIMARY_DEPTH.get(group, 0),
+        )
+        # Read like a depth chart: QBs first, then backs, receivers, tight ends.
+        order = {g: i for i, g in enumerate(NFL_GROUP_ORDER)}
+        ranked.sort(key=lambda p: (order.get(p.position_group, 99), p.depth_rank))
+        return ranked
 
     return MatchupRoster(
         matchup=matchup,

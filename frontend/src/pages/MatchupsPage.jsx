@@ -168,6 +168,18 @@ export default function MatchupsPage({ league }) {
         </Card>
       ) : null}
 
+      {/* The only route to a player who isn't in a scheduled game - a bye
+          week, a fixture past the window, or a hypothetical opponent. Kept as
+          a quiet link rather than a tab, since it's the exception. */}
+      <div className="flex justify-end">
+        <Link
+          to="/projections"
+          className="rounded text-xs text-subtle underline-offset-2 hover:text-content hover:underline"
+        >
+          Looking for a player not in these games?
+        </Link>
+      </div>
+
       {grouped.map(([day, matchups]) => (
         <section key={day}>
           <h2 className="mb-2 text-sm font-semibold text-muted">{formatDay(day)}</h2>

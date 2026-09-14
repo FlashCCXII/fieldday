@@ -128,6 +128,76 @@ check("every player carries a side",
       all("is_home" in p for p in roster["home_players"] + roster["away_players"]), True)
 check("team props offered for team mode", len(roster["team_props"]) > 0, True)
 
+# --- Depth ranking -----------------------------------------------------------
+# Testers reported the roster as cluttered: the full list includes special
+# teamers and third-string players nobody prices. Depth is measured from snaps
+# (the nflverse depth-chart feed has no 2025/2026 data - see
+# analysis/check_depth_charts.py), and the server decides which players belong
+# in the default view because the rule differs by sport.
+print("--- roster depth ranking ---")
+db.add_all([
+    NFLPlayer(id="WR_A", display_name="Starter WR", position="WR", team_abbr="KC"),
+    NFLPlayer(id="WR_B", display_name="Rotational WR", position="WR", team_abbr="KC"),
+    NFLPlayer(id="WR_C", display_name="Depth WR", position="WR", team_abbr="KC"),
+    NFLPlayer(id="WR_D", display_name="Fourth WR", position="WR", team_abbr="KC"),
+    NFLPlayer(id="WR_E", display_name="Fifth WR", position="WR", team_abbr="KC"),
+    NFLPlayer(id="WR_F", display_name="Never Played WR", position="WR", team_abbr="KC"),
+])
+# Usage comes from games BEFORE the one being viewed - a matchup's own box
+# score obviously isn't available when you're deciding whether to bet it. So
+# the snaps go in a prior week, not in the game whose roster we then request.
+prior_game = 26011712
+depth_game = 26021712
+db.add(NFLGame(id=prior_game, game_id_str="2026_01_KC_HOU", season=2026, week=1,
+               game_date=TODAY - timedelta(days=14),
+               home_team_abbr="HOU", away_team_abbr="KC",
+               home_score=17, away_score=24))
+db.add(NFLGame(id=depth_game, game_id_str="2026_02_KC_HOU", season=2026, week=2,
+               game_date=TODAY + timedelta(days=3),
+               home_team_abbr="HOU", away_team_abbr="KC"))
+db.commit()
+for pid, snaps in [("WR_A", 62), ("WR1", 55), ("WR_B", 44),
+                   ("WR_C", 30), ("WR_D", 18), ("WR_E", 6)]:
+    db.add(NFLPlayerGameStats(player_id=pid, game_id=prior_game, team_abbr="KC",
+                              receiving_yards=40.0, offense_snaps=snaps))
+db.commit()
+
+r = client.get(f"/matchups/{depth_game}/roster?league=nfl")
+check("depth roster 200", r.status_code, 200)
+away = r.json()["away_players"]
+wrs = [p for p in away if p["position"] == "WR"]
+by_name = {p["name"]: p for p in wrs}
+
+check("ranked by snaps, most first",
+      [p["name"] for p in wrs][:3],
+      ["Starter WR", "Test Receiver", "Rotational WR"])
+check("top receiver is depth 1", by_name["Starter WR"]["depth_rank"], 1)
+check("usage reported", by_name["Starter WR"]["usage"], 62.0)
+check("top four WRs are primary",
+      [by_name[n]["is_primary"] for n in
+       ["Starter WR", "Test Receiver", "Rotational WR", "Depth WR"]],
+      [True, True, True, True])
+check("fifth WR is not primary", by_name["Fourth WR"]["is_primary"], False)
+check("sixth WR is not primary", by_name["Fifth WR"]["is_primary"], False)
+# A player with no appearances is not a starter, whatever his rank number says.
+# Putting unknowns at the top of the default view is exactly the clutter this
+# is meant to remove.
+check("a player who never played is never primary",
+      by_name["Never Played WR"]["is_primary"], False)
+check("...and sorts last", by_name["Never Played WR"]["depth_rank"], len(wrs))
+check("...with no usage rather than a fake zero",
+      by_name["Never Played WR"]["usage"], None)
+check("position group assigned", by_name["Starter WR"]["position_group"], "WR")
+
+# The full list still comes down - the frontend's "show all" toggle filters it
+# client-side, so switching views costs no refetch.
+check("full roster still returned", len(wrs), 7)
+check("exactly four WRs are primary",
+      sum(1 for p in wrs if p["is_primary"]), 4)
+check("QB appears before WR so the list reads like a depth chart",
+      [p["position"] for p in away].index("QB") < [p["position"] for p in away].index("WR"),
+      True)
+
 # --- Batch tracking ---------------------------------------------------------
 print("--- /bets/batch ---")
 payload = {"bets": [
