@@ -82,6 +82,12 @@ class NFLPlayerProjectionSummary(BaseModel):
     RECEIVING_YARDS: Optional[float] = None
     RECEIVING_TDS: Optional[float] = None
     FUMBLES_LOST: Optional[float] = None
+    # These are real markets in NFL_VALID_PLAYER_STATS and the roster screen
+    # offers them, but they were missing here - so the summary response dropped
+    # them and the UI showed no projection for a prop the user could still pick.
+    LONGEST_PASS: Optional[float] = None
+    LONGEST_RUSH: Optional[float] = None
+    LONGEST_RECEPTION: Optional[float] = None
 
 
 class NFLTeamProjectionSummary(BaseModel):

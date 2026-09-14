@@ -75,6 +75,23 @@ export const api = {
     return res.json();
   },
 
+  // Additive: partial updates (a bet's status) shouldn't have to send the whole
+  // resource back, which is what the existing `put` would imply.
+  patch: async (endpoint, data, token = null) => {
+    const res = await fetch(`${API_BASE}${endpoint}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      throw new Error(await extractErrorMessage(res, "PATCH request failed"));
+    }
+    return res.json();
+  },
+
   delete: async (endpoint, token = null) => {
     const res = await fetch(`${API_BASE}${endpoint}`, {
       method: "DELETE",

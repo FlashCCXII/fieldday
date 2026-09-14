@@ -40,11 +40,22 @@ engine = create_engine(DATABASE_URL)
 print(f"Seeding target: {DATABASE_URL.rsplit('@', 1)[-1]}")
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-# nflverse data availability:
-# - Rosters, pbp, stats_player_week: 2025 exists (2025-26 season)
-# - nfl_data_py import_weekly_data uses player_stats release: only through 2024
-# - System date may be 2026; use 2025 as current NFL season year
-NFL_CURRENT_SEASON = 2025  # 2025-26 season; 2026 season hasn't started
+# Derived from the date, not hardcoded. A pinned constant here silently stopped
+# loading new seasons the moment the calendar passed it.
+from database.seasons import LAST_LEGACY_WEEKLY_SEASON, current_nfl_season
+
+NFL_CURRENT_SEASON = current_nfl_season()
+
+# nflverse release layout:
+# - Seasons through LAST_LEGACY_WEEKLY_SEASON come from nfl_data_py's
+#   import_weekly_data, which reads the older `player_stats` release.
+# - Everything after that comes from the `stats_player_week_YYYY.parquet`
+#   release, fetched by URL. The two feeds have different schemas, which is
+#   why process_and_load_data resolves columns by candidate name.
+NFLVERSE_RELEASES = "https://github.com/nflverse/nflverse-data/releases/download"
+# Full schedule for every season, including fixtures that haven't been played
+# (null scores). This is where upcoming games come from.
+NFL_GAMES_CSV = "https://github.com/nflverse/nfldata/raw/master/data/games.csv"
 
 # --- Data Normalization Mapping ---
 TEAM_ABBR_MAP = {
@@ -87,12 +98,32 @@ def load_teams_and_players(years_to_fetch):
     current_teams = ['ARI', 'ATL', 'BAL', 'BUF', 'CAR', 'CHI', 'CIN', 'CLE', 'DAL', 'DEN', 'DET', 'GB', 'HOU', 'IND', 'JAX', 'KC', 'LV', 'LAC', 'LAR', 'MIA', 'MIN', 'NE', 'NO', 'NYG', 'NYJ', 'PHI', 'PIT', 'SF', 'SEA', 'TB', 'TEN', 'WAS']
     teams_df = teams_df[teams_df['team_abbr'].isin(current_teams)]
     teams_df = teams_df[['team_abbr', 'team_name', 'team_conf', 'team_division']]
+    # Sort before numbering so ids are STABLE across reseeds. They used to be
+    # assigned in whatever order import_team_desc() happened to return, which
+    # meant a tracked bet's nfl_team_id could point at a different franchise
+    # after the next seed - silently, and with no way to notice.
+    teams_df = teams_df.sort_values('team_abbr').reset_index(drop=True)
     teams_df['id'] = range(1, len(teams_df) + 1)
     teams_df.to_sql('nfl_teams', con=engine, if_exists='append', index=False)
     print(f"Loaded {len(teams_df)} NFL teams.")
 
     print("Loading all players from the last 5+ seasons...")
-    rosters_df = nfl.import_seasonal_rosters(years_to_fetch)
+    # The newest season is requested as soon as the calendar rolls over, which
+    # can be before nflverse publishes its roster file. Rather than let one
+    # missing year kill the entire seed, drop the newest and retry - the older
+    # seasons are what the projections actually run on.
+    rosters_df = None
+    years = list(years_to_fetch)
+    while years and rosters_df is None:
+        try:
+            rosters_df = nfl.import_seasonal_rosters(years)
+        except Exception as e:
+            print(f"  ⚠️  Rosters unavailable for {years[-1]} ({type(e).__name__}) - retrying without it.")
+            years = years[:-1]
+    if rosters_df is None:
+        raise RuntimeError(f"No roster data available for any of {list(years_to_fetch)}")
+    if years != list(years_to_fetch):
+        print(f"  (loaded rosters for {years})")
     players_df = rosters_df[['player_id', 'player_name', 'position', 'team']].drop_duplicates(subset=['player_id'])
     players_df.rename(columns={'player_id': 'id', 'player_name': 'display_name', 'team': 'team_abbr'}, inplace=True)
     players_df['team_abbr'] = players_df['team_abbr'].replace(TEAM_ABBR_MAP)
@@ -195,10 +226,76 @@ def longest_plays_from_pbp(pbp_df, game_id_map):
     return longest.drop(columns=['game_id_str'])
 
 
+# Every current NFL franchise, sorted. Used to turn a team abbreviation into a
+# small stable integer so game ids can be computed rather than counted.
+NFL_TEAM_ORDER = {
+    abbr: i
+    for i, abbr in enumerate(sorted([
+        'ARI', 'ATL', 'BAL', 'BUF', 'CAR', 'CHI', 'CIN', 'CLE', 'DAL', 'DEN',
+        'DET', 'GB', 'HOU', 'IND', 'JAX', 'KC', 'LV', 'LAC', 'LAR', 'MIA',
+        'MIN', 'NE', 'NO', 'NYG', 'NYJ', 'PHI', 'PIT', 'SF', 'SEA', 'TB',
+        'TEN', 'WAS',
+    ]), start=1)
+}
+
+
+def deterministic_game_ids(games_df):
+    """
+    Derive nfl_games.id from the game itself rather than from insertion order.
+
+    Previously ids were handed out as `MAX(id) + row number`, which made them
+    depend on how many rows already existed and on the order the two feeds
+    (historical seasons, then the current season) happened to be loaded in. A
+    game therefore got a DIFFERENT id on every reseed. That was survivable while
+    nothing outside the seeder referenced a game - but a tracked bet now stores
+    nfl_game_id so it can be settled against the box score, and with unstable
+    ids the weekly refresh would quietly re-point every pending bet at some
+    other fixture.
+
+    The encoding packs (season, week, away, home) into one integer:
+
+        (season - 2000) * 1_000_000 + week * 10_000 + away * 100 + home
+
+    Two teams meet at most once per week, so this is unique. The widest value in
+    practice is around 26 million, comfortably inside a 32-bit INTEGER.
+    """
+    season = pd.to_numeric(games_df['season'], errors='coerce')
+    week = pd.to_numeric(games_df['week'], errors='coerce')
+    away = games_df['away_team_abbr'].map(NFL_TEAM_ORDER)
+    home = games_df['home_team_abbr'].map(NFL_TEAM_ORDER)
+
+    unmapped = sorted(set(
+        games_df.loc[away.isna(), 'away_team_abbr'].dropna().tolist()
+        + games_df.loc[home.isna(), 'home_team_abbr'].dropna().tolist()
+    ))
+    if unmapped:
+        # Fail loudly. A silent fallback here would reintroduce exactly the
+        # unstable-id problem this function exists to remove.
+        raise KeyError(
+            f"Team abbreviations not in NFL_TEAM_ORDER: {unmapped}. "
+            "Add them (or map them in TEAM_ABBR_MAP) before seeding."
+        )
+    if season.isna().any() or week.isna().any():
+        raise ValueError("Schedule rows with a missing season or week cannot be given a stable id.")
+
+    ids = (season - 2000) * 1_000_000 + week * 10_000 + away * 100 + home
+    ids = ids.astype(int)
+
+    duplicates = ids[ids.duplicated()].tolist()
+    if duplicates:
+        raise ValueError(f"Derived duplicate game ids: {sorted(set(duplicates))[:5]}")
+    return ids
+
+
 def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=False):
     """Helper function to process and load all game, player, and team stat dataframes."""
-    if weekly_df.empty or schedules_df.empty:
-        print("Skipping data processing due to empty dataframes.")
+    # An empty SCHEDULE means there is nothing to load at all. An empty WEEKLY
+    # is different and entirely normal: between the schedule release and week 1
+    # there are fixtures but no box scores. Those fixtures are exactly what the
+    # matchup screen runs on, so they must still be written - the old combined
+    # check skipped them and left the app with no upcoming games.
+    if schedules_df.empty:
+        print("Skipping data processing - no schedule rows.")
         return
 
     print("Loading games...")
@@ -207,13 +304,14 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
     games_df['home_team_abbr'] = games_df['home_team_abbr'].replace(TEAM_ABBR_MAP)
     games_df['away_team_abbr'] = games_df['away_team_abbr'].replace(TEAM_ABBR_MAP)
     
-    with engine.connect() as conn:
-        max_id = conn.execute(text("SELECT MAX(id) FROM nfl_games")).scalar() or 0
-        games_df['id'] = range(max_id + 1, len(games_df) + max_id + 1)
+    games_df['id'] = deterministic_game_ids(games_df)
 
     game_id_map = pd.Series(games_df.id.values, index=games_df.game_id_str).to_dict()
     games_to_load = games_df[['id', 'game_id_str', 'season', 'week', 'game_date', 'home_team_abbr', 'away_team_abbr', 'home_score', 'away_score']]
     games_to_load.to_sql('nfl_games', con=engine, if_exists='append', index=False)
+    if weekly_df.empty:
+        print(f"Loaded {len(games_to_load)} games (fixtures only - no stats released yet).")
+        return
     print(f"Loaded {len(games_to_load)} games.")
 
     print("Loading player stats...")
@@ -427,48 +525,110 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
         final_team_stats.to_sql('nfl_team_game_stats', con=engine, if_exists='append', index=False)
         print(f"Loaded {len(final_team_stats)} NFL team stat lines.")
 
+def load_full_schedule():
+    """
+    Every scheduled game nflverse knows about, including ones not yet played.
+
+    Preseason is dropped. Nobody prices props on it, its box scores would skew
+    projections toward third-string usage, and a PRE game can share a
+    (season, week, away, home) key with a REG game - which would collide with a
+    derived game id.
+    """
+    schedule = pd.read_csv(NFL_GAMES_CSV)
+    if 'game_type' in schedule.columns:
+        before = len(schedule)
+        schedule = schedule[schedule['game_type'].astype(str).str.upper() != 'PRE']
+        dropped = before - len(schedule)
+        if dropped:
+            print(f"  (excluded {dropped:,} preseason games)")
+    return schedule
+
+
+def load_modern_season(season, schedule, teams_df):
+    """
+    One post-legacy season from the nflverse parquet releases.
+
+    Returns True if anything was loaded. A season whose files don't exist yet
+    (the schedule is published months before week 1) is a normal state, not an
+    error - so it's reported and skipped rather than raised.
+    """
+    season_schedule = schedule[schedule['season'] == season]
+    if season_schedule.empty:
+        print(f"  {season}: not in the schedule file yet - skipping.")
+        return False
+
+    played = season_schedule['home_score'].notna().sum()
+    print(f"  {season}: {len(season_schedule)} games in the schedule, {played} played.")
+
+    weekly, pbp = pd.DataFrame(), pd.DataFrame()
+    try:
+        weekly = pd.read_parquet(
+            f"{NFLVERSE_RELEASES}/stats_player/stats_player_week_{season}.parquet"
+        )
+        pbp = pd.read_parquet(
+            f"{NFLVERSE_RELEASES}/pbp/play_by_play_{season}.parquet"
+        )
+    except Exception as e:
+        # The schedule exists but no games have been played, so the stats
+        # releases for this season haven't been cut. Load the fixtures anyway:
+        # that's what the matchup screen needs.
+        print(f"  {season}: no stats release yet ({type(e).__name__}) - loading fixtures only.")
+
+    try:
+        process_and_load_data(weekly, season_schedule, pbp, teams_df, is_update=True)
+        return True
+    except Exception as e:
+        import traceback
+        print(f"  {season}: load failed: {type(e).__name__}: {e}")
+        traceback.print_exc()
+        return False
+
+
 def seed_football():
     """Performs the entire football data seeding process."""
     create_and_clean_tables()
-    
-    # nfl_data_py import_weekly_data uses player_stats: only through 2024
-    historical_years = [y for y in range(NFL_CURRENT_SEASON - 5, NFL_CURRENT_SEASON) if y <= 2024]
-    roster_years = [y for y in range(NFL_CURRENT_SEASON - 5, NFL_CURRENT_SEASON + 1) if y <= NFL_CURRENT_SEASON]
-    
-    teams_df = load_teams_and_players(roster_years)
-    
-    print(f"Fetching historical NFL data for seasons: {historical_years}...")
-    
-    historical_weekly = nfl.import_weekly_data(historical_years)
-    historical_schedules = nfl.import_schedules(historical_years)
-    historical_pbp = nfl.import_pbp_data(historical_years)
-    process_and_load_data(historical_weekly, historical_schedules, historical_pbp, teams_df)
 
-    # --- Fetch and Load Current Season Data (2025-26 season via direct URLs) ---
-    print(f"\nFetching live data for the current {NFL_CURRENT_SEASON} season...")
-    try:
-        current_pbp_url = f"https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{NFL_CURRENT_SEASON}.parquet"
-        current_weekly_url = f"https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_{NFL_CURRENT_SEASON}.parquet"
-        current_games_url = f"https://github.com/nflverse/nfldata/raw/master/data/games.csv"
+    # Seasons split by which nflverse release carries their box scores.
+    all_years = list(range(NFL_CURRENT_SEASON - 5, NFL_CURRENT_SEASON + 1))
+    legacy_years = [y for y in all_years if y <= LAST_LEGACY_WEEKLY_SEASON]
+    modern_years = [y for y in all_years if y > LAST_LEGACY_WEEKLY_SEASON]
 
-        current_pbp = pd.read_parquet(current_pbp_url)
-        current_weekly = pd.read_parquet(current_weekly_url)
-        current_schedules = pd.read_csv(current_games_url)
-        current_schedules = current_schedules[current_schedules['season'] == NFL_CURRENT_SEASON]
-        
-        if current_weekly.empty:
-            print("No data available yet for the current season.")
-        else:
-            print("Processing and loading current season data...")
-            process_and_load_data(current_weekly, current_schedules, current_pbp, teams_df, is_update=True)
+    print(f"Current NFL season: {NFL_CURRENT_SEASON}")
+    print(f"  legacy feed (import_weekly_data): {legacy_years}")
+    print(f"  parquet releases:                 {modern_years}")
 
-    except Exception as e:
-        # Distinguish "no data yet" from a genuine processing bug - the old
-        # message blamed the calendar for what was actually a schema mismatch.
-        import traceback
-        print(f"\n Current-season ({NFL_CURRENT_SEASON}) load failed: {type(e).__name__}: {e}")
-        print(" Historical seasons are already loaded; only live data is missing.")
-        traceback.print_exc()
+    teams_df = load_teams_and_players(all_years)
+
+    if legacy_years:
+        print(f"\nFetching historical NFL data for seasons: {legacy_years}...")
+        process_and_load_data(
+            nfl.import_weekly_data(legacy_years),
+            nfl.import_schedules(legacy_years),
+            nfl.import_pbp_data(legacy_years),
+            teams_df,
+        )
+
+    if modern_years:
+        print(f"\nFetching schedule and recent seasons...")
+        schedule = load_full_schedule()
+        # Ascending, so a later season never lands before an earlier one - the
+        # per-season print output reads in order and is easier to diagnose.
+        for season in sorted(modern_years):
+            load_modern_season(season, schedule, teams_df)
+
+    with engine.connect() as conn:
+        upcoming = conn.execute(text(
+            "SELECT COUNT(*) FROM nfl_games WHERE home_score IS NULL"
+        )).scalar()
+        latest = conn.execute(text(
+            "SELECT MAX(season) FROM nfl_games"
+        )).scalar()
+    print(f"\nLatest season loaded: {latest}. Unplayed fixtures available: {upcoming}.")
+    if not upcoming:
+        print(
+            "⚠️  No upcoming fixtures - the matchup screen will fall back to the "
+            "most recent completed slate."
+        )
 
     print("\n--- Football Data Seed Finished ---\n")
 

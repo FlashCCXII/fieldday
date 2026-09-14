@@ -9,8 +9,13 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import { cn } from "../../utils/cn.js";
 
 // NBA teams expose full_name, NFL teams team_name, NFL players display_name.
+// Roster rows from /matchups/{id}/roster are already normalised to `name`.
 const optionLabel = (option) =>
-  option?.full_name || option?.team_name || option?.display_name || "";
+  option?.full_name || option?.team_name || option?.display_name || option?.name || "";
+
+// Optional secondary text, right-aligned - used to disambiguate two players
+// with the same name by team and position. Set by the caller on the option.
+const optionHint = (option) => option?.hint || "";
 
 const MAX_VISIBLE = 50;
 
@@ -185,7 +190,14 @@ export default function Combobox({ label, options = [], value, onSelect, disable
                   )}
                 >
                   <span className="truncate">{optionLabel(option)}</span>
-                  {isSelected ? <Check className="h-3.5 w-3.5 shrink-0 text-accent-text" aria-hidden="true" /> : null}
+                  <span className="flex shrink-0 items-center gap-2 pl-2">
+                    {optionHint(option) ? (
+                      <span className="text-2xs uppercase text-subtle">{optionHint(option)}</span>
+                    ) : null}
+                    {isSelected ? (
+                      <Check className="h-3.5 w-3.5 text-accent-text" aria-hidden="true" />
+                    ) : null}
+                  </span>
                 </li>
               );
             })

@@ -1,13 +1,14 @@
 # main.py
 # Fully updated FastAPI server with basketball & football support
 
+import json
 import sys
 import os
 from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, status, Query, Header
 from sqlalchemy.orm import Session
 from typing import List, Optional
-from datetime import datetime, timedelta
-from sqlalchemy import desc, func, text
+from datetime import date, datetime, timedelta
+from sqlalchemy import asc, desc, func, or_, text
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,20 +24,24 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from database.base import Base
 from database.db_updater import SessionLocal, engine
 from database import data_seeder
+from database.schema_migrations import run_migrations
 
 # Models
 from basketball.models import Player, Team, Game, PlayerGameStats, TeamGameStats
 from basketball.projection_engine import get_player_projection, VALID_STATS as PLAYER_VALID_STATS
 from basketball.team_projection_engine import get_team_projection, VALID_STATS as TEAM_VALID_STATS
-from football.models import NFLPlayer, NFLTeam
+from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
 from football.projection_engine import get_nfl_player_projection, NFL_VALID_PLAYER_STATS as NFL_VALID_PLAYER_STATS
 from football.team_projection_engine import get_nfl_team_projection, NFL_VALID_TEAM_STATS as NFL_VALID_TEAM_STATS
-from core.models import User, Bet
+from core.models import User, Bet, BetStatus, SeedRun, Sport
 from core.firebase_auth import FirebaseAuthService
+from core.bet_resolution import UNRESOLVABLE_PROPS, apply_verdict, resolve_bet
+from core import sport_registry
 
 # Schemas
 from core.schemas import (
-    BetCreate, BetOut, Likelihood
+    BetBatchCreate, BetCreate, BetOut, BetResolveResult, BetStatusUpdate,
+    Likelihood, MatchupOut, MatchupRoster, RosterPlayer,
 )
 from basketball.schemas import (
     NBAPlayerBase, NBATeamBase, NBAPlayerProjectionResponse, NBATeamProjectionResponse,
@@ -79,6 +84,11 @@ async def startup_event():
     except Exception as e:
         print(f"⚠️  Warning: Could not connect to database on startup: {e}")
         print("⚠️  Tables will be created on first database access")
+        return
+
+    # create_all() only creates missing TABLES - it never alters an existing
+    # one, so new columns on an existing model need explicit DDL.
+    run_migrations(engine)
 
 # --- Dependencies ---
 def get_db():
@@ -159,66 +169,203 @@ def debug_auth(authorization: str = Header(None)):
         return {"error": str(e), "type": type(e).__name__}
 
 # --- Bet Tracking ---
+
+def serialize_bet(db: Session, bet: Bet) -> BetOut:
+    """
+    Attach display names to a bet, resolving every id against the table that
+    belongs to THIS BET'S SPORT.
+
+    The previous version looked names up by trying basketball_teams first and
+    only falling through to nfl_teams when that came back empty. Because NBA
+    team ids (1-30) and NFL team ids (1-32) occupy the same range, the NBA
+    lookup nearly always succeeded - so NFL bets were labelled with NBA teams.
+    `bet.sport` is non-null on every row, so there is never a reason to guess.
+    """
+    out = BetOut.model_validate(bet)
+    sport = bet.sport
+
+    if sport == Sport.BASKETBALL:
+        player_id, team_id, game_id = (
+            bet.basketball_player_id, bet.basketball_team_id, bet.basketball_game_id
+        )
+    else:
+        player_id, team_id, game_id = (
+            bet.nfl_player_id, bet.nfl_team_id, bet.nfl_game_id
+        )
+
+    if player_id is not None:
+        out.player_name = sport_registry.player_name(db, sport, player_id) or "Unknown player"
+    if team_id is not None:
+        out.team_name = sport_registry.team_name(db, sport, team_id) or "Unknown team"
+    if bet.opponent_team_id is not None:
+        out.opponent_name = (
+            sport_registry.team_name(db, sport, bet.opponent_team_id) or "Unknown opponent"
+        )
+
+    if game_id is not None:
+        tables = sport_registry.tables_for(sport)
+        game = db.query(tables.game_model).filter(tables.game_model.id == game_id).first()
+        if game is not None:
+            out.game_date = game.game_date
+
+    out.auto_resolvable = (
+        game_id is not None and (bet.prop_type or "").upper() not in UNRESOLVABLE_PROPS
+    )
+    return out
+
+
+def _validate_bet_payload(bet: BetCreate) -> None:
+    """
+    Reject payloads whose sport and id fields disagree before they reach the
+    database, where the mismatch would be silent and only show up as a wrong
+    name on the history screen.
+    """
+    nba_ids = (bet.basketball_player_id, bet.basketball_team_id, bet.basketball_game_id)
+    nfl_ids = (bet.nfl_player_id, bet.nfl_team_id, bet.nfl_game_id)
+
+    if bet.sport == Sport.BASKETBALL and any(v is not None for v in nfl_ids):
+        raise HTTPException(400, "Basketball bet carries NFL ids.")
+    if bet.sport == Sport.FOOTBALL and any(v is not None for v in nba_ids):
+        raise HTTPException(400, "Football bet carries NBA ids.")
+
+    subject = (
+        (bet.basketball_player_id, bet.basketball_team_id)
+        if bet.sport == Sport.BASKETBALL
+        else (bet.nfl_player_id, bet.nfl_team_id)
+    )
+    if all(v is None for v in subject):
+        raise HTTPException(400, "Bet must name either a player or a team.")
+
+
 @app.post("/bets", response_model=BetOut)
 def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    bet_data = bet.model_dump(exclude_unset=True)
-    new_bet = Bet(**bet_data, user_id=current_user.id)
+    _validate_bet_payload(bet)
+    new_bet = Bet(**bet.model_dump(exclude_unset=True), user_id=current_user.id)
     db.add(new_bet)
     db.commit()
     db.refresh(new_bet)
+    return serialize_bet(db, new_bet)
 
-    bet_response = BetOut.model_validate(new_bet)
 
-    # Attach names
-    if new_bet.basketball_player_id:
-        player = db.query(Player).filter(Player.id == new_bet.basketball_player_id).first()
-        bet_response.player_name = player.full_name if player else "Unknown Player"
-    elif new_bet.nfl_player_id:
-        player = db.query(NFLPlayer).filter(NFLPlayer.id == new_bet.nfl_player_id).first()
-        bet_response.player_name = player.display_name if player else "Unknown Player"
+@app.post("/bets/batch", response_model=List[BetOut])
+def track_bets_batch(
+    payload: BetBatchCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Track several props from one matchup in a single request.
 
-    if new_bet.basketball_team_id:
-        team = db.query(Team).filter(Team.id == new_bet.basketball_team_id).first()
-        bet_response.team_name = team.full_name if team else "Unknown Team"
-    elif new_bet.nfl_team_id:
-        team = db.query(NFLTeam).filter(NFLTeam.id == new_bet.nfl_team_id).first()
-        bet_response.team_name = team.team_name if team else "Unknown Team"
+    All-or-nothing on purpose: the user ticked these boxes as one slip, so a
+    partial write would leave them unsure which half landed.
+    """
+    for bet in payload.bets:
+        _validate_bet_payload(bet)
 
-    if new_bet.opponent_team_id:
-        opponent = db.query(Team).filter(Team.id == new_bet.opponent_team_id).first()
-        if not opponent:
-            opponent = db.query(NFLTeam).filter(NFLTeam.id == new_bet.opponent_team_id).first()
-        bet_response.opponent_name = getattr(opponent, "full_name", getattr(opponent, "team_name", "Unknown Opponent"))
+    created = [
+        Bet(**bet.model_dump(exclude_unset=True), user_id=current_user.id)
+        for bet in payload.bets
+    ]
+    db.add_all(created)
+    db.commit()
+    for bet in created:
+        db.refresh(bet)
+    return [serialize_bet(db, bet) for bet in created]
 
-    return bet_response
 
 @app.get("/bets/me", response_model=List[BetOut])
-def read_user_bets(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    bets = db.query(Bet).filter(Bet.user_id == current_user.id).order_by(desc(Bet.created_at)).all()
-    response_bets = []
-    for bet in bets:
-        bet_response = BetOut.model_validate(bet)
-        if bet.basketball_player_id:
-            player = db.query(Player).filter(Player.id == bet.basketball_player_id).first()
-            bet_response.player_name = player.full_name if player else "Unknown Player"
-        elif bet.nfl_player_id:
-            player = db.query(NFLPlayer).filter(NFLPlayer.id == bet.nfl_player_id).first()
-            bet_response.player_name = player.display_name if player else "Unknown Player"
+def read_user_bets(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    bet_status: Optional[BetStatus] = Query(None, alias="status"),
+):
+    query = db.query(Bet).filter(Bet.user_id == current_user.id)
+    if bet_status is not None:
+        query = query.filter(Bet.status == bet_status)
+    bets = query.order_by(desc(Bet.created_at)).all()
+    return [serialize_bet(db, bet) for bet in bets]
 
-        if bet.basketball_team_id:
-            team = db.query(Team).filter(Team.id == bet.basketball_team_id).first()
-            bet_response.team_name = team.full_name if team else "Unknown Team"
-        elif bet.nfl_team_id:
-            team = db.query(NFLTeam).filter(NFLTeam.id == bet.nfl_team_id).first()
-            bet_response.team_name = team.team_name if team else "Unknown Team"
 
-        if bet.opponent_team_id:
-            opponent = db.query(Team).filter(Team.id == bet.opponent_team_id).first()
-            if not opponent:
-                opponent = db.query(NFLTeam).filter(NFLTeam.id == bet.opponent_team_id).first()
-            bet_response.opponent_name = getattr(opponent, "full_name", getattr(opponent, "team_name", "Unknown Opponent"))
-        response_bets.append(bet_response)
-    return response_bets
+@app.post("/bets/resolve", response_model=BetResolveResult)
+def resolve_pending_bets(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Settle every pending bet whose game has finished.
+
+    Safe to call repeatedly: bets whose game hasn't finished, or whose market
+    can't be settled automatically, are simply left alone.
+    """
+    pending = (
+        db.query(Bet)
+        .filter(Bet.user_id == current_user.id, Bet.status == BetStatus.PENDING)
+        .all()
+    )
+
+    changed = []
+    for bet in pending:
+        if apply_verdict(bet, resolve_bet(db, bet)):
+            changed.append(bet)
+
+    if changed:
+        db.commit()
+        for bet in changed:
+            db.refresh(bet)
+
+    return BetResolveResult(
+        checked=len(pending),
+        settled=len(changed),
+        bets=[serialize_bet(db, bet) for bet in changed],
+    )
+
+
+@app.patch("/bets/{bet_id}", response_model=BetOut)
+def update_bet_status(
+    bet_id: int,
+    update: BetStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Manual override, for what auto-resolution can't reach: postponed games,
+    stat corrections, markets with no unambiguous settlement rule, and bets
+    tracked before games were linked.
+    """
+    bet = db.query(Bet).filter(Bet.id == bet_id, Bet.user_id == current_user.id).first()
+    if bet is None:
+        # Scoped to the current user, so a bet belonging to someone else is
+        # reported as missing rather than forbidden - no existence leak.
+        raise HTTPException(404, "Bet not found.")
+
+    bet.status = update.status
+    if update.actual_value is not None:
+        bet.actual_value = update.actual_value
+    # Recording the source means a later auto-resolution pass can see the user
+    # already decided this one. (Auto-resolution only looks at PENDING bets, so
+    # in practice a manual verdict is never overwritten.)
+    bet.settled_by = "manual"
+    bet.settled_at = func.now() if update.status != BetStatus.PENDING else None
+    if update.status == BetStatus.PENDING:
+        bet.settled_by = None
+
+    db.commit()
+    db.refresh(bet)
+    return serialize_bet(db, bet)
+
+
+@app.delete("/bets/{bet_id}")
+def delete_bet(
+    bet_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    bet = db.query(Bet).filter(Bet.id == bet_id, Bet.user_id == current_user.id).first()
+    if bet is None:
+        raise HTTPException(404, "Bet not found.")
+    db.delete(bet)
+    db.commit()
+    return {"deleted": bet_id}
 
 # --- Basketball Data ---
 @app.get("/players", response_model=List[NBAPlayerBase])
@@ -251,6 +398,228 @@ def get_all_nfl_teams(db: Session = Depends(get_db)):
     print(f"🔍 Found {len(teams)} NFL teams in database")
     return teams
 
+# --- Schedule & matchups ---------------------------------------------------
+#
+# These back the matchup-first selection flow: pick a game, then pick players
+# and markets from the two rosters, instead of typing a player name and a team
+# name separately for every single prop.
+
+# Positions worth offering props on. Nobody bets an individual lineman, and
+# including them buries the eight players a user actually wants behind fifty
+# they don't.
+NFL_PROP_POSITIONS = ("QB", "RB", "FB", "WR", "TE")
+
+# How far back to look when building an NBA roster. basketball_players has no
+# team column - the only record of who plays where is the box scores - so the
+# roster is "players who appeared for this team recently". Three weeks is long
+# enough to include rotation players who've had a night off and short enough to
+# drop anyone traded away.
+NBA_ROSTER_LOOKBACK_DAYS = 21
+
+
+def _league_or_400(league: str):
+    sport = sport_registry.LEAGUE_TO_SPORT.get((league or "").lower())
+    if sport is None:
+        raise HTTPException(400, f"Unknown league '{league}'. Use 'nba' or 'nfl'.")
+    return sport
+
+
+def _nba_matchup(db: Session, game: Game, team_names: dict) -> MatchupOut:
+    return MatchupOut(
+        game_id=game.id,
+        league="nba",
+        game_date=game.game_date,
+        home_team_id=game.home_team_id,
+        home_team_name=team_names.get(game.home_team_id, {}).get("name"),
+        home_team_abbr=team_names.get(game.home_team_id, {}).get("abbr"),
+        home_score=game.home_team_score,
+        away_team_id=game.away_team_id,
+        away_team_name=team_names.get(game.away_team_id, {}).get("name"),
+        away_team_abbr=team_names.get(game.away_team_id, {}).get("abbr"),
+        away_score=game.away_team_score,
+        is_final=game.home_team_score is not None and game.away_team_score is not None,
+    )
+
+
+def _nfl_matchup(game: NFLGame, teams_by_abbr: dict) -> MatchupOut:
+    home = teams_by_abbr.get(game.home_team_abbr)
+    away = teams_by_abbr.get(game.away_team_abbr)
+    return MatchupOut(
+        game_id=game.id,
+        league="nfl",
+        game_date=game.game_date,
+        season=game.season,
+        week=game.week,
+        home_team_id=getattr(home, "id", None),
+        home_team_name=getattr(home, "team_name", None),
+        home_team_abbr=game.home_team_abbr,
+        home_score=game.home_score,
+        away_team_id=getattr(away, "id", None),
+        away_team_name=getattr(away, "team_name", None),
+        away_team_abbr=game.away_team_abbr,
+        away_score=game.away_score,
+        is_final=game.home_score is not None and game.away_score is not None,
+    )
+
+
+@app.get("/schedule", response_model=List[MatchupOut])
+def get_schedule(
+    league: str = Query(..., description="'nba' or 'nfl'"),
+    days: int = Query(8, ge=1, le=60, description="Look-ahead window in days."),
+    db: Session = Depends(get_db),
+):
+    """
+    Upcoming matchups, so the user never types a team name or picks home/away -
+    both come from the schedule.
+
+    If nothing is scheduled inside the window (offseason, or the schedule hasn't
+    been ingested for the new season yet) this falls back to the most recent
+    completed slate rather than returning an empty list, so the screen still
+    shows something recognisable. `is_final` tells the client which it got.
+    """
+    sport = _league_or_400(league)
+    today = date.today()
+    horizon = today + timedelta(days=days)
+
+    if sport == Sport.BASKETBALL:
+        teams = {
+            t.id: {"name": t.full_name, "abbr": t.abbreviation}
+            for t in db.query(Team).all()
+        }
+        upcoming = (
+            db.query(Game)
+            .filter(Game.game_date >= today, Game.game_date <= horizon)
+            .order_by(asc(Game.game_date))
+            .all()
+        )
+        if not upcoming:
+            last_date = db.query(func.max(Game.game_date)).scalar()
+            if last_date is None:
+                return []
+            upcoming = (
+                db.query(Game)
+                .filter(Game.game_date == last_date)
+                .order_by(asc(Game.game_date))
+                .all()
+            )
+        return [_nba_matchup(db, g, teams) for g in upcoming]
+
+    teams_by_abbr = {t.team_abbr: t for t in db.query(NFLTeam).all()}
+    upcoming = (
+        db.query(NFLGame)
+        .filter(NFLGame.game_date >= today, NFLGame.game_date <= horizon)
+        .order_by(asc(NFLGame.game_date))
+        .all()
+    )
+    if not upcoming:
+        # NFL is week-structured, so the sensible fallback is a whole week
+        # rather than a single date - a Sunday slate spans Thursday to Monday.
+        latest = (
+            db.query(NFLGame.season, NFLGame.week)
+            .filter(NFLGame.home_score.isnot(None))
+            .order_by(desc(NFLGame.season), desc(NFLGame.week))
+            .first()
+        )
+        if latest is None:
+            return []
+        upcoming = (
+            db.query(NFLGame)
+            .filter(NFLGame.season == latest.season, NFLGame.week == latest.week)
+            .order_by(asc(NFLGame.game_date))
+            .all()
+        )
+    return [_nfl_matchup(g, teams_by_abbr) for g in upcoming]
+
+
+@app.get("/matchups/{game_id}/roster", response_model=MatchupRoster)
+def get_matchup_roster(
+    game_id: int,
+    league: str = Query(..., description="'nba' or 'nfl'"),
+    db: Session = Depends(get_db),
+):
+    """
+    Both rosters for one game, plus the markets available for that league.
+
+    `league` is required rather than inferred: basketball_games.id and
+    nfl_games.id are independent integer sequences that overlap heavily, so a
+    bare game id names two different games.
+    """
+    sport = _league_or_400(league)
+
+    if sport == Sport.BASKETBALL:
+        game = db.query(Game).filter(Game.id == game_id).first()
+        if game is None:
+            raise HTTPException(404, "Game not found.")
+        teams = {
+            t.id: {"name": t.full_name, "abbr": t.abbreviation}
+            for t in db.query(Team).all()
+        }
+        matchup = _nba_matchup(db, game, teams)
+
+        def nba_roster(team_id: int, is_home: bool) -> List[RosterPlayer]:
+            since = (game.game_date or date.today()) - timedelta(days=NBA_ROSTER_LOOKBACK_DAYS)
+            rows = (
+                db.query(Player.id, Player.full_name)
+                .join(PlayerGameStats, PlayerGameStats.player_id == Player.id)
+                .join(Game, PlayerGameStats.game_id == Game.id)
+                .filter(
+                    PlayerGameStats.team_id == team_id,
+                    Game.game_date >= since,
+                    Game.game_date <= (game.game_date or date.today()),
+                    PlayerGameStats.minutes_played > 0,
+                )
+                .distinct()
+                .order_by(Player.full_name)
+                .all()
+            )
+            abbr = teams.get(team_id, {}).get("abbr")
+            return [
+                RosterPlayer(id=r.id, name=r.full_name, team_id=team_id,
+                             team_abbr=abbr, is_home=is_home)
+                for r in rows
+            ]
+
+        return MatchupRoster(
+            matchup=matchup,
+            home_players=nba_roster(game.home_team_id, True),
+            away_players=nba_roster(game.away_team_id, False),
+            player_props=[k.upper() for k in PLAYER_VALID_STATS.keys()],
+            team_props=list(TEAM_VALID_STATS.keys()),
+        )
+
+    game = db.query(NFLGame).filter(NFLGame.id == game_id).first()
+    if game is None:
+        raise HTTPException(404, "Game not found.")
+    teams_by_abbr = {t.team_abbr: t for t in db.query(NFLTeam).all()}
+    matchup = _nfl_matchup(game, teams_by_abbr)
+
+    def nfl_roster(abbr: str, is_home: bool) -> List[RosterPlayer]:
+        team = teams_by_abbr.get(abbr)
+        rows = (
+            db.query(NFLPlayer)
+            .filter(
+                NFLPlayer.team_abbr == abbr,
+                NFLPlayer.position.in_(NFL_PROP_POSITIONS),
+            )
+            .order_by(NFLPlayer.position, NFLPlayer.display_name)
+            .all()
+        )
+        return [
+            RosterPlayer(id=p.id, name=p.display_name, position=p.position,
+                         team_id=getattr(team, "id", None), team_abbr=abbr,
+                         is_home=is_home)
+            for p in rows
+        ]
+
+    return MatchupRoster(
+        matchup=matchup,
+        home_players=nfl_roster(game.home_team_abbr, True),
+        away_players=nfl_roster(game.away_team_abbr, False),
+        player_props=list(NFL_VALID_PLAYER_STATS.keys()),
+        team_props=list(NFL_VALID_TEAM_STATS.keys()),
+    )
+
+
 @app.get("/nfl/data-status")
 def check_nfl_data_status(db: Session = Depends(get_db)):
     """Check if NFL data is populated"""
@@ -261,6 +630,38 @@ def check_nfl_data_status(db: Session = Depends(get_db)):
         "teams": team_count,
         "has_data": player_count > 0 and team_count > 0
     }
+
+# --- Projection result access ---------------------------------------------
+#
+# The two engines return DIFFERENT SHAPES for the same kind of answer:
+#
+#   basketball.get_player_projection / get_team_projection -> plain dict
+#   football.get_nfl_player_projection / get_nfl_team_projection
+#       -> a Pydantic response model on success,
+#          a bare {"error": "..."} dict on failure.
+#
+# Every summary endpoint below has to read `projected_stat` out of whichever it
+# gets. Assuming one shape produces no exception against the other - just
+# `None` for every stat - so the failure surfaces as an empty projection grid
+# in the UI with nothing in the logs. That has now happened in both directions:
+# first with `hasattr(proj, 'projected_stat')` against the NBA dicts, then with
+# `isinstance(proj, dict)` against the NFL models. Hence one accessor that
+# doesn't care.
+def projection_field(proj, *path):
+    """Read a nested value from a projection result, dict or model."""
+    if proj is None:
+        return None
+    # An error result is a dict with an "error" key, in both engines.
+    if isinstance(proj, dict) and "error" in proj:
+        return None
+
+    current = proj
+    for key in path:
+        if current is None:
+            return None
+        current = current.get(key) if isinstance(current, dict) else getattr(current, key, None)
+    return current
+
 
 # --- Basketball Projections ---
 @app.post("/projections/player", response_model=NBAPlayerProjectionResponse)
@@ -275,9 +676,10 @@ def get_player_projection_summary(player_id: int, opponent_team_id: int, is_home
     summary = {}
     for prop_key in PLAYER_VALID_STATS.keys():
         proj = get_player_projection(db, player_id, opponent_team_id, prop_key, is_home=is_home)
-        if "error" not in proj:
-            summary_key = prop_key.upper().replace('_MADE', 'M').replace('_ATTEMPTED','A')
-            summary[summary_key] = proj.get("projected_stat")
+        value = projection_field(proj, "projected_stat")
+        if value is not None:
+            summary_key = prop_key.upper().replace('_MADE', 'M').replace('_ATTEMPTED', 'A')
+            summary[summary_key] = value
     return summary
 
 @app.post("/team-projections", response_model=NBATeamProjectionResponse)
@@ -292,11 +694,13 @@ def get_team_projection_summary(team_id: int, opponent_team_id: int, is_home: bo
     summary = {}
     for prop_key in TEAM_VALID_STATS.keys():
         proj = get_team_projection(db, team_id, opponent_team_id, prop_key, is_home=is_home)
-        if "error" not in proj:
-            if prop_key == 'MONEYLINE':
-                summary[prop_key] = proj.get("analysis", {}).get("winner_name")
-            else:
-                summary[prop_key] = proj.get("projected_stat")
+        value = (
+            projection_field(proj, "analysis", "winner_name")
+            if prop_key == 'MONEYLINE'
+            else projection_field(proj, "projected_stat")
+        )
+        if value is not None:
+            summary[prop_key] = value
     return summary
 
 # --- Football Projections ---
@@ -321,8 +725,9 @@ def get_nfl_player_projection_summary(player_id: str, opponent_team_id: int, is_
     for prop_key in NFL_VALID_PLAYER_STATS.keys():
         try:
             proj = get_nfl_player_projection(db, player_id, opponent_team_id, prop_key, is_home)
-            if hasattr(proj, 'projected_stat'):
-                summary[prop_key] = proj.projected_stat
+            value = projection_field(proj, "projected_stat")
+            if value is not None:
+                summary[prop_key] = value
         except Exception as e:
             print(f"Error getting projection for {prop_key}: {e}")
             continue
@@ -334,11 +739,13 @@ def get_nfl_team_projection_summary(team_id: int, opponent_team_id: int, is_home
     for prop_key in NFL_VALID_TEAM_STATS.keys():
         try:
             proj = get_nfl_team_projection(db, team_id, opponent_team_id, prop_key, is_home)
-            if hasattr(proj, 'projected_stat'):
-                if prop_key == 'MONEYLINE':
-                    summary[prop_key] = proj.analysis.winner_name
-                else:
-                    summary[prop_key] = proj.projected_stat
+            value = (
+                projection_field(proj, "analysis", "winner_name")
+                if prop_key == 'MONEYLINE'
+                else projection_field(proj, "projected_stat")
+            )
+            if value is not None:
+                summary[prop_key] = value
         except Exception as e:
             print(f"Error getting projection for {prop_key}: {e}")
             continue
@@ -386,27 +793,115 @@ def seed_database(
     sports = (sport,) if sport else VALID_SEED_SPORTS
 
     def run_seed():
+        # Recorded in the database as well as in memory. `seed_status` is lost
+        # on every restart, and a free-tier instance spins down when idle - so
+        # an overnight failure was invisible by morning. The scheduled refresh
+        # in .github/workflows/weekly-refresh.yml depends on being able to tell
+        # afterwards whether a run worked.
+        log_db = SessionLocal()
+        runs = []
+        try:
+            for sport in sports:
+                run_row = SeedRun(sport=sport, status="running")
+                log_db.add(run_row)
+                runs.append((sport, run_row))
+            log_db.commit()
+        except Exception as e:
+            print(f"⚠️  Could not record seed run: {e}")
+            log_db.rollback()
+
         try:
             seed_status.update({"running": True, "error": None, "results": None})
             results = data_seeder.seed_database(sports=sports)
+            counts = table_row_counts()
             failed = [s for s, r in results.items() if r["status"] == "failed"]
             seed_status.update({
                 "running": False,
                 "last": datetime.utcnow(),
                 "results": results,
+                "row_counts": counts,
                 # Only a total failure is an "error"; partial success is
                 # reported per-sport in `results`.
                 "error": f"Failed: {', '.join(failed)}" if failed else None,
             })
+            for sport, row in runs:
+                outcome = results.get(sport, {})
+                row.status = "ok" if outcome.get("status") == "ok" else "failed"
+                row.error = outcome.get("error")
+                row.finished_at = func.now()
+                row.row_counts = json.dumps(counts.get(sport, {}))
         except Exception as e:
             seed_status.update({"running": False, "error": str(e)})
+            for _, row in runs:
+                row.status = "failed"
+                row.error = str(e)
+                row.finished_at = func.now()
+        finally:
+            try:
+                log_db.commit()
+            except Exception as e:
+                print(f"⚠️  Could not finalise seed run record: {e}")
+            log_db.close()
 
     background_tasks.add_task(run_seed)
     return {"message": f"Seeding started in background for: {', '.join(sports)}"}
 
+
+def table_row_counts():
+    """
+    Row counts after a seed, per sport.
+
+    A seed that reports success while having written nothing is this project's
+    signature failure - it happened for three consecutive runs when
+    DATABASE_URL was unset and the seeder silently targeted a local database.
+    A count that never changes is the tell, so it is recorded every time.
+    """
+    counts = {"football": {}, "basketball": {}}
+    tables = {
+        "football": ["nfl_teams", "nfl_players", "nfl_games", "nfl_player_game_stats"],
+        "basketball": ["basketball_teams", "basketball_players", "basketball_games",
+                       "basketball_player_game_stats"],
+    }
+    try:
+        with engine.connect() as conn:
+            for sport, names in tables.items():
+                for name in names:
+                    try:
+                        counts[sport][name] = conn.execute(
+                            text(f"SELECT COUNT(*) FROM {name}")
+                        ).scalar()
+                    except Exception:
+                        counts[sport][name] = None
+            counts["football"]["upcoming_fixtures"] = conn.execute(
+                text("SELECT COUNT(*) FROM nfl_games WHERE home_score IS NULL")
+            ).scalar()
+            counts["basketball"]["upcoming_fixtures"] = conn.execute(
+                text("SELECT COUNT(*) FROM basketball_games WHERE home_team_score IS NULL")
+            ).scalar()
+    except Exception as e:
+        print(f"⚠️  Could not read row counts: {e}")
+    return counts
+
+
 @app.get("/seed-status")
-def get_seed_status():
-    return seed_status
+def get_seed_status(db: Session = Depends(get_db)):
+    recent = (
+        db.query(SeedRun).order_by(desc(SeedRun.started_at)).limit(10).all()
+    )
+    return {
+        **seed_status,
+        "recent_runs": [
+            {
+                "sport": r.sport,
+                "status": r.status,
+                "started_at": r.started_at,
+                "finished_at": r.finished_at,
+                "error": r.error,
+                "row_counts": json.loads(r.row_counts) if r.row_counts else None,
+            }
+            for r in recent
+        ],
+    }
 
 # --- Static frontend (single-service deployment) ---
 #

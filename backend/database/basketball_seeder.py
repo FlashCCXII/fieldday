@@ -24,6 +24,7 @@ from dotenv import load_dotenv
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from database.base import Base
+from database.seasons import current_nba_season
 from basketball.models import Team, Player, Game, PlayerGameStats, TeamGameStats
 
 # Load .env so this module works when run standalone
@@ -47,8 +48,10 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 HOOPR_BASE = "https://raw.githubusercontent.com/sportsdataverse/hoopR-nba-data/main/nba"
 
-# Season labelled by END year: 2026 == the 2025-26 season.
-NBA_CURRENT_SEASON = 2026
+# Season labelled by END year: 2026 == the 2025-26 season. Derived from the
+# date rather than hardcoded - a pinned value silently stops loading new
+# seasons once the calendar passes it.
+NBA_CURRENT_SEASON = current_nba_season()
 SEASONS_TO_LOAD = 5
 
 # ESPN uses its own team abbreviations. Normalize to the standard ones that
@@ -145,6 +148,9 @@ def seed_basketball(seasons=None):
     _seed_games(team_box)
     _seed_team_stats(team_box)
     _seed_player_stats(player_box)
+    # Runs last, and only adds games the box scores don't already cover, so a
+    # completed game always keeps its box-score-derived row.
+    _seed_upcoming_games(seasons)
 
     print("--- Basketball Data Seed Complete ---\n")
 
@@ -227,6 +233,109 @@ def _seed_games(team_box):
     games.to_sql("basketball_games", con=engine, if_exists="append",
                  index=False, chunksize=5000)
     print(f"Loaded {len(games):,} NBA games.")
+
+
+# hoopR publishes the schedule under a different filename to the folder name
+# (nba/schedules/parquet/nba_schedule_YYYY.parquet), and the layout has moved
+# once before. Try the known shapes rather than hardcoding one and failing with
+# a bare 404.
+SCHEDULE_URL_PATTERNS = (
+    f"{HOOPR_BASE}/schedules/parquet/nba_schedule_{{season}}.parquet",
+    f"{HOOPR_BASE}/schedules/parquet/schedules_{{season}}.parquet",
+    f"{HOOPR_BASE}/schedule/parquet/nba_schedule_{{season}}.parquet",
+)
+
+
+def _load_schedule(season):
+    for pattern in SCHEDULE_URL_PATTERNS:
+        url = pattern.format(season=season)
+        try:
+            return pd.read_parquet(url)
+        except Exception:
+            continue
+    return None
+
+
+def _seed_upcoming_games(seasons):
+    """
+    Add games that haven't been played yet, so the app can show a schedule.
+
+    basketball_games is otherwise built entirely from box scores, which by
+    definition only exist for games that have finished - meaning the NBA side
+    had no concept of an upcoming fixture at all. The NFL seeder already gets
+    this for free because nflverse's schedule file covers the whole season up
+    front.
+
+    Unplayed rows carry NULL scores, which is the same convention the NFL games
+    table uses and what every "is this final?" check keys on. Nothing that reads
+    historical data is affected: the projection engines join through
+    player/team game stats, and a game with no box score has none.
+
+    Non-fatal by design - a missing or restructured schedule file should cost
+    the schedule screen, not the whole seed.
+    """
+    print("Fetching NBA schedule (upcoming games)...")
+
+    # Only the current and next season can contain unplayed games; fetching
+    # five years of schedule to find them would be wasted bandwidth.
+    candidate_seasons = sorted({max(seasons), max(seasons) + 1})
+
+    frames = []
+    for season in candidate_seasons:
+        df = _load_schedule(season)
+        if df is None:
+            print(f"  ⚠️  No schedule file for {season}")
+            continue
+        frames.append(df)
+        print(f"  Loaded schedule {season}: {len(df):,} rows")
+
+    if not frames:
+        print("  ⚠️  Skipping upcoming games - no schedule data available.")
+        return
+
+    try:
+        schedule = pd.concat(frames, ignore_index=True)
+        games = pd.DataFrame({
+            "id": _pick(schedule, "game_id", "id"),
+            "game_date": _pick(schedule, "game_date", "date", "start_date"),
+            "home_team_id": _pick(schedule, "home_id", "home_team_id"),
+            "away_team_id": _pick(schedule, "away_id", "away_team_id"),
+        }).dropna()
+
+        games["id"] = games["id"].astype(int)
+        games["home_team_id"] = games["home_team_id"].astype(int)
+        games["away_team_id"] = games["away_team_id"].astype(int)
+        games["game_date"] = pd.to_datetime(
+            games["game_date"], errors="coerce", utc=True
+        ).dt.tz_localize(None).dt.date
+        games = games.dropna(subset=["game_date"]).drop_duplicates(subset=["id"])
+
+        # Scores stay NULL: that IS the "not played yet" marker.
+        games["home_team_score"] = None
+        games["away_team_score"] = None
+
+        with engine.connect() as connection:
+            existing = {r[0] for r in connection.execute(text("SELECT id FROM basketball_games"))}
+            known_teams = {r[0] for r in connection.execute(text("SELECT id FROM basketball_teams"))}
+
+        before = len(games)
+        # Anything already present came from a box score and is authoritative.
+        games = games[~games["id"].isin(existing)]
+        # A schedule can reference an All-Star or exhibition side that has no
+        # row in basketball_teams; those would render as a blank matchup.
+        games = games[
+            games["home_team_id"].isin(known_teams) & games["away_team_id"].isin(known_teams)
+        ]
+
+        if games.empty:
+            print(f"  No new games to add (schedule had {before:,} rows, all already loaded).")
+            return
+
+        games.to_sql("basketball_games", con=engine, if_exists="append",
+                     index=False, chunksize=5000)
+        print(f"  Added {len(games):,} upcoming NBA games.")
+    except Exception as e:
+        print(f"  ⚠️  Could not load upcoming games ({type(e).__name__}: {e})")
 
 
 def _seed_team_stats(team_box):

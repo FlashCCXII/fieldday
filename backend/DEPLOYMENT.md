@@ -108,6 +108,83 @@ Both seeders print their connection target on startup — check it says the
 database you expect. They previously fell back to a localhost default when
 `DATABASE_URL` was unset and silently seeded the wrong database.
 
+### Reseeding and tracked bets
+
+Seeding clears the reference tables with `TRUNCATE ... CASCADE`. Postgres
+propagates that CASCADE into any table holding a foreign key to them — which
+used to include `bets`, so **every reseed silently deleted the user's entire
+bet history**. The FKs from `bets` into the seeded tables have been dropped
+(`database/schema_migrations.py` removes them on boot, idempotently) and the
+model now declares those columns as plain integers. User data is no longer in
+the blast radius of a data refresh.
+
+For the same reason `nfl_teams.id` and `nfl_games.id` are now **derived from the
+source data** rather than handed out in arrival order. A tracked bet stores
+`nfl_game_id` so it can be settled against the box score, which only means
+anything if that id survives the next seed. Team ids come from the abbreviation
+sort; game ids from `(season, week, away, home)`. NBA ids were already stable —
+they're ESPN's.
+
+## Schema changes
+
+`create_all()` creates missing *tables* and never alters an existing one, so a
+new column on an existing model is invisible to a database that already has that
+table. `database/schema_migrations.py` runs additive DDL at startup
+(`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`,
+`ALTER TYPE ... ADD VALUE IF NOT EXISTS`) and is safe to run on every boot.
+
+If a change ever needs to be destructive or order-sensitive, that's the point to
+introduce Alembic rather than extend that file.
+
+## Automated weekly refresh
+
+`.github/workflows/weekly-refresh.yml` reseeds production on a schedule:
+
+| When (UTC) | Sports | Why |
+|---|---|---|
+| Tue 09:00 | both | After Monday Night Football, plus a few hours for nflverse to publish the week's stats release |
+| Mon/Wed/Fri 11:00 | basketball | NBA plays most nights, so weekly is too coarse |
+
+GitHub Actions rather than a Render cron job: cron jobs are a paid Render
+feature and this has to work on the free tier. It also puts the run history
+somewhere durable instead of scrolling past in a service log.
+
+Repository secrets required (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+|---|---|
+| `APP_URL` | `https://<your-service>.onrender.com`, no trailing slash |
+| `SEED_SECRET` | must match `SEED_SECRET` on the Render service |
+
+The workflow does three things a naive `curl` wouldn't:
+
+1. **Wakes the service first.** Free instances spin down when idle; seeding a
+   sleeping service times out on the first request. It also checks `/health`
+   reports `"database":"ok"`, since a live service with a dead database would
+   start a seed and fail halfway.
+2. **Polls `/seed-status` to completion.** Seeding runs in a background task, so
+   the POST returning 200 says nothing about whether it worked.
+3. **Verifies the data actually moved.** A seed that "succeeds" while writing
+   nothing is this project's signature failure — it happened for three
+   consecutive runs when `DATABASE_URL` was unset. The final step fails the run
+   if `/schedule` comes back empty.
+
+`workflow_dispatch` runs it by hand, optionally for one sport.
+
+### Checking a run afterwards
+
+Each attempt is recorded in the `seed_runs` table and surfaced by
+`GET /seed-status` under `recent_runs`, with per-table row counts. The
+in-memory status alone wasn't enough: it's lost on restart, and a free instance
+spins down when idle, so an overnight failure was invisible by morning.
+
+```bash
+curl -s "https://<host>/seed-status" | python -m json.tool
+```
+
+Watch `row_counts.upcoming_fixtures`. Zero means the app has no games to show
+and will fall back to the last completed slate.
+
 ## Notes
 
 - Python is pinned to **3.11**: `nfl_data_py` requires `pandas<2`, which has

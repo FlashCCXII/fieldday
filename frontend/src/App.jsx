@@ -8,6 +8,8 @@ import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 
 import ProjectionPage from "./pages/ProjectionPage.jsx";
+import MatchupsPage from "./pages/MatchupsPage.jsx";
+import MatchupPage from "./pages/MatchupPage.jsx";
 import BetHistoryPage from "./pages/BetHistoryPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 
@@ -15,7 +17,8 @@ import Spinner from "./components/ui/Spinner.jsx";
 import { useAuth } from "./contexts/AuthContext.jsx";
 
 const PAGE_META = {
-  "/": { title: "Projections", subtitle: "Player & team prop projection engine" },
+  "/": { title: "Matchups", subtitle: "This week's games — pick one to build props" },
+  "/projections": { title: "Projections", subtitle: "Single player or team lookup" },
   "/history": { title: "Bet History", subtitle: "Every prop you've tracked" },
   "/settings": { title: "Settings", subtitle: "Preferences and account" },
 };
@@ -23,7 +26,10 @@ const PAGE_META = {
 function Shell({ league, setLeague }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const location = useLocation();
-  const meta = PAGE_META[location.pathname] || { title: "Field Day" };
+  // Matchup detail is a dynamic path, so it can't be a literal key above.
+  const meta = location.pathname.startsWith("/matchups/")
+    ? { title: "Build props", subtitle: "Select players and markets for this game" }
+    : PAGE_META[location.pathname] || { title: "Field Day" };
 
   return (
     <div className="flex min-h-screen bg-canvas text-content">
@@ -52,8 +58,37 @@ function Shell({ league, setLeague }) {
             rendered one, nesting two main elements. */}
         <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
           <Routes>
+            {/* Matchups is the landing page: picking a game is what scopes
+                every downstream selection, so it comes before the single-prop
+                lookup rather than after it. */}
             <Route
               path="/"
+              element={
+                <ErrorBoundary>
+                  <MatchupsPage league={league} />
+                </ErrorBoundary>
+              }
+            />
+            {/* /matchups kept as an alias so the "All matchups" back-link and
+                any bookmark both land somewhere real. */}
+            <Route
+              path="/matchups"
+              element={
+                <ErrorBoundary>
+                  <MatchupsPage league={league} />
+                </ErrorBoundary>
+              }
+            />
+            <Route
+              path="/matchups/:league/:gameId"
+              element={
+                <ErrorBoundary>
+                  <MatchupPage />
+                </ErrorBoundary>
+              }
+            />
+            <Route
+              path="/projections"
               element={
                 <ErrorBoundary>
                   <ProjectionPage league={league} />

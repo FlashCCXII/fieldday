@@ -23,11 +23,16 @@ from sqlalchemy import desc, or_
 from basketball.models import Player, Team, Game, PlayerGameStats
 from core.projection_math import (
     as_likelihood,
+    combine_weights,
     decayed_mean,
+    decayed_weights,
     dispersion,
     hit_probability,
     robust_decayed_mean,
     shrunk_delta,
+    team_weights,
+    usage_weights,
+    weighted_mean,
 )
 
 VALID_STATS = {
@@ -77,8 +82,50 @@ class ProjectionConfig:
     # Accuracy is unaffected - this only changes the spread, not the centre.
     sd_inflation: float = 1.20
 
+    # --- Player movement / role change ------------------------------------
+    #
+    # Minutes stand in for snaps; basketball_player_game_stats already records
+    # team_id per game, so a trade is visible without any new ingestion.
+    #
+    # Fitted on 656 held-out player-games restricted to players who changed
+    # team or workload (--role-sweep --only-moved). The NFL engine reaches the
+    # OPPOSITE conclusion on both parameters, which is why they're fitted
+    # separately rather than shared:
+    #
+    #                            MAE     dMAE      P     calErr
+    #   no role adjustment       5.26       -       -     13.58
+    #   team discount 0.40       5.25   -0.002   0.66     13.42
+    #   team discount 0.20       5.25   -0.003   0.63     13.35
+    #   exclude old team         5.25   -0.005   0.64     13.31
+    #   usage only (0.60)        5.20   -0.062   1.00     13.04
+    #   usage only (0.35)        5.19   -0.066   1.00     12.60   <- chosen
+    #   both (0.40 + 0.60)       5.20   -0.061   1.00     13.07
+    #
+    # 1. TEAM DISCOUNT IS OFF FOR NBA. Every variant of it is indistinguishable
+    #    from doing nothing (dMAE 0.005 at best, P around 0.65). That fits the
+    #    sport: an 82-game season means a traded player accumulates a new-team
+    #    sample within weeks, and the recency decay already handles it. A
+    #    parameter that demonstrably does nothing is worse than no parameter.
+    #
+    # 2. Usage weighting is a real gain here - significant at P=1.00, and it
+    #    improves calibration rather than costing it (13.58 -> 12.60). The
+    #    tighter scale wins, i.e. minutes have to match more closely before a
+    #    game counts in full.
+    #
+    # Worth knowing: on this subset the projection carries a bias of -2.26
+    # points, meaning players whose role changed systematically OUTPERFORM it.
+    # These settings shave 0.07 off MAE and leave that bias almost untouched.
+    # The structure is still there; this does not capture it.
+    team_change_discount: float = 1.0
+    usage_scale: float | None = 0.35
+    usage_reference_games: int = 3
+    usage_floor: float = 0.25
+
 
 DEFAULT_CONFIG = ProjectionConfig()
+
+# Both movement adjustments off, for A/B in the backtest.
+NO_ROLE_CONFIG = ProjectionConfig(team_change_discount=1.0, usage_scale=None)
 
 
 def _played(stat):
@@ -145,7 +192,31 @@ def project_player_stat(
         series = raw_values
         scale = 1.0
 
-    baseline = decayed_mean(series, config.half_life)
+    # --- Player movement and role change ----------------------------------
+    # `recent` is most-recent-first, so recent[0] describes the player's team
+    # and workload NOW. Games for a previous team are discounted, and games at
+    # a very different minutes load fade out - which is a soft version of
+    # "last N games in the current role". See core/projection_math.py.
+    latest_team = next((s.team_id for s in recent if s.team_id is not None), None)
+    same_team_flags = [
+        None if s.team_id is None else (s.team_id == latest_team) for s in recent
+    ]
+    recent_minutes = [m for m in minutes[: config.usage_reference_games] if m]
+    usage_reference = statistics.mean(recent_minutes) if recent_minutes else None
+    pool_minutes = [m for m in minutes if m]
+    usage_shift = (
+        usage_reference / statistics.mean(pool_minutes)
+        if usage_reference and pool_minutes else None
+    )
+
+    weights = combine_weights(
+        decayed_weights(len(series), config.half_life),
+        team_weights(same_team_flags[: len(series)], config.team_change_discount),
+        usage_weights(minutes[: len(series)], usage_reference,
+                      config.usage_scale, config.usage_floor),
+    )
+
+    baseline = weighted_mean(series, weights)
     if baseline is None:
         return None
 
@@ -177,6 +248,11 @@ def project_player_stat(
         "away_avg": _split_avg(recent, get, False),
         "projected_minutes": round(projected_minutes, 1),
         "games_in_pool": len(recent) + len(vs_opponent),
+        # For the backtest's moved-players slice - see the NFL engine.
+        "team_changed": any(flag is False for flag in same_team_flags),
+        "usage_reference": usage_reference,
+        "usage_shift": usage_shift,
+        "games_with_current_team": sum(1 for f in same_team_flags if f is not False),
     }
 
 

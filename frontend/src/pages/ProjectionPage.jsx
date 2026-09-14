@@ -1,4 +1,14 @@
 // src/pages/ProjectionPage.jsx
+//
+// Single-subject deep dive. Selection is matchup-first, matching the Matchups
+// tab: choose a fixture, then choose a player (or a side) from it, and the
+// opponent and home/away follow from the schedule instead of being typed.
+//
+// The manual path is still here as an escape hatch. It's the only way to reach
+// a player whose team is on a bye, a fixture outside the schedule window, or a
+// hypothetical "what would X do against Y" — none of which the matchup path
+// can express.
+
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Home, Plane } from "lucide-react";
 
@@ -7,6 +17,7 @@ import Button from "../components/ui/Button.jsx";
 import Card, { CardBody } from "../components/ui/Card.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import ProjectionResultDisplay from "../components/ProjectionResultDisplay.jsx";
+import MatchupSubjectPicker from "../components/matchup/MatchupSubjectPicker.jsx";
 import { cn } from "../utils/cn.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useRosters, useProjectionSummary, useProjectionDetail } from "../hooks/useProjections.js";
@@ -18,9 +29,15 @@ export default function ProjectionPage({ league }) {
   const { isAuthenticated } = useAuth();
 
   const [mode, setMode] = useState("player");
+  // "matchup" derives opponent and location from a real fixture; "manual" is
+  // the free-text fallback.
+  const [source, setSource] = useState("matchup");
+
+  const [matchup, setMatchup] = useState(null);
   const [subject, setSubject] = useState(null);
-  const [opponent, setOpponent] = useState(null);
-  const [isHome, setIsHome] = useState(true);
+  const [manualOpponent, setManualOpponent] = useState(null);
+  const [manualIsHome, setManualIsHome] = useState(true);
+
   const [selectedProp, setSelectedProp] = useState(null);
   const [line, setLine] = useState("");
   const [debouncedLine, setDebouncedLine] = useState("");
@@ -32,6 +49,22 @@ export default function ProjectionPage({ league }) {
   const { teams, players } = useRosters(league);
   const trackBet = useTrackBet();
 
+  const fromMatchup = source === "matchup";
+
+  // Opponent and location are DERIVED in matchup mode. Keeping one pair of
+  // values for both paths means everything downstream — the queries, the
+  // display, the track-bet payload — stays identical regardless of how the
+  // selection was made.
+  const opponent = useMemo(() => {
+    if (!fromMatchup) return manualOpponent;
+    if (!matchup || !subject) return null;
+    return subject.is_home
+      ? { id: matchup.away_team_id, name: matchup.away_team_name }
+      : { id: matchup.home_team_id, name: matchup.home_team_name };
+  }, [fromMatchup, manualOpponent, matchup, subject]);
+
+  const isHome = fromMatchup ? Boolean(subject?.is_home) : manualIsHome;
+
   const subjectOptions = mode === "player" ? players.data ?? [] : teams.data ?? [];
   const opponentOptions = useMemo(
     () => (teams.data ?? []).filter((t) => !(mode === "team" && subject && t.id === subject.id)),
@@ -39,8 +72,9 @@ export default function ProjectionPage({ league }) {
   );
 
   const resetSelection = () => {
+    setMatchup(null);
     setSubject(null);
-    setOpponent(null);
+    setManualOpponent(null);
     setSelectedProp(null);
     setLine("");
     setDebouncedLine("");
@@ -86,11 +120,19 @@ export default function ProjectionPage({ league }) {
     resetSelection();
   };
 
+  const handleSourceChange = (nextSource) => {
+    setSource(nextSource);
+    resetSelection();
+  };
+
   const handleSubmit = (event) => {
     event.preventDefault();
     if (!subject || !opponent) {
-      // Inline error rather than alert()
-      setFormError(`Select a ${mode} and an opponent to continue.`);
+      setFormError(
+        fromMatchup
+          ? `Pick a matchup and a ${mode} to continue.`
+          : `Select a ${mode} and an opponent to continue.`
+      );
       return;
     }
     setFormError(null);
@@ -106,6 +148,17 @@ export default function ProjectionPage({ league }) {
 
   const handleTrackBet = async () => {
     if (!selectedProp || !line) return;
+
+    // A bet built from a matchup carries the game id, so it can settle itself
+    // later. One built manually can't - there's no fixture to check against -
+    // and stays manual-only on the history screen.
+    const gameLink =
+      fromMatchup && matchup
+        ? league === "nba"
+          ? { basketball_game_id: matchup.game_id }
+          : { nfl_game_id: matchup.game_id }
+        : {};
+
     const payload = {
       sport: league === "nba" ? "BASKETBALL" : "FOOTBALL",
       prop_type: selectedProp,
@@ -113,18 +166,24 @@ export default function ProjectionPage({ league }) {
       direction: betDirection,
       opponent_team_id: opponent.id,
       is_home: isHome,
+      ...gameLink,
       ...(mode === "player"
         ? league === "nba"
-          ? { basketball_player_id: subject.id }
-          : { nfl_player_id: subject.id }
+          ? { basketball_player_id: Number(subject.id) }
+          : { nfl_player_id: String(subject.id) }
         : league === "nba"
-          ? { basketball_team_id: subject.id }
-          : { nfl_team_id: subject.id }),
+          ? { basketball_team_id: Number(subject.id) }
+          : { nfl_team_id: Number(subject.id) }),
     };
 
     try {
       await trackBet.mutateAsync(payload);
-      setToast({ tone: "positive", message: "Bet tracked." });
+      setToast({
+        tone: "positive",
+        message: gameLink.basketball_game_id || gameLink.nfl_game_id
+          ? "Bet tracked — it'll settle itself once the game finishes."
+          : "Bet tracked. No game linked, so you'll need to set the result yourself.",
+      });
     } catch (err) {
       setToast({ tone: "negative", message: err.message || "Could not track bet." });
     }
@@ -132,7 +191,7 @@ export default function ProjectionPage({ league }) {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const id = setTimeout(() => setToast(null), 3500);
+    const id = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(id);
   }, [toast]);
 
@@ -167,7 +226,7 @@ export default function ProjectionPage({ league }) {
             ))}
           </div>
 
-          {rosterError ? (
+          {rosterError && !fromMatchup ? (
             <EmptyState
               icon={AlertCircle}
               tone="negative"
@@ -190,53 +249,66 @@ export default function ProjectionPage({ league }) {
             />
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Combobox
-                  label={mode === "player" ? "Player" : "Team"}
-                  options={subjectOptions}
-                  value={subject}
-                  onSelect={setSubject}
-                  disabled={teams.isLoading || players.isLoading}
+              {fromMatchup ? (
+                <MatchupSubjectPicker
+                  league={league}
+                  mode={mode}
+                  matchup={matchup}
+                  onMatchupChange={setMatchup}
+                  subject={subject}
+                  onSubjectChange={setSubject}
                 />
-                <Combobox
-                  label="Opponent"
-                  options={opponentOptions}
-                  value={opponent}
-                  onSelect={setOpponent}
-                  disabled={teams.isLoading}
-                />
-              </div>
+              ) : (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Combobox
+                      label={mode === "player" ? "Player" : "Team"}
+                      options={subjectOptions}
+                      value={subject}
+                      onSelect={setSubject}
+                      disabled={teams.isLoading || players.isLoading}
+                    />
+                    <Combobox
+                      label="Opponent"
+                      options={opponentOptions}
+                      value={manualOpponent}
+                      onSelect={setManualOpponent}
+                      disabled={teams.isLoading}
+                    />
+                  </div>
 
-              <div>
-                <span className="mb-1.5 block text-sm font-medium text-muted">Location</span>
-                <div
-                  role="radiogroup"
-                  aria-label="Location"
-                  className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
-                >
-                  {[
-                    { value: true, label: "Home", icon: Home },
-                    { value: false, label: "Away", icon: Plane },
-                  ].map(({ value, label, icon: Icon }) => (
-                    <button
-                      key={label}
-                      type="button"
-                      role="radio"
-                      aria-checked={isHome === value}
-                      onClick={() => setIsHome(value)}
-                      className={cn(
-                        "flex flex-1 items-center justify-center gap-1.5 rounded-md py-2 text-sm font-medium transition-colors",
-                        isHome === value
-                          ? "bg-accent text-accent-fg"
-                          : "text-muted hover:bg-elevated hover:text-content"
-                      )}
+                  <div>
+                    <span className="mb-1.5 block text-sm font-medium text-muted">Location</span>
+                    <div
+                      role="radiogroup"
+                      aria-label="Location"
+                      className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
                     >
-                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                      {[
+                        { value: true, label: "Home", icon: Home },
+                        { value: false, label: "Away", icon: Plane },
+                      ].map(({ value, label, icon: Icon }) => (
+                        <button
+                          key={label}
+                          type="button"
+                          role="radio"
+                          aria-checked={manualIsHome === value}
+                          onClick={() => setManualIsHome(value)}
+                          className={cn(
+                            "flex flex-1 items-center justify-center gap-1.5 rounded-md py-2 text-sm font-medium transition-colors",
+                            manualIsHome === value
+                              ? "bg-accent text-accent-fg"
+                              : "text-muted hover:bg-elevated hover:text-content"
+                          )}
+                        >
+                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
 
               {formError ? (
                 <p role="alert" className="text-sm text-negative">
@@ -247,16 +319,30 @@ export default function ProjectionPage({ league }) {
               <Button type="submit" size="lg" className="w-full" loading={summary.isFetching}>
                 {summary.isFetching ? "Calculating…" : "Get projection summary"}
               </Button>
+
+              <button
+                type="button"
+                onClick={() => handleSourceChange(fromMatchup ? "manual" : "matchup")}
+                className="w-full rounded text-center text-xs text-subtle underline-offset-2 hover:text-content hover:underline"
+              >
+                {fromMatchup
+                  ? "Player not in a scheduled game? Choose manually"
+                  : "Back to picking from a matchup"}
+              </button>
             </form>
           )}
         </CardBody>
       </Card>
 
-      {!submitted && !rosterError ? (
+      {!submitted && !(rosterError && !fromMatchup) ? (
         <Card>
           <EmptyState
             title="No projection yet"
-            description={`Choose a ${mode} and an opponent above, then run the projection to see stat-by-stat breakdowns.`}
+            description={
+              fromMatchup
+                ? `Pick a matchup and a ${mode} above, then run the projection to see stat-by-stat breakdowns.`
+                : `Choose a ${mode} and an opponent above, then run the projection to see stat-by-stat breakdowns.`
+            }
           />
         </Card>
       ) : null}
@@ -284,7 +370,7 @@ export default function ProjectionPage({ league }) {
           role="status"
           aria-live="polite"
           className={cn(
-            "fixed bottom-4 left-1/2 z-50 -translate-x-1/2 animate-fade-in rounded-lg border px-4 py-2.5 text-sm font-medium shadow-lg",
+            "fixed bottom-4 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 animate-fade-in rounded-lg border px-4 py-2.5 text-sm font-medium shadow-lg",
             toast.tone === "positive"
               ? "border-positive/30 bg-surface text-positive"
               : "border-negative/30 bg-surface text-negative"

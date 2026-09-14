@@ -1,0 +1,143 @@
+name: Weekly data refresh
+
+# Reseeds the production database after the week's games have finished.
+#
+# Why GitHub Actions rather than a Render cron job: cron jobs are a paid Render
+# feature, and this has to keep working on the free tier. It also means the run
+# log lives somewhere durable and searchable rather than scrolling past in a
+# service log.
+#
+# Times are UTC. NFL's last game of the week is Monday Night Football, which
+# ends around 05:00 UTC Tuesday; 09:00 UTC Tuesday (04:00 ET) leaves room for
+# nflverse to publish the week's stats release, which lags the final whistle by
+# a few hours.
+on:
+  schedule:
+    - cron: "0 9 * * 2"     # Tuesdays, after Monday Night Football
+    - cron: "0 11 * * 1,3,5" # NBA plays most nights; refresh Mon/Wed/Fri
+  workflow_dispatch:
+    inputs:
+      sport:
+        description: "Which sport to reseed"
+        type: choice
+        options: [both, football, basketball]
+        default: both
+
+concurrency:
+  # Seeding truncates and rebuilds tables. Two runs at once would race.
+  group: seed-production
+  cancel-in-progress: false
+
+jobs:
+  reseed:
+    runs-on: ubuntu-latest
+    # Generous: a full NFL seed pulls hundreds of MB of parquet and the free
+    # Render instance has to cold-start first.
+    timeout-minutes: 45
+
+    steps:
+      - name: Pick sports for this run
+        id: plan
+        run: |
+          if [ -n "${{ inputs.sport }}" ]; then
+            CHOICE="${{ inputs.sport }}"
+          elif [ "${{ github.event.schedule }}" = "0 9 * * 2" ]; then
+            CHOICE="both"        # Tuesday: NFL week just finished
+          else
+            CHOICE="basketball"  # Mon/Wed/Fri: NBA only
+          fi
+          echo "choice=$CHOICE" >> "$GITHUB_OUTPUT"
+          echo "Reseeding: $CHOICE"
+
+      - name: Wake the service
+        # Free Render instances spin down when idle and take ~1 minute to come
+        # back. Seeding a sleeping service would time out on the first request.
+        run: |
+          for i in $(seq 1 10); do
+            CODE=$(curl -s -o /tmp/health.json -w "%{http_code}" \
+              --max-time 60 "${{ secrets.APP_URL }}/health" || echo "000")
+            if [ "$CODE" = "200" ]; then
+              echo "Service is up: $(cat /tmp/health.json)"
+              # A healthy HTTP response with a broken database would let the
+              # seed start and fail halfway. Check the database too.
+              if ! grep -q '"database":"ok"' /tmp/health.json; then
+                echo "::error::Service is up but its database is not reachable."
+                exit 1
+              fi
+              exit 0
+            fi
+            echo "Attempt $i: HTTP $CODE — waiting…"
+            sleep 20
+          done
+          echo "::error::Service did not become healthy after 10 attempts."
+          exit 1
+
+      - name: Trigger reseed
+        run: |
+          CHOICE="${{ steps.plan.outputs.choice }}"
+          if [ "$CHOICE" = "both" ]; then SPORTS="football basketball"; else SPORTS="$CHOICE"; fi
+
+          for SPORT in $SPORTS; do
+            echo "--- $SPORT ---"
+            RESPONSE=$(curl -s -X POST --max-time 120 \
+              "${{ secrets.APP_URL }}/seed-database?secret=${{ secrets.SEED_SECRET }}&sport=$SPORT")
+            echo "$RESPONSE"
+            case "$RESPONSE" in
+              *"Seeding started"*) ;;
+              *) echo "::error::Seeding was not accepted for $SPORT: $RESPONSE"; exit 1 ;;
+            esac
+
+            # Seeding runs in the background, so the POST returning 200 says
+            # nothing about whether it worked. Poll until it reports done.
+            for i in $(seq 1 80); do
+              sleep 30
+              STATUS=$(curl -s --max-time 60 "${{ secrets.APP_URL }}/seed-status")
+              if echo "$STATUS" | grep -q '"running":false'; then
+                echo "$STATUS"
+                if echo "$STATUS" | grep -q '"error":null'; then
+                  echo "✅ $SPORT reseeded"
+                else
+                  echo "::error::$SPORT seeding reported an error: $STATUS"
+                  exit 1
+                fi
+                break
+              fi
+              if [ "$i" = "80" ]; then
+                echo "::error::$SPORT seeding did not finish within 40 minutes."
+                exit 1
+              fi
+            done
+          done
+
+      - name: Verify the data actually moved
+        # The real failure mode is not a crash - it's a seed that "succeeds"
+        # while writing nothing, which is exactly what happened when
+        # DATABASE_URL was unset and the seeder silently targeted localhost.
+        # A completed run with no upcoming fixtures means the app has nothing
+        # to show, so treat that as a failure rather than a green tick.
+        run: |
+          SCHEDULE=$(curl -s --max-time 60 "${{ secrets.APP_URL }}/schedule?league=nfl")
+          COUNT=$(echo "$SCHEDULE" | grep -o '"game_id"' | wc -l)
+          echo "NFL fixtures returned by /schedule: $COUNT"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::Seed completed but /schedule returns no games."
+            exit 1
+          fi
+          UPCOMING=$(echo "$SCHEDULE" | grep -o '"is_final":false' | wc -l)
+          echo "of which not yet played: $UPCOMING"
+          if [ "$UPCOMING" -eq 0 ]; then
+            echo "::warning::No upcoming fixtures — the app is falling back to the last completed slate."
+          fi
+
+      - name: Summarise the run
+        if: always()
+        run: |
+          {
+            echo "### Weekly refresh — ${{ steps.plan.outputs.choice }}"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Result | ${{ job.status }} |"
+            echo "| Trigger | ${{ github.event_name }} |"
+            echo "| Finished | $(date -u '+%Y-%m-%d %H:%M UTC') |"
+          } >> "$GITHUB_STEP_SUMMARY"

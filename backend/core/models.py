@@ -27,6 +27,9 @@ class BetStatus(enum.Enum):
     WON = "WON"
     LOST = "LOST"
     PUSH = "PUSH"
+    # Game never produced a result (postponed, cancelled) or the bet was
+    # withdrawn. Terminal like WON/LOST, but excluded from record totals.
+    VOID = "VOID"
 
 # --- Shared Database Tables ---
 
@@ -37,6 +40,29 @@ class User(Base):
     hashed_password = Column(String, nullable=True)  # Nullable for Firebase users
     firebase_uid = Column(String, unique=True, index=True, nullable=True)  # Firebase UID
     bets = relationship("Bet", back_populates="user")
+
+class SeedRun(Base):
+    """
+    One data-refresh attempt, kept so failures are visible after the fact.
+
+    The in-memory `seed_status` dict in main.py is lost on every restart, and a
+    free-tier instance spins down whenever it's idle - so by the time anyone
+    looked, the record of a failed overnight run was already gone. The weekly
+    job needs somewhere durable to have failed.
+
+    `row_counts` is a JSON blob rather than columns because the interesting
+    tables differ per sport, and because a seed that "succeeds" while writing
+    nothing is the failure mode that actually bit this project.
+    """
+    __tablename__ = "seed_runs"
+    id = Column(Integer, primary_key=True, index=True)
+    sport = Column(String, nullable=False, index=True)
+    started_at = Column(DateTime(timezone=True), server_default=func.now())
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String, nullable=False, default="running")  # running|ok|failed
+    error = Column(String, nullable=True)
+    row_counts = Column(String, nullable=True)
+
 
 class Bet(Base):
     __tablename__ = "bets"
@@ -49,13 +75,49 @@ class Bet(Base):
     status = Column(SQLAlchemyEnum(BetStatus), nullable=False, default=BetStatus.PENDING)
     is_home = Column(Boolean, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # NOTE: opponent_team_id is NOT a foreign key, because which table it points
+    # at depends on `sport`. NBA team ids (ESPN, 1-30) and NFL team ids (1-32)
+    # overlap almost completely, so this column is meaningless without `sport`
+    # alongside it. Every lookup MUST branch on sport first - resolving it
+    # against basketball_teams unconditionally is what made NFL bets render
+    # with NBA team names.
     opponent_team_id = Column(Integer, nullable=True)
 
-    # Sport-specific foreign keys
-    basketball_player_id = Column(Integer, ForeignKey("basketball_players.id"), nullable=True)
-    basketball_team_id = Column(Integer, ForeignKey("basketball_teams.id"), nullable=True)
-    nfl_player_id = Column(String, ForeignKey("nfl_players.id"), nullable=True)
-    nfl_team_id = Column(Integer, ForeignKey("nfl_teams.id"), nullable=True)
+    # Sport-specific subject ids.
+    #
+    # DELIBERATELY NOT FOREIGN KEYS. The reference tables are wholesale-replaced
+    # on every seed - both seeders run TRUNCATE ... CASCADE - and CASCADE
+    # propagates to every table holding an FK into them. With real constraints
+    # here, `bets` was inside that blast radius: a routine reseed silently
+    # deleted the user's entire tracked history. Making these plain columns
+    # takes user data out of the reference-data refresh path, which is where it
+    # always belonged. `opponent_team_id` was already a plain column for a
+    # related reason (it points at a different table per sport).
+    basketball_player_id = Column(Integer, nullable=True)
+    basketball_team_id = Column(Integer, nullable=True)
+    nfl_player_id = Column(String, nullable=True)
+    nfl_team_id = Column(Integer, nullable=True)
+
+    # The specific game this bet is on - what makes auto-resolution possible.
+    # Nullable: bets tracked before the matchup-first flow existed have no game
+    # reference and stay manual-only.
+    #
+    # These ids must survive a reseed to mean anything, which is why the NFL
+    # seeder now derives nfl_games.id and nfl_teams.id deterministically from
+    # the source data instead of numbering rows in arrival order.
+    basketball_game_id = Column(Integer, nullable=True, index=True)
+    nfl_game_id = Column(Integer, nullable=True, index=True)
+
+    # --- Settlement ---
+    # The stat the player/team actually recorded, kept so the history screen can
+    # show "27.5 -> 31" rather than just a colour, and so a settled bet doesn't
+    # need the box score re-queried to be displayed.
+    actual_value = Column(Float, nullable=True)
+    settled_at = Column(DateTime(timezone=True), nullable=True)
+    # "auto" | "manual" - which path set the status. Lets a manual override
+    # survive a later auto-resolution pass instead of being silently rewritten.
+    settled_by = Column(String, nullable=True)
 
     user = relationship("User", back_populates="bets")
     

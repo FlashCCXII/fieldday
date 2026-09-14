@@ -3,13 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../services/api.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 
-export function useBets() {
+export function useBets(status = null) {
   const { token, isAuthenticated } = useAuth();
+  const query = status ? `?status=${status}` : "";
 
   return useQuery({
     enabled: Boolean(isAuthenticated && token),
-    queryKey: ["bets", token],
-    queryFn: () => api.get("/bets/me", token),
+    queryKey: ["bets", token, status],
+    queryFn: () => api.get(`/bets/me${query}`, token),
   });
 }
 
@@ -20,6 +21,57 @@ export function useTrackBet() {
   return useMutation({
     mutationFn: (payload) => api.post("/bets", payload, token),
     // Bet history should reflect a newly tracked bet without a manual refresh.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bets"] }),
+  });
+}
+
+/**
+ * Submit a whole slip at once.
+ *
+ * The roster screen builds up several props across several players before the
+ * user commits, so this posts them in one request rather than N sequential
+ * ones. The backend writes them in a single transaction, so there's no
+ * half-saved slip to reconcile in the UI.
+ */
+export function useTrackBets() {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (bets) => api.post("/bets/batch", { bets }, token),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bets"] }),
+  });
+}
+
+/** Settle every pending bet whose game has finished. Idempotent. */
+export function useResolveBets() {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api.post("/bets/resolve", {}, token),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bets"] }),
+  });
+}
+
+/** Manual override, for what auto-resolution can't or shouldn't decide. */
+export function useUpdateBetStatus() {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, status, actualValue = null }) =>
+      api.patch(`/bets/${id}`, { status, actual_value: actualValue }, token),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bets"] }),
+  });
+}
+
+export function useDeleteBet() {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id) => api.delete(`/bets/${id}`, token),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bets"] }),
   });
 }

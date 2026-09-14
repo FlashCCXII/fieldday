@@ -130,7 +130,27 @@ def nfl_prior_count(db, player_id, as_of):
     )
 
 
-def run(db, samples, stat_col, config, label, skewed=True, project=None):
+# A projection is "role-affected" if the player moved teams inside the window,
+# or is currently playing materially more/less than he did across it. These are
+# the only samples the movement adjustments can change; averaged over everyone
+# else the effect is diluted to nothing, which is how a real improvement gets
+# mistaken for noise.
+USAGE_SHIFT_THRESHOLD = 0.25  # +/- 25% off the window's own average
+
+
+def is_role_affected(result) -> bool:
+    if result.get("team_changed"):
+        return True
+    shift = result.get("usage_shift")
+    return shift is not None and abs(shift - 1.0) > USAGE_SHIFT_THRESHOLD
+
+
+def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=None):
+    """
+    `subset` optionally filters on the PROJECTION RESULT, not the sample, so a
+    slice like "only players who changed role" is decided by what the engine
+    actually saw at `as_of` rather than by hindsight.
+    """
     errors, actuals, sds, keys = [], [], [], []
     calibration = defaultdict(lambda: {"n": 0, "hits": 0})
 
@@ -147,6 +167,8 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None):
         # Skip players who simply don't accumulate this stat (a lineman's
         # receiving yards), which would otherwise flood the sample with zeros.
         if result["recent_avg"] <= 0:
+            continue
+        if subset is not None and not subset(result):
             continue
 
         actual = getattr(stat_row, stat_col, 0) or 0
@@ -271,6 +293,33 @@ SWEEP = [
     ("window 25 + sd 1.35", ProjectionConfig(recent_games=25, sd_inflation=1.35)),
 ]
 
+# Player movement / role change, swept separately. Run with --only-moved: over
+# the full population most players didn't move and didn't change role, so both
+# adjustments are no-ops for them and any real effect is averaged away.
+ROLE_SWEEP_NBA = [
+    ("no role adjustment", ProjectionConfig(team_change_discount=1.0, usage_scale=None)),
+    ("team discount only", ProjectionConfig(team_change_discount=0.40, usage_scale=None)),
+    ("team discount 0.20", ProjectionConfig(team_change_discount=0.20, usage_scale=None)),
+    ("exclude old team", ProjectionConfig(team_change_discount=0.01, usage_scale=None)),
+    ("usage only (scale 0.60)", ProjectionConfig(team_change_discount=1.0, usage_scale=0.60)),
+    ("usage only (scale 0.35)", ProjectionConfig(team_change_discount=1.0, usage_scale=0.35)),
+    ("usage only (scale 1.00)", ProjectionConfig(team_change_discount=1.0, usage_scale=1.00)),
+    ("both (default)", ProjectionConfig()),
+    ("both, aggressive", ProjectionConfig(team_change_discount=0.20, usage_scale=0.35)),
+]
+
+ROLE_SWEEP_NFL = [
+    ("no role adjustment", NFLProjectionConfig(team_change_discount=1.0, usage_scale=None)),
+    ("team discount only", NFLProjectionConfig(team_change_discount=0.40, usage_scale=None)),
+    ("team discount 0.20", NFLProjectionConfig(team_change_discount=0.20, usage_scale=None)),
+    ("exclude old team", NFLProjectionConfig(team_change_discount=0.01, usage_scale=None)),
+    ("usage only (scale 0.60)", NFLProjectionConfig(team_change_discount=1.0, usage_scale=0.60)),
+    ("usage only (scale 0.35)", NFLProjectionConfig(team_change_discount=1.0, usage_scale=0.35)),
+    ("usage only (scale 1.00)", NFLProjectionConfig(team_change_discount=1.0, usage_scale=1.00)),
+    ("both (default)", NFLProjectionConfig()),
+    ("both, aggressive", NFLProjectionConfig(team_change_discount=0.20, usage_scale=0.35)),
+]
+
 
 NFL_SWEEP = [
     ("baseline (old behaviour)", NFLProjectionConfig(
@@ -290,9 +339,11 @@ NFL_SWEEP = [
 ]
 
 LEAGUES = {
-    "nba": dict(stats=VALID_STATS, sweep=SWEEP, default=ProjectionConfig(),
+    "nba": dict(stats=VALID_STATS, sweep=SWEEP, role_sweep=ROLE_SWEEP_NBA,
+                default=ProjectionConfig(),
                 project=project_player_stat, default_stat="pts"),
-    "nfl": dict(stats=NFL_VALID_PLAYER_STATS, sweep=NFL_SWEEP, default=NFLProjectionConfig(),
+    "nfl": dict(stats=NFL_VALID_PLAYER_STATS, sweep=NFL_SWEEP, role_sweep=ROLE_SWEEP_NFL,
+                default=NFLProjectionConfig(),
                 project=project_nfl_player_stat, default_stat="RECEIVING_YARDS"),
 }
 
@@ -304,6 +355,12 @@ def main():
     parser.add_argument("--stat", action="append", default=None)
     parser.add_argument("--games", type=int, default=400)
     parser.add_argument("--sweep", action="store_true")
+    parser.add_argument("--role-sweep", action="store_true",
+                        help="Sweep the player-movement / role-change parameters.")
+    parser.add_argument("--only-moved", action="store_true",
+                        help="Restrict to players who changed team or workload. "
+                             "Use with --role-sweep: over everyone else these "
+                             "adjustments are no-ops and dilute the comparison.")
     args = parser.parse_args()
 
     league = LEAGUES[args.league]
@@ -332,10 +389,21 @@ def main():
             stat_col = league["stats"][stat_key]
             print(f"\n=== {stat_key.upper()} ===")
 
-            configs = league["sweep"] if args.sweep else [("default", league["default"])]
+            if args.role_sweep:
+                configs = league["role_sweep"]
+            elif args.sweep:
+                configs = league["sweep"]
+            else:
+                configs = [("default", league["default"])]
+
+            subset = is_role_affected if args.only_moved else None
+            if subset:
+                print("  (restricted to players who changed team or workload)")
+
             results = []
             for label, cfg in configs:
-                r = run(db, samples, stat_col, cfg, label, project=league["project"])
+                r = run(db, samples, stat_col, cfg, label,
+                        project=league["project"], subset=subset)
                 if r:
                     results.append(r)
                     print(f"  {label:<28} MAE={r['mae']:6.2f}  RMSE={r['rmse']:6.2f}"
@@ -380,7 +448,7 @@ def main():
 
             # Does the skew correction actually improve calibration?
             plain = run(db, samples, stat_col, league["default"], "normal",
-                        skewed=False, project=league["project"])
+                        skewed=False, project=league["project"], subset=subset)
             if plain:
                 print("\n  --- same config with a SYMMETRIC normal (for comparison) ---")
                 print_calibration(plain)

@@ -1,7 +1,7 @@
 // src/components/Sidebar.jsx
 import React, { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { BarChart3, ClipboardList, Settings, X } from "lucide-react";
+import { BarChart3, CalendarDays, ClipboardList, Settings, X } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { cn } from "../utils/cn.js";
 
@@ -11,7 +11,8 @@ const LEAGUES = [
 ];
 
 const NAV = [
-  { to: "/", label: "Projections", icon: BarChart3, protected: false },
+  { to: "/", label: "Matchups", icon: CalendarDays, protected: false },
+  { to: "/projections", label: "Projections", icon: BarChart3, protected: false },
   { to: "/history", label: "Bet History", icon: ClipboardList, protected: true },
   { to: "/settings", label: "Settings", icon: Settings, protected: true },
 ];
@@ -58,7 +59,12 @@ function SidebarContent({ league, setLeague, onNavigate }) {
 
         <nav className="space-y-0.5" aria-label="Main">
           {NAV.filter((item) => !item.protected || isAuthenticated).map(({ to, label, icon: Icon }) => {
-            const active = location.pathname === to;
+            // "/" also owns the /matchups/* subtree, so the nav item stays lit
+            // while the user is deep in a matchup rather than showing nothing
+            // selected.
+            const active =
+              location.pathname === to ||
+              (to === "/" && location.pathname.startsWith("/matchups"));
             return (
               <Link
                 key={to}

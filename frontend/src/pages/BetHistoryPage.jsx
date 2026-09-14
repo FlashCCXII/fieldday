@@ -1,37 +1,186 @@
 // src/pages/BetHistoryPage.jsx
-import React from "react";
-import { AlertCircle, ClipboardList } from "lucide-react";
+
+import React, { useMemo, useState } from "react";
+import { AlertCircle, Check, ClipboardList, RefreshCw } from "lucide-react";
 
 import Card, { CardBody } from "../components/ui/Card.jsx";
 import Badge from "../components/ui/Badge.jsx";
 import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
-import { useBets } from "../hooks/useBets.js";
+import { useBets, useResolveBets, useUpdateBetStatus } from "../hooks/useBets.js";
+import { cn } from "../utils/cn.js";
 
-const STATUS_TONE = { WON: "positive", LOST: "negative", PUSH: "neutral", PENDING: "warning" };
+const STATUS_TONE = {
+  WON: "positive",
+  LOST: "negative",
+  PUSH: "neutral",
+  PENDING: "warning",
+  VOID: "neutral",
+};
+
+const FILTERS = [
+  { id: "all", label: "All" },
+  { id: "PENDING", label: "Pending" },
+  { id: "WON", label: "Won" },
+  { id: "LOST", label: "Lost" },
+];
+
+// Manual outcomes offered per bet. VOID covers postponements and DNPs; PENDING
+// is the undo, for a status set by mistake.
+const OVERRIDES = [
+  { status: "WON", label: "Won", tone: "text-positive" },
+  { status: "LOST", label: "Lost", tone: "text-negative" },
+  { status: "PUSH", label: "Push", tone: "text-muted" },
+  { status: "VOID", label: "Void", tone: "text-muted" },
+];
 
 function BetRow({ bet }) {
+  const [overriding, setOverriding] = useState(false);
+  const updateStatus = useUpdateBetStatus();
+
+  const settle = async (status) => {
+    await updateStatus.mutateAsync({ id: bet.id, status });
+    setOverriding(false);
+  };
+
   return (
-    <li className="flex items-center justify-between gap-4 border-t border-line px-5 py-3.5 first:border-t-0">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-content">
-          {bet.player_name || bet.team_name || "Unknown"}
-        </p>
-        <p className="tnum mt-0.5 text-sm text-muted">
-          {bet.prop_type}{" "}
-          <span className={bet.direction === "OVER" ? "text-positive" : "text-negative"}>
-            {bet.direction === "OVER" ? "Over" : "Under"} {bet.line}
-          </span>
-        </p>
-        <p className="mt-0.5 truncate text-xs text-subtle">vs {bet.opponent_name || "—"}</p>
+    <li className="border-t border-line px-5 py-3.5 first:border-t-0">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <p className="truncate text-sm font-medium text-content">
+              {bet.player_name || bet.team_name || "Unknown"}
+            </p>
+            {/* The sport is shown explicitly: team names alone used to be the
+                only cue, and they were being resolved from the wrong league. */}
+            <Badge tone="neutral">{bet.sport === "BASKETBALL" ? "NBA" : "NFL"}</Badge>
+          </div>
+
+          <p className="tnum mt-0.5 text-sm text-muted">
+            {bet.prop_type.replace(/_/g, " ")}{" "}
+            <span className={bet.direction === "OVER" ? "text-positive" : "text-negative"}>
+              {bet.direction === "OVER" ? "Over" : "Under"} {bet.line}
+            </span>
+            {bet.actual_value != null ? (
+              <span className="text-content"> → {bet.actual_value}</span>
+            ) : null}
+          </p>
+
+          <p className="mt-0.5 truncate text-xs text-subtle">
+            {bet.is_home ? "vs" : "@"} {bet.opponent_name || "—"}
+            {bet.game_date ? ` · ${bet.game_date}` : ""}
+            {bet.settled_by === "manual" ? " · set manually" : ""}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <Badge tone={STATUS_TONE[bet.status] || "neutral"}>{bet.status}</Badge>
+          <button
+            type="button"
+            onClick={() => setOverriding((v) => !v)}
+            aria-expanded={overriding}
+            className="rounded text-2xs text-subtle hover:text-content"
+          >
+            {overriding ? "Cancel" : "Set result"}
+          </button>
+        </div>
       </div>
-      <Badge tone={STATUS_TONE[bet.status] || "neutral"}>{bet.status}</Badge>
+
+      {overriding ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-line pt-2.5">
+          {OVERRIDES.map(({ status, label, tone }) => (
+            <button
+              key={status}
+              type="button"
+              disabled={updateStatus.isPending}
+              onClick={() => settle(status)}
+              className={cn(
+                "rounded-md border border-line bg-canvas px-2 py-1 text-2xs font-medium",
+                "hover:border-line-strong disabled:opacity-50",
+                tone
+              )}
+            >
+              {label}
+            </button>
+          ))}
+          {bet.status !== "PENDING" ? (
+            <button
+              type="button"
+              disabled={updateStatus.isPending}
+              onClick={() => settle("PENDING")}
+              className="rounded-md px-2 py-1 text-2xs text-subtle hover:text-content disabled:opacity-50"
+            >
+              Reset to pending
+            </button>
+          ) : null}
+          {!bet.auto_resolvable ? (
+            <span className="text-2xs text-subtle">
+              This one can't settle itself — no linked game, or the market has no
+              unambiguous rule.
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </li>
   );
 }
 
+function Record({ bets }) {
+  const { won, lost, push, pending } = useMemo(() => {
+    const counts = { won: 0, lost: 0, push: 0, pending: 0 };
+    for (const b of bets) {
+      if (b.status === "WON") counts.won += 1;
+      else if (b.status === "LOST") counts.lost += 1;
+      else if (b.status === "PUSH") counts.push += 1;
+      else if (b.status === "PENDING") counts.pending += 1;
+      // VOID is deliberately excluded - a voided bet isn't a result.
+    }
+    return counts;
+  }, [bets]);
+
+  const decided = won + lost;
+  const hitRate = decided ? Math.round((won / decided) * 100) : null;
+
+  return (
+    <div className="tnum flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+      <span className="text-content">
+        <span className="font-semibold">{won}</span>
+        <span className="text-subtle">-</span>
+        <span className="font-semibold">{lost}</span>
+        {push ? <span className="text-subtle">-{push}</span> : null}
+      </span>
+      {hitRate != null ? <span className="text-muted">{hitRate}% hit rate</span> : null}
+      {pending ? <span className="text-subtle">{pending} pending</span> : null}
+    </div>
+  );
+}
+
 export default function BetHistoryPage() {
+  const [filter, setFilter] = useState("all");
   const { data: bets, isLoading, isError, error, refetch } = useBets();
+  const resolve = useResolveBets();
+  const [resolveMessage, setResolveMessage] = useState(null);
+
+  const visible = useMemo(
+    () => (filter === "all" ? bets ?? [] : (bets ?? []).filter((b) => b.status === filter)),
+    [bets, filter]
+  );
+
+  const handleResolve = async () => {
+    setResolveMessage(null);
+    try {
+      const result = await resolve.mutateAsync();
+      setResolveMessage(
+        result.settled
+          ? `Settled ${result.settled} of ${result.checked} pending.`
+          : result.checked
+            ? `Checked ${result.checked} — none of those games have finished yet.`
+            : "Nothing pending."
+      );
+    } catch (err) {
+      setResolveMessage(err.message || "Couldn't check results.");
+    }
+  };
 
   if (isLoading) {
     return (
@@ -71,19 +220,70 @@ export default function BetHistoryPage() {
         <EmptyState
           icon={ClipboardList}
           title="No tracked bets yet"
-          description="Run a projection, enter a betting line, and track it to see it here."
+          description="Pick a matchup, choose players and markets, and track them to see them here."
         />
       </Card>
     );
   }
 
   return (
-    <Card>
-      <ul>
-        {bets.map((bet) => (
-          <BetRow key={bet.id} bet={bet} />
+    <div className="space-y-3">
+      <Card>
+        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <Record bets={bets} />
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleResolve}
+            loading={resolve.isPending}
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Check results
+          </Button>
+        </CardBody>
+      </Card>
+
+      {resolveMessage ? (
+        <p role="status" className="px-1 text-sm text-muted">
+          {resolveMessage}
+        </p>
+      ) : null}
+
+      <div role="tablist" aria-label="Filter bets" className="flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
+        {FILTERS.map(({ id, label }) => (
+          <button
+            key={id}
+            role="tab"
+            type="button"
+            aria-selected={filter === id}
+            onClick={() => setFilter(id)}
+            className={cn(
+              "flex-1 rounded-md py-1.5 text-sm font-medium transition-colors",
+              filter === id
+                ? "bg-accent text-accent-fg"
+                : "text-muted hover:bg-elevated hover:text-content"
+            )}
+          >
+            {label}
+          </button>
         ))}
-      </ul>
-    </Card>
+      </div>
+
+      <Card>
+        {visible.length ? (
+          <ul>
+            {visible.map((bet) => (
+              <BetRow key={bet.id} bet={bet} />
+            ))}
+          </ul>
+        ) : (
+          <EmptyState
+            icon={Check}
+            title={`No ${filter.toLowerCase()} bets`}
+            description="Nothing in this category right now."
+          />
+        )}
+      </Card>
+    </div>
   );
 }

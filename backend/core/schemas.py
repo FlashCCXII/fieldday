@@ -1,8 +1,9 @@
 # backend/core/schemas.py
 # This file now contains only the shared data models for the application.
 
+from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field
-from typing import Optional, List
+from typing import Optional, List, Union
 
 from .models import BetDirection, BetStatus, Sport
 
@@ -24,8 +25,31 @@ class BetCreate(BaseModel):
     basketball_team_id: Optional[int] = Field(None)
     nfl_player_id: Optional[str] = Field(None)
     nfl_team_id: Optional[int] = Field(None)
-    
+
+    # The game this bet is on. Optional so the older single-prop flow keeps
+    # working, but without it the bet can only ever be settled by hand.
+    basketball_game_id: Optional[int] = Field(None)
+    nfl_game_id: Optional[int] = Field(None)
+
     model_config = ConfigDict(populate_by_name=True)
+
+
+class BetBatchCreate(BaseModel):
+    """
+    Several props from one matchup, submitted together.
+
+    The roster screen lets the user tick off multiple players and markets in a
+    single pass, so the API accepts them in one request rather than making the
+    client fire N sequential POSTs and deal with partial failure itself.
+    """
+    bets: List[BetCreate] = Field(..., min_length=1, max_length=50)
+
+
+class BetStatusUpdate(BaseModel):
+    """Manual override for cases auto-resolution can't or shouldn't handle."""
+    status: BetStatus
+    actual_value: Optional[float] = None
+
 
 class BetOut(BaseModel):
     id: int
@@ -35,12 +59,74 @@ class BetOut(BaseModel):
     line: float
     direction: BetDirection
     status: BetStatus
-    
+    is_home: Optional[bool] = None
+    created_at: Optional[datetime] = None
+
     player_name: Optional[str] = None
     team_name: Optional[str] = None
     opponent_name: Optional[str] = None
 
+    # Settlement detail, so the history screen can show the result rather than
+    # just a status chip.
+    actual_value: Optional[float] = None
+    settled_at: Optional[datetime] = None
+    settled_by: Optional[str] = None
+    game_date: Optional[date] = None
+    # True when the bet has a game attached and that market can be settled
+    # automatically - drives whether the UI offers "check result" or only a
+    # manual override.
+    auto_resolvable: bool = False
+
     model_config = ConfigDict(from_attributes=True)
+
+
+class BetResolveResult(BaseModel):
+    checked: int
+    settled: int
+    bets: List[BetOut]
+
+
+# --- Schedule / matchup models ---
+
+class MatchupOut(BaseModel):
+    """One scheduled or completed game, league-agnostic."""
+    game_id: int
+    league: str
+    game_date: Optional[date] = None
+    season: Optional[int] = None
+    week: Optional[int] = None
+
+    home_team_id: Optional[int] = None
+    home_team_name: Optional[str] = None
+    home_team_abbr: Optional[str] = None
+    home_score: Optional[int] = None
+
+    away_team_id: Optional[int] = None
+    away_team_name: Optional[str] = None
+    away_team_abbr: Optional[str] = None
+    away_score: Optional[int] = None
+
+    is_final: bool = False
+
+
+class RosterPlayer(BaseModel):
+    # NBA player ids are integers, NFL ids are gsis strings. A smart union keeps
+    # each in its native type so the client can hand the value straight back to
+    # /bets without having to know which league it came from.
+    id: Union[int, str]
+    name: str
+    position: Optional[str] = None
+    team_id: Optional[int] = None
+    team_abbr: Optional[str] = None
+    is_home: bool
+
+
+class MatchupRoster(BaseModel):
+    matchup: MatchupOut
+    home_players: List[RosterPlayer]
+    away_players: List[RosterPlayer]
+    player_props: List[str]
+    team_props: List[str]
 
 # --- Generic Projection Models ---
 

@@ -16,6 +16,7 @@
 #      when it was a single game. Adjustments are scaled by n/(n+k) so small
 #      samples move the projection proportionally less.
 
+import math
 import statistics
 from statistics import NormalDist
 
@@ -59,6 +60,77 @@ def robust_decayed_mean(values, half_life: float = None, trim_low: int = 1, min_
     drop_indices = set(sorted(range(len(values)), key=lambda i: values[i])[:trim_low])
     kept = [v for i, v in enumerate(values) if i not in drop_indices]
     return decayed_mean(kept, half_life)
+
+
+def weighted_mean(values, weights):
+    """Mean under caller-supplied weights, skipping None values."""
+    pairs = [(v, w) for v, w in zip(values, weights) if v is not None and w is not None]
+    if not pairs:
+        return None
+    total = sum(w for _, w in pairs)
+    if total <= 0:
+        return statistics.mean([v for v, _ in pairs])
+    return sum(v * w for v, w in pairs) / total
+
+
+def team_weights(same_team_flags, discount: float):
+    """
+    Down-weight games a player accumulated for a DIFFERENT team.
+
+    A trade or a free-agent move changes scheme, target share and snap count,
+    so old production describes a role the player no longer has. It doesn't
+    become meaningless though - it still carries talent - which is why this
+    discounts rather than excludes. Excluding would leave a player traded two
+    weeks ago with a two-game sample, which is noisier than a longer history at
+    reduced weight.
+
+    `same_team_flags` is most-recent-first, aligned with the values. A None flag
+    (team unknown for that row) is treated as "same", so rows seeded before
+    per-game team tracking existed are not silently penalised.
+    """
+    return [1.0 if flag is not False else discount for flag in same_team_flags]
+
+
+def usage_weights(usages, reference, scale: float, floor: float = 0.25):
+    """
+    Weight each game by how closely its usage matched the player's CURRENT
+    usage level.
+
+    This is the depth-chart signal, measured rather than declared. A published
+    depth chart says "RB2"; snap counts say he played 31% of downs in October
+    and 74% since the starter went down. The second is what actually drives a
+    projection, and it needs no separate feed.
+
+    The effect is a soft version of "last N games at the current role": games at
+    a similar workload keep full weight, games at a very different workload fade
+    toward `floor`. A promoted backup stops being projected off his backup
+    snaps; a demoted starter stops being projected off his starter snaps.
+
+    `usages` is most-recent-first. Rows with no usage recorded get weight 1.0 -
+    snap coverage is ~82% after the gsis crosswalk, so missing data must not be
+    read as "usage was zero", which would erase the player's best games.
+    """
+    if reference is None or reference <= 0 or scale is None or scale <= 0:
+        return [1.0] * len(usages)
+
+    weights = []
+    for u in usages:
+        if u is None or u <= 0:
+            weights.append(1.0)
+            continue
+        # Relative gap, so this behaves the same for a 70-snap RB and a
+        # 30-minute guard without per-sport tuning.
+        gap = abs(u - reference) / reference
+        weights.append(max(floor, math.exp(-gap / scale)))
+    return weights
+
+
+def combine_weights(*weight_lists):
+    """Element-wise product of several weight vectors."""
+    lists = [w for w in weight_lists if w]
+    if not lists:
+        return []
+    return [math.prod(ws) for ws in zip(*lists)]
 
 
 def shrunk_delta(sample_values, baseline, k: float, half_life: float = None):
