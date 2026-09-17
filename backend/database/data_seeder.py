@@ -869,6 +869,10 @@ def load_modern_season(season, schedule, teams_df, upsert=False):
         import traceback
         print(f"  {season}: load failed: {type(e).__name__}: {e}")
         traceback.print_exc()
+        # Hand the reason back so the caller can report it. Swallowing it here
+        # and letting a generic guard fire upstream produced a message that
+        # blamed the season window for what was actually a database error.
+        load_modern_season.last_error = f"{type(e).__name__}: {e}"
         return False
 
 
@@ -954,11 +958,17 @@ def _seed_football_incremental():
     )
 
     schedule = load_full_schedule()
+    load_modern_season.last_error = None
     loaded = load_modern_season(NFL_CURRENT_SEASON, schedule, teams_df, upsert=True)
     if not loaded:
+        reason = getattr(load_modern_season, "last_error", None)
+        if reason:
+            raise RuntimeError(
+                f"Incremental refresh of {NFL_CURRENT_SEASON} failed: {reason}"
+            )
         raise RuntimeError(
-            f"Incremental refresh loaded nothing for {NFL_CURRENT_SEASON}. "
-            "Run with --full if the season window has moved."
+            f"{NFL_CURRENT_SEASON} is not in the schedule file yet, so there is "
+            "nothing to refresh. Run with --full if the season window has moved."
         )
 
     reconcile_player_teams()

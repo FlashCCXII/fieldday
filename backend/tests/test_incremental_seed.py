@@ -156,6 +156,42 @@ check("a full rebuild truncates", "truncate_tables()" in full_src, True)
 check("an incremental refresh does not", "truncate_tables()" in incr_src, False)
 
 
+# === 4b. Duplicate conflict keys in one batch ===============================
+print("--- duplicate keys inside a single write ---")
+# Postgres rejects an INSERT whose own VALUES list repeats a conflict key:
+#   "ON CONFLICT DO UPDATE command cannot affect row a second time"
+# It cannot choose which of the two should win. `to_sql(append)` never hit
+# this because it inserted both - which is the duplicate-row problem the
+# unique indexes now prevent, so the upsert has to resolve it before sending.
+#
+# This broke the first real incremental run on GitHub Actions.
+dupes = pd.DataFrame({
+    "player_id": ["DUP", "DUP", "OTHER"],
+    "game_id": [5001, 5001, 5001],
+    "team_abbr": ["KC", "KC", "KC"],
+    "passing_yards": [100.0, 222.0, 50.0],   # the later row is the correction
+})
+sent = upsert_dataframe(engine, "nfl_player_game_stats", dupes,
+                        ["player_id", "game_id"])
+check("duplicates collapsed before sending", sent, 2)
+check("the LAST occurrence wins - feeds append corrections",
+      value("SELECT passing_yards FROM nfl_player_game_stats "
+            "WHERE player_id='DUP' AND game_id=5001"), 222.0)
+check("the other row is unaffected",
+      value("SELECT passing_yards FROM nfl_player_game_stats "
+            "WHERE player_id='OTHER' AND game_id=5001"), 50.0)
+
+# A frame missing the conflict key should say so, not fail obscurely deep in
+# the driver.
+try:
+    upsert_dataframe(engine, "nfl_player_game_stats",
+                     pd.DataFrame({"passing_yards": [1.0]}), ["player_id", "game_id"])
+    raised = False
+except KeyError:
+    raised = True
+check("a frame without the conflict key raises clearly", raised, True)
+
+
 # === 5. Columns the table doesn't have are dropped, loudly ==================
 print("--- unknown columns ---")
 extra = pd.DataFrame({

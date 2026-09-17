@@ -70,6 +70,28 @@ def upsert_dataframe(engine, table_name, df, conflict_columns,
     if update_columns is None:
         update_columns = [c for c in columns if c not in conflict_columns]
 
+    # De-duplicate on the conflict key BEFORE sending.
+    #
+    # Postgres refuses an INSERT whose own VALUES list contains the same
+    # conflict key twice:
+    #
+    #   ON CONFLICT DO UPDATE command cannot affect row a second time
+    #
+    # It has no way to decide which of the two should win. `to_sql(append)`
+    # never hit this because it simply inserted both - which is exactly the
+    # duplicate-row problem the unique indexes now prevent. Keeping the LAST
+    # occurrence matches the feeds' own convention of appending corrections.
+    missing_keys = [c for c in conflict_columns if c not in df.columns]
+    if missing_keys:
+        raise KeyError(
+            f"{table_name}: conflict columns {missing_keys} are not in the frame"
+        )
+    before = len(df)
+    df = df.drop_duplicates(subset=conflict_columns, keep="last")
+    if len(df) < before:
+        print(f"  ({table_name}: dropped {before - len(df)} duplicate "
+              f"{'/'.join(conflict_columns)} rows before upserting)")
+
     frame = df[columns].where(pd.notnull(df[columns]), None)
     total = 0
 
