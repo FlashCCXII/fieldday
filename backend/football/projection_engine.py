@@ -44,12 +44,67 @@ NFL_VALID_PLAYER_STATS = {
     "RUSHING_TDS": "rushing_tds",
     "RUSHING_ATTEMPTS": "rushing_attempts",
     "LONGEST_RUSH": "longest_rush",
+    "TARGETS": "targets",
     "RECEPTIONS": "receptions",
     "RECEIVING_YARDS": "receiving_yards",
     "RECEIVING_TDS": "receiving_tds",
     "LONGEST_RECEPTION": "longest_reception",
     "FUMBLES_LOST": "fumbles_lost",
+    "FIELD_GOALS_MADE": "field_goals_made",
+    "FIELD_GOALS_ATTEMPTED": "field_goals_attempted",
+    "EXTRA_POINTS_MADE": "extra_points_made",
 }
+
+
+# Which markets make sense for which position.
+#
+# The prop list used to be one flat set shown to everyone, so a kicker's card
+# offered RECEIVING_YARDS and a quarterback's offered FIELD_GOALS_MADE - every
+# one of them projecting a confident 0.0, because the player genuinely never
+# accumulates that stat. Scoping the list is what makes adding kicker markets
+# viable at all.
+#
+# Quarterbacks keep rushing markets (mobile QBs are a real market) and backs
+# keep receiving ones (pass-catching backs likewise). Receivers don't get
+# rushing: end-arounds are too rare to price.
+NFL_PROPS_BY_POSITION = {
+    "QB": [
+        "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS", "PASS_ATTEMPTS",
+        "PASS_COMPLETIONS", "LONGEST_PASS", "RUSHING_YARDS", "RUSHING_ATTEMPTS",
+        "RUSHING_TDS",
+    ],
+    "RB": [
+        "RUSHING_YARDS", "RUSHING_ATTEMPTS", "RUSHING_TDS", "LONGEST_RUSH",
+        "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
+        "FUMBLES_LOST",
+    ],
+    "WR": [
+        "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
+        "LONGEST_RECEPTION",
+    ],
+    "TE": [
+        "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
+        "LONGEST_RECEPTION",
+    ],
+    "K": ["FIELD_GOALS_MADE", "FIELD_GOALS_ATTEMPTED", "EXTRA_POINTS_MADE"],
+}
+
+# Position -> group. FB is a running back for market purposes.
+NFL_POSITION_GROUP = {
+    "QB": "QB", "RB": "RB", "FB": "RB", "WR": "WR", "TE": "TE", "K": "K",
+}
+
+
+def nfl_props_for_position(position: str):
+    """
+    Markets worth offering for a position, or everything when it's unknown.
+
+    Falling back to the full list rather than an empty one matters: an
+    unrecognised position should cost precision, not leave the player with no
+    markets at all and no way to bet them.
+    """
+    group = NFL_POSITION_GROUP.get((position or "").upper())
+    return NFL_PROPS_BY_POSITION.get(group, list(NFL_VALID_PLAYER_STATS.keys()))
 
 
 @dataclass(frozen=True)

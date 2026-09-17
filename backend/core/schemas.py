@@ -137,6 +137,10 @@ class RosterPlayer(BaseModel):
     # rule differs by sport, so the server decides it rather than making every
     # client reimplement it.
     is_primary: bool = False
+    # Markets worth offering for THIS player. One flat list for everyone meant
+    # a kicker's card showed RECEIVING_YARDS and a quarterback's showed
+    # FIELD_GOALS_MADE, each projecting a confident 0.0.
+    props: List[str] = Field(default_factory=list)
 
 
 class MatchupRoster(BaseModel):

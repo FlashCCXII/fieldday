@@ -55,6 +55,7 @@ NFL_PLAYER_DEFENSE_COLUMN = {
     "longest_pass": "passing_yards_allowed",
     "receiving_yards": "passing_yards_allowed",
     "receptions": "passing_yards_allowed",
+    "targets": "passing_yards_allowed",
     "receiving_tds": "passing_yards_allowed",
     "longest_reception": "passing_yards_allowed",
     # A quarterback throws more picks against a ball-hawking secondary.

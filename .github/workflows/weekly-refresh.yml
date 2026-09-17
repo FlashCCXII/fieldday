@@ -1,19 +1,28 @@
 name: Weekly data refresh
 
-# Reseeds the production database after the week's games have finished.
+# Reseeds the production database on a schedule.
 #
-# Why GitHub Actions rather than a Render cron job: cron jobs are a paid Render
-# feature, and this has to keep working on the free tier. It also means the run
-# log lives somewhere durable and searchable rather than scrolling past in a
-# service log.
+# The seeder runs HERE, on the GitHub runner, talking straight to Postgres -
+# not through the web service.
+#
+# It used to POST to /seed-database and let the Render instance do the work.
+# That cannot work on the free tier: nfl.import_pbp_data for four seasons is
+# roughly 50,000 rows by 380 columns per season, which is 1.5-2GB in pandas
+# against a 512MB instance. On 15 September the football seed was OOM-killed
+# about sixty seconds in, having already TRUNCATEd nfl_games - and because
+# seed_status is an in-memory dict, the restarted service reported a clean idle
+# state that the workflow read as success. NFL was empty for two days and the
+# failure surfaced as a basketball error.
+#
+# A GitHub runner has 7GB and 14GB of disk, which is ample, and a crash here
+# fails the run loudly instead of leaving a truncated database behind.
 #
 # Times are UTC. NFL's last game of the week is Monday Night Football, which
-# ends around 05:00 UTC Tuesday; 09:00 UTC Tuesday (04:00 ET) leaves room for
-# nflverse to publish the week's stats release, which lags the final whistle by
-# a few hours.
+# ends around 05:00 UTC Tuesday; 09:00 UTC leaves nflverse time to publish the
+# week's stats release.
 on:
   schedule:
-    - cron: "0 9 * * 2"     # Tuesdays, after Monday Night Football
+    - cron: "0 9 * * 2"      # Tuesdays, after Monday Night Football
     - cron: "0 11 * * 1,3,5" # NBA plays most nights; refresh Mon/Wed/Fri
   workflow_dispatch:
     inputs:
@@ -22,6 +31,11 @@ on:
         type: choice
         options: [both, football, basketball]
         default: both
+      mode:
+        description: "auto = refresh the current season; full = rebuild every season"
+        type: choice
+        options: [auto, full]
+        default: auto
 
 concurrency:
   # Seeding truncates and rebuilds tables. Two runs at once would race.
@@ -31,9 +45,12 @@ concurrency:
 jobs:
   reseed:
     runs-on: ubuntu-latest
-    # Generous: a full NFL seed pulls hundreds of MB of parquet and the free
-    # Render instance has to cold-start first.
     timeout-minutes: 45
+
+    env:
+      # The EXTERNAL database URL - the internal one is only routable from
+      # inside Render's network. Needs ?sslmode=require.
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
     steps:
       - name: Pick sports for this run
@@ -49,85 +66,98 @@ jobs:
           echo "choice=$CHOICE" >> "$GITHUB_OUTPUT"
           echo "Reseeding: $CHOICE"
 
-      - name: Wake the service
-        # Free Render instances spin down when idle and take ~1 minute to come
-        # back. Seeding a sleeping service would time out on the first request.
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          # 3.11 is not a preference. nfl_data_py needs pandas<2, which has no
+          # wheels for 3.12+, and numpy<2 is pinned for the same ABI reason.
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Fail early if the database URL is missing
+        # Without this the seeder raises deep in an import with a less obvious
+        # message, and a missing secret reads as a code failure.
         run: |
-          for i in $(seq 1 10); do
-            CODE=$(curl -s -o /tmp/health.json -w "%{http_code}" \
-              --max-time 60 "${{ secrets.APP_URL }}/health" || echo "000")
-            if [ "$CODE" = "200" ]; then
-              echo "Service is up: $(cat /tmp/health.json)"
-              # A healthy HTTP response with a broken database would let the
-              # seed start and fail halfway. Check the database too.
-              if ! grep -q '"database":"ok"' /tmp/health.json; then
-                echo "::error::Service is up but its database is not reachable."
-                exit 1
-              fi
-              exit 0
-            fi
-            echo "Attempt $i: HTTP $CODE — waiting…"
-            sleep 20
-          done
-          echo "::error::Service did not become healthy after 10 attempts."
-          exit 1
-
-      - name: Trigger reseed
-        run: |
-          CHOICE="${{ steps.plan.outputs.choice }}"
-          if [ "$CHOICE" = "both" ]; then SPORTS="football basketball"; else SPORTS="$CHOICE"; fi
-
-          for SPORT in $SPORTS; do
-            echo "--- $SPORT ---"
-            RESPONSE=$(curl -s -X POST --max-time 120 \
-              "${{ secrets.APP_URL }}/seed-database?secret=${{ secrets.SEED_SECRET }}&sport=$SPORT")
-            echo "$RESPONSE"
-            case "$RESPONSE" in
-              *"Seeding started"*) ;;
-              *) echo "::error::Seeding was not accepted for $SPORT: $RESPONSE"; exit 1 ;;
-            esac
-
-            # Seeding runs in the background, so the POST returning 200 says
-            # nothing about whether it worked. Poll until it reports done.
-            for i in $(seq 1 80); do
-              sleep 30
-              STATUS=$(curl -s --max-time 60 "${{ secrets.APP_URL }}/seed-status")
-              if echo "$STATUS" | grep -q '"running":false'; then
-                echo "$STATUS"
-                if echo "$STATUS" | grep -q '"error":null'; then
-                  echo "✅ $SPORT reseeded"
-                else
-                  echo "::error::$SPORT seeding reported an error: $STATUS"
-                  exit 1
-                fi
-                break
-              fi
-              if [ "$i" = "80" ]; then
-                echo "::error::$SPORT seeding did not finish within 40 minutes."
-                exit 1
-              fi
-            done
-          done
-
-      - name: Verify the data actually moved
-        # The real failure mode is not a crash - it's a seed that "succeeds"
-        # while writing nothing, which is exactly what happened when
-        # DATABASE_URL was unset and the seeder silently targeted localhost.
-        # A completed run with no upcoming fixtures means the app has nothing
-        # to show, so treat that as a failure rather than a green tick.
-        run: |
-          SCHEDULE=$(curl -s --max-time 60 "${{ secrets.APP_URL }}/schedule?league=nfl")
-          COUNT=$(echo "$SCHEDULE" | grep -o '"game_id"' | wc -l)
-          echo "NFL fixtures returned by /schedule: $COUNT"
-          if [ "$COUNT" -eq 0 ]; then
-            echo "::error::Seed completed but /schedule returns no games."
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::DATABASE_URL secret is not set. Add the EXTERNAL"
+            echo "::error::Postgres URL (with ?sslmode=require) under Settings"
+            echo "::error::-> Secrets and variables -> Actions."
             exit 1
           fi
-          UPCOMING=$(echo "$SCHEDULE" | grep -o '"is_final":false' | wc -l)
-          echo "of which not yet played: $UPCOMING"
-          if [ "$UPCOMING" -eq 0 ]; then
-            echo "::warning::No upcoming fixtures — the app is falling back to the last completed slate."
+          echo "Target: ${DATABASE_URL##*@}"
+
+      - name: Reseed
+        working-directory: backend
+        run: |
+          CHOICE="${{ steps.plan.outputs.choice }}"
+          echo "sports=$CHOICE" >> "$GITHUB_ENV"
+
+          # Incremental by default: one season, written in place, nothing
+          # deleted. A full rebuild re-downloads six seasons of play-by-play
+          # and truncates first, so it is reserved for schema changes and
+          # triggered by hand.
+          MODE="${{ inputs.mode }}"
+          case "$MODE" in full) FLAG="--full" ;; *) FLAG="" ;; esac
+          echo "Mode: ${MODE:-auto}"
+
+          # Each seeder exits non-zero on failure, so a crash fails the step
+          # rather than being swallowed. Run football first: it is the longer
+          # job and the one that matters most in season.
+          if [ "$CHOICE" = "both" ] || [ "$CHOICE" = "football" ]; then
+            echo "::group::NFL"
+            python database/data_seeder.py $FLAG
+            echo "::endgroup::"
           fi
+          if [ "$CHOICE" = "both" ] || [ "$CHOICE" = "basketball" ]; then
+            echo "::group::NBA"
+            python database/basketball_seeder.py
+            echo "::endgroup::"
+          fi
+
+      - name: Verify the data landed
+        working-directory: backend
+        # Reads the database directly rather than trusting the seeder's own
+        # output. A seed that "succeeds" while writing nothing is this
+        # project's signature failure - it has happened through a wrong
+        # DATABASE_URL and through an OOM kill, and neither announced itself.
+        run: python ../.github/scripts/verify_seed.py "$sports"
+
+      - name: Check the app agrees
+        # The database can be right while the app reads a different one. This
+        # is the only step that proves the two are the same database.
+        if: always()
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "APP_URL not set - skipping the app check."
+            exit 0
+          fi
+          for SPORT in $sports; do
+            case "$SPORT" in
+              football)   LEAGUE=nfl ;;
+              basketball) LEAGUE=nba ;;
+              *) continue ;;
+            esac
+            # Free instances spin down; give it a moment to wake.
+            for i in 1 2 3 4 5; do
+              BODY=$(curl -s --max-time 90 "$APP_URL/schedule?league=$LEAGUE" || true)
+              COUNT=$(printf '%s' "$BODY" | grep -o '"game_id"' | wc -l | tr -d ' ')
+              [ "$COUNT" -gt 0 ] && break
+              sleep 20
+            done
+            echo "$LEAGUE: /schedule returns $COUNT games"
+            if [ "$COUNT" -eq 0 ]; then
+              echo "::warning::$LEAGUE seeded fine but the app returns nothing -"
+              echo "::warning::it is probably reading a different database."
+            fi
+          done
 
       - name: Summarise the run
         if: always()

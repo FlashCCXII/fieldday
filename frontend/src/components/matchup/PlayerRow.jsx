@@ -35,8 +35,14 @@ export default function PlayerRow({ player, selectedCount, onOpen }) {
                 <span className="text-muted"> · with {player.usage_team}</span>
               ) : null}
             </span>
-          ) : (
+          ) : player.usage_games === 0 ? (
             <span className="block text-2xs text-subtle">no appearances on record</span>
+          ) : (
+            // Has played, but the workload measure doesn't apply - a kicker
+            // takes no offensive snaps. Saying nothing beats saying "0".
+            <span className="block text-2xs text-subtle">
+              {player.usage_games} recent {player.usage_games === 1 ? "game" : "games"}
+            </span>
           )}
         </span>
 

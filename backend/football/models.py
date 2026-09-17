@@ -76,11 +76,24 @@ class NFLPlayerGameStats(Base):
     longest_rush = Column(Integer, default=0)
     
     # Receiving Stats
+    # Targets are a better volume signal than receptions for a receiver: they
+    # measure opportunity rather than opportunity plus the quarterback's
+    # accuracy, so they hold up through a bad passing day.
+    targets = Column(Integer, default=0)
     receptions = Column(Integer, default=0)
     receiving_yards = Column(Float, default=0)
     receiving_tds = Column(Integer, default=0)
     longest_reception = Column(Integer, default=0)
     
+    # Kicking. Kickers were excluded from the seed entirely until now - they
+    # take no offensive snaps, so every filter built around snap counts dropped
+    # them. Their markets are also the clearest case for position-scoped props:
+    # nobody wants FGM on a wide receiver's card.
+    field_goals_made = Column(Integer, default=0)
+    field_goals_attempted = Column(Integer, default=0)
+    extra_points_made = Column(Integer, default=0)
+    extra_points_attempted = Column(Integer, default=0)
+
     # Other
     fumbles_lost = Column(Float, default=0)
     

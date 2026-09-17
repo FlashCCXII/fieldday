@@ -85,16 +85,41 @@ Settings → Authorised domains, or Google sign-in will fail with
 
 ## Seeding
 
-**Do not seed on deploy.** Seeding downloads hundreds of MB of parquet and
-takes minutes; running it in a start command will trip deploy timeouts and
-re-run on every restart.
-
-Run it once, as a one-off job or shell on the deployed instance:
+**Do not seed on deploy.** Running it in a start command will trip deploy
+timeouts and re-run on every restart.
 
 ```bash
-python database/data_seeder.py          # NFL
-python database/basketball_seeder.py    # NBA
+python database/data_seeder.py           # incremental when history exists
+python database/data_seeder.py --full    # truncate and rebuild every season
+python database/basketball_seeder.py     # NBA
 ```
+
+### Incremental vs full
+
+The default is incremental: fetch the **current season only** and write it with
+`INSERT ... ON CONFLICT DO UPDATE`. Nothing is deleted, so a failure leaves
+yesterday's data in place instead of an empty database.
+
+A full rebuild re-downloads six seasons of play-by-play — roughly 1.5–2GB in
+pandas — to rewrite rows that haven't changed since 2021, and it `TRUNCATE`s
+*first*. That ordering is why a mid-run crash is catastrophic rather than
+merely unhelpful, and it is what emptied the NFL tables for two days in
+September.
+
+`--full` is still needed when a schema change has to be backfilled (a new stat
+column is NULL for older seasons until you rebuild). `choose_mode()` also picks
+full on its own when the database is empty or a season is missing, so a first
+run does the right thing without a flag.
+
+The whole current season is re-fetched each time rather than just the newest
+week. The NFL issues stat corrections days after a game and nflverse revises
+earlier weeks to match; one season is cheap enough that catching those is worth
+more than the saving.
+
+Incremental depends on ids being stable across runs — there has to be something
+to conflict ON. That's why `nfl_games.id` is derived from
+`(season, week, away, home)` rather than assigned in arrival order, and why the
+stats tables carry unique indexes on their natural keys.
 
 Or via the API, one sport at a time:
 
@@ -149,25 +174,37 @@ GitHub Actions rather than a Render cron job: cron jobs are a paid Render
 feature and this has to work on the free tier. It also puts the run history
 somewhere durable instead of scrolling past in a service log.
 
+**The seeder runs on the GitHub runner, not on the web service.**
+
+It used to POST to `/seed-database` and let Render do the work. That cannot
+work on the free tier. `nfl.import_pbp_data` for four seasons is roughly 50,000
+rows by 380 columns per season — 1.5–2GB in pandas, against a 512MB instance.
+On 15 September 2026 the football seed was OOM-killed about sixty seconds in,
+*after* `create_and_clean_tables()` had already run `TRUNCATE`. Because
+`seed_status` is an in-memory dict, the restarted service reported a clean idle
+state, which the workflow read as success. `nfl_games` stayed empty for two
+days and the failure surfaced as a *basketball* error on an unrelated run.
+
+A GitHub runner has 7GB of RAM and 14GB of disk, and a crash there fails the
+run loudly instead of leaving a truncated database behind.
+
 Repository secrets required (Settings → Secrets and variables → Actions):
 
 | Secret | Value |
 |---|---|
-| `APP_URL` | `https://<your-service>.onrender.com`, no trailing slash |
-| `SEED_SECRET` | must match `SEED_SECRET` on the Render service |
+| `DATABASE_URL` | the **External** Postgres URL, with `?sslmode=require`. The Internal URL only routes from inside Render's network. |
+| `APP_URL` | optional — `https://<service>.onrender.com`, used only for the final "does the app see it" check |
 
-The workflow does three things a naive `curl` wouldn't:
+`SEED_SECRET` is no longer needed by the workflow. Keep it set on the service:
+`POST /seed-database` still exists for manual use, but is only safe for
+basketball on the free tier.
 
-1. **Wakes the service first.** Free instances spin down when idle; seeding a
-   sleeping service times out on the first request. It also checks `/health`
-   reports `"database":"ok"`, since a live service with a dead database would
-   start a seed and fail halfway.
-2. **Polls `/seed-status` to completion.** Seeding runs in a background task, so
-   the POST returning 200 says nothing about whether it worked.
-3. **Verifies the data actually moved.** A seed that "succeeds" while writing
-   nothing is this project's signature failure — it happened for three
-   consecutive runs when `DATABASE_URL` was unset. The final step fails the run
-   if `/schedule` comes back empty.
+The workflow verifies the result by **reading the database directly**
+(`.github/scripts/verify_seed.py`) rather than trusting the seeder's exit code.
+A seed that "succeeds" while writing nothing is this project's signature
+failure — it has now happened twice, once through a wrong `DATABASE_URL` and
+once through an OOM kill, and neither announced itself. The run fails if any
+seeded table is empty, or if the NFL has no upcoming fixtures.
 
 `workflow_dispatch` runs it by hand, optionally for one sport.
 

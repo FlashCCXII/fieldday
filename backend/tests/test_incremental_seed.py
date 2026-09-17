@@ -1,0 +1,210 @@
+"""
+Incremental seeding.
+
+The reason this exists, concretely: on 15 September 2026 a full reseed was
+OOM-killed about sixty seconds in. `create_and_clean_tables()` runs TRUNCATE
+first, so the NFL tables were already empty when the process died - and stayed
+empty for two days.
+
+A full rebuild also re-downloads six seasons of play-by-play (~1.5-2GB in
+pandas) to rewrite rows that have not changed since 2021.
+
+Incremental fetches one season and writes with ON CONFLICT DO UPDATE. The two
+properties worth proving are:
+
+  1. Running it twice changes nothing the second time - no duplicates.
+  2. A failure part-way leaves the previous data intact, because nothing is
+     deleted first.
+
+Runs against SQLite, which supports ON CONFLICT (3.24+) with the same syntax.
+"""
+import os
+import sys
+import types
+
+os.environ["DATABASE_URL"] = "sqlite:////tmp/fieldday_incr.db"
+BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BACKEND)
+sys.modules.setdefault("nfl_data_py", types.ModuleType("nfl_data_py"))
+
+if os.path.exists("/tmp/fieldday_incr.db"):
+    os.remove("/tmp/fieldday_incr.db")
+
+import pandas as pd
+from sqlalchemy import create_engine, text
+
+from database.base import Base
+from football.models import (  # noqa: F401 - needed for create_all
+    NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam, NFLTeamGameStats,
+)
+from database.upsert import upsert_dataframe
+
+engine = create_engine("sqlite:////tmp/fieldday_incr.db")
+Base.metadata.create_all(engine)
+with engine.begin() as conn:
+    conn.execute(text(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_nfl_player_game_stats "
+        "ON nfl_player_game_stats (player_id, game_id)"
+    ))
+
+PASS, FAIL = [], []
+
+
+def check(name, got, want):
+    (PASS if got == want else FAIL).append((name, got, want))
+
+
+def count(table):
+    with engine.connect() as c:
+        return c.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
+
+
+def value(sql):
+    with engine.connect() as c:
+        return c.execute(text(sql)).scalar()
+
+
+def stats_frame(yards):
+    return pd.DataFrame({
+        "player_id": ["QB1", "WR1"],
+        "game_id": [1001, 1001],
+        "team_abbr": ["KC", "KC"],
+        "passing_yards": [yards, 0.0],
+        "receiving_yards": [0.0, 88.0],
+    })
+
+
+# === 1. Idempotence =========================================================
+print("--- running it twice ---")
+
+upsert_dataframe(engine, "nfl_player_game_stats", stats_frame(262.0),
+                 ["player_id", "game_id"])
+check("first write inserts", count("nfl_player_game_stats"), 2)
+
+upsert_dataframe(engine, "nfl_player_game_stats", stats_frame(262.0),
+                 ["player_id", "game_id"])
+# This is what `if_exists='append'` gets wrong, and why the seeders were
+# written as truncate-then-reload in the first place.
+check("second write does NOT duplicate", count("nfl_player_game_stats"), 2)
+
+
+# === 2. Stat corrections land ===============================================
+print("--- a revised stat line ---")
+# The NFL issues corrections days after a game and nflverse revises earlier
+# weeks to match. An append-only design would keep the first number forever.
+upsert_dataframe(engine, "nfl_player_game_stats", stats_frame(271.0),
+                 ["player_id", "game_id"])
+check("still two rows", count("nfl_player_game_stats"), 2)
+check("the corrected value replaced the old one",
+      value("SELECT passing_yards FROM nfl_player_game_stats WHERE player_id='QB1'"),
+      271.0)
+
+
+# === 3. Other seasons are untouched =========================================
+print("--- last season is left alone ---")
+upsert_dataframe(engine, "nfl_player_game_stats", pd.DataFrame({
+    "player_id": ["QB1"], "game_id": [9001], "team_abbr": ["KC"],
+    "passing_yards": [300.0],
+}), ["player_id", "game_id"])
+check("an unrelated game is added, not replaced", count("nfl_player_game_stats"), 3)
+
+upsert_dataframe(engine, "nfl_player_game_stats", stats_frame(280.0),
+                 ["player_id", "game_id"])
+check("refreshing one game leaves the other alone",
+      value("SELECT passing_yards FROM nfl_player_game_stats WHERE game_id=9001"),
+      300.0)
+
+
+# === 4. A failure is non-destructive ========================================
+print("--- failure mid-write ---")
+before = count("nfl_player_game_stats")
+
+# Three rows written in chunks of two, where the third can't be bound by the
+# driver. This is the shape of a real mid-run failure: some work has already
+# been sent before the error.
+bad = pd.DataFrame({
+    "player_id": ["NEW1", "NEW2", "NEW3"],
+    "game_id": [7001, 7002, 7003],
+    "passing_yards": [10.0, 20.0, {"not": "a number"}],
+})
+try:
+    upsert_dataframe(engine, "nfl_player_game_stats", bad,
+                     ["player_id", "game_id"], chunksize=2)
+    crashed = False
+except Exception:
+    crashed = True
+
+check("an unwritable frame raises", crashed, True)
+# All chunks share one transaction, so the first chunk's two rows roll back
+# with the third. A half-written season would be worse than none.
+check("the earlier chunk rolled back too - no partial write",
+      count("nfl_player_game_stats"), before)
+# The one that matters. A full rebuild TRUNCATEs before fetching anything, so
+# a crash at this point leaves an empty database - which is precisely what
+# happened in production on 15 September.
+check("pre-existing data survived the failure",
+      value("SELECT passing_yards FROM nfl_player_game_stats WHERE game_id=9001"),
+      300.0)
+
+# And prove the asymmetry directly rather than by assertion: the destructive
+# step exists, incremental just never calls it.
+import database.data_seeder as _seeder
+import inspect
+full_src = inspect.getsource(_seeder._seed_football_full)
+incr_src = inspect.getsource(_seeder._seed_football_incremental)
+check("a full rebuild truncates", "truncate_tables()" in full_src, True)
+check("an incremental refresh does not", "truncate_tables()" in incr_src, False)
+
+
+# === 5. Columns the table doesn't have are dropped, loudly ==================
+print("--- unknown columns ---")
+extra = pd.DataFrame({
+    "player_id": ["QB1"], "game_id": [1001],
+    "passing_yards": [250.0],
+    "some_new_nflverse_column": ["surprise"],
+})
+upsert_dataframe(engine, "nfl_player_game_stats", extra, ["player_id", "game_id"])
+check("the known columns still wrote",
+      value("SELECT passing_yards FROM nfl_player_game_stats "
+            "WHERE player_id='QB1' AND game_id=1001"), 250.0)
+
+
+# === 6. Mode selection ======================================================
+print("--- choosing full vs incremental ---")
+import database.data_seeder as seeder
+
+seeder.engine = engine
+expected = [2021, 2022, 2023, 2024, 2025, 2026]
+
+check("explicit --full is honoured", seeder.choose_mode("full", expected), "full")
+check("explicit --incremental is honoured",
+      seeder.choose_mode("incremental", expected), "incremental")
+
+# An empty database can't be refreshed incrementally - there's nothing to
+# refresh, and a silent one-season load would leave the app with no history.
+check("auto picks full when nfl_games is empty",
+      seeder.choose_mode("auto", expected), "full")
+
+with engine.begin() as conn:
+    for season in (2021, 2022, 2023, 2024, 2025):
+        conn.execute(text(
+            "INSERT INTO nfl_games (id, game_id_str, season, week) "
+            f"VALUES ({season}, 'g{season}', {season}, 1)"
+        ))
+# The current season being absent is NOT a reason to rebuild - it's precisely
+# what an incremental run is about to fetch.
+check("auto picks incremental once the history is there",
+      seeder.choose_mode("auto", expected), "incremental")
+
+with engine.begin() as conn:
+    conn.execute(text("DELETE FROM nfl_games WHERE season = 2023"))
+check("auto falls back to full when a season is missing",
+      seeder.choose_mode("auto", expected), "full")
+
+
+print(f"\n{'='*60}")
+for name, got, want in FAIL:
+    print(f"FAIL  {name}\n        got {got!r}, want {want!r}")
+print(f"{len(PASS)} passed, {len(FAIL)} failed")
+os.remove("/tmp/fieldday_incr.db")
+sys.exit(1 if FAIL else 0)

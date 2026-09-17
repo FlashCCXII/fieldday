@@ -88,6 +88,10 @@ class NFLPlayerProjectionSummary(BaseModel):
     LONGEST_PASS: Optional[float] = None
     LONGEST_RUSH: Optional[float] = None
     LONGEST_RECEPTION: Optional[float] = None
+    TARGETS: Optional[float] = None
+    FIELD_GOALS_MADE: Optional[float] = None
+    FIELD_GOALS_ATTEMPTED: Optional[float] = None
+    EXTRA_POINTS_MADE: Optional[float] = None
 
 
 class NFLTeamProjectionSummary(BaseModel):

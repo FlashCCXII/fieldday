@@ -1,0 +1,96 @@
+# backend/database/upsert.py
+#
+# INSERT ... ON CONFLICT DO UPDATE for a DataFrame.
+#
+# pandas' to_sql has no upsert. `if_exists='append'` duplicates every row that
+# already exists, and `'replace'` drops the table (taking its indexes, foreign
+# keys and constraints with it). That gap is why both seeders were written as
+# TRUNCATE-then-reload, which is:
+#
+#   * slow - hundreds of MB re-downloaded to rewrite rows that didn't change;
+#   * memory-hungry - every season parsed at once, which is what OOM-killed the
+#     Render instance on 15 September;
+#   * DESTRUCTIVE ON FAILURE - the truncate lands first, so a crash halfway
+#     leaves an empty database rather than a slightly stale one.
+#
+# The last point is the one that actually hurt. An upsert has no such window:
+# rows are replaced in place, and a failure leaves the previous data intact.
+#
+# This was only possible once ids became deterministic. While nfl_games.id was
+# assigned by arrival order the same game got a different id on every run, so
+# there was no key to conflict ON.
+
+import pandas as pd
+from sqlalchemy import MetaData, Table
+
+
+def _dialect_insert(engine):
+    """ON CONFLICT is Postgres and SQLite (3.24+); the tests use SQLite."""
+    name = engine.dialect.name
+    if name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    elif name == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert
+    else:
+        raise NotImplementedError(
+            f"upsert is not implemented for the {name!r} dialect"
+        )
+    return insert
+
+
+def upsert_dataframe(engine, table_name, df, conflict_columns,
+                     update_columns=None, chunksize=2000):
+    """
+    Insert `df` into `table_name`, updating rows that already exist.
+
+    `conflict_columns` must be covered by a primary key or unique constraint -
+    otherwise Postgres raises "no unique or exclusion constraint matching the
+    ON CONFLICT specification". See database/schema_migrations.py, which
+    creates the natural-key constraints the stats tables need.
+
+    `update_columns` defaults to every column except the conflict key. Pass a
+    narrower list to leave columns alone on update.
+
+    Returns the number of rows sent. Chunked so a season's stats don't become
+    one enormous statement - that was half the memory problem.
+    """
+    if df is None or df.empty:
+        return 0
+
+    insert = _dialect_insert(engine)
+    table = Table(table_name, MetaData(), autoload_with=engine)
+
+    columns = [c for c in df.columns if c in table.columns]
+    missing = set(df.columns) - set(columns)
+    if missing:
+        # Silently dropping a column is how a stat becomes all-NULL without
+        # anyone noticing, so say it out loud.
+        print(f"  (ignoring columns not in {table_name}: {sorted(missing)})")
+
+    if update_columns is None:
+        update_columns = [c for c in columns if c not in conflict_columns]
+
+    frame = df[columns].where(pd.notnull(df[columns]), None)
+    total = 0
+
+    with engine.begin() as conn:
+        for start in range(0, len(frame), chunksize):
+            rows = frame.iloc[start:start + chunksize].to_dict(orient="records")
+            if not rows:
+                continue
+            statement = insert(table).values(rows)
+            if update_columns:
+                statement = statement.on_conflict_do_update(
+                    index_elements=conflict_columns,
+                    set_={c: statement.excluded[c] for c in update_columns},
+                )
+            else:
+                # Nothing to update - the row is its own key (a team, a player
+                # with only an id). Leaving it alone is correct.
+                statement = statement.on_conflict_do_nothing(
+                    index_elements=conflict_columns
+                )
+            conn.execute(statement)
+            total += len(rows)
+
+    return total

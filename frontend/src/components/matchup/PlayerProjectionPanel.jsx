@@ -96,6 +96,10 @@ export default function PlayerProjectionPanel({
 
   if (!player || !matchup) return null;
 
+  // Scoped to the player's position where the server says so - a kicker gets
+  // FGM/FGA, not receiving yards. Falls back to the matchup-wide list rather
+  // than rendering an empty grid.
+  const markets = player.props?.length ? player.props : propKeys;
   const detailData = detail.data;
   const numericLine = line !== "" && !Number.isNaN(Number(line)) ? Number(line) : null;
 
@@ -170,7 +174,7 @@ export default function PlayerProjectionPanel({
               role="group"
               aria-label="Projected stats"
             >
-              {propKeys.map((prop) => (
+              {markets.map((prop) => (
                 <StatTile
                   key={prop}
                   statKey={prop}

@@ -244,6 +244,51 @@ proj = client.get("/nfl/projections/summary/player"
 check("projections read his history too", proj["RUSHING_YARDS"] is not None, True)
 check("...and it reflects the old team's production",
       70 < proj["RUSHING_YARDS"] < 110, True)
+
+# --- Position-scoped markets -------------------------------------------------
+# One flat prop list meant a kicker's card offered RECEIVING_YARDS and a
+# quarterback's offered FIELD_GOALS_MADE - each projecting a confident 0.0,
+# because the player genuinely never accumulates that stat.
+print("--- markets are scoped to position ---")
+db.add(NFLPlayer(id="K1", display_name="Test Kicker", position="K", team_abbr="KC"))
+db.commit()
+# A kicker takes no OFFENSIVE snaps, so usage is null for the whole position.
+db.add(NFLPlayerGameStats(player_id="K1", game_id=prior_game, team_abbr="KC",
+                          field_goals_made=2, field_goals_attempted=3,
+                          extra_points_made=3, extra_points_attempted=3))
+db.commit()
+
+away = client.get(f"/matchups/{depth_game}/roster?league=nfl").json()["away_players"]
+by_pos = {p["position"]: p for p in away}
+
+check("kicker appears on the roster", "K" in by_pos, True)
+check("kicker markets are kicking only",
+      sorted(by_pos["K"]["props"]),
+      ["EXTRA_POINTS_MADE", "FIELD_GOALS_ATTEMPTED", "FIELD_GOALS_MADE"])
+check("no receiving market on a kicker",
+      any("RECEIV" in p for p in by_pos["K"]["props"]), False)
+check("no kicking market on a quarterback",
+      any("FIELD_GOAL" in p for p in by_pos["QB"]["props"]), False)
+check("quarterback keeps rushing markets (mobile QBs are a real market)",
+      "RUSHING_YARDS" in by_pos["QB"]["props"], True)
+check("receiver gets targets", "TARGETS" in by_pos["WR"]["props"], True)
+check("back keeps receiving markets (pass-catching backs)",
+      "RECEPTIONS" in by_pos["RB"]["props"], True)
+check("receiver does not get rushing markets",
+      any("RUSHING" in p for p in by_pos["WR"]["props"]), False)
+
+# A kicker has no offensive snaps, so the usage-based primary rule would have
+# hidden the entire position. There is only ever one, so rank 1 is the starter.
+check("kicker is visible by default despite zero snaps",
+      by_pos["K"]["is_primary"], True)
+check("...and has no usage recorded, honestly", by_pos["K"]["usage"], None)
+
+# The kicking markets have to reach the projection endpoint too, or the tile
+# renders with nothing in it.
+kproj = client.get("/nfl/projections/summary/player"
+                   "?player_id=K1&opponent_team_id=12&is_home=false").json()
+check("field goals projected", kproj["FIELD_GOALS_MADE"] is not None, True)
+check("extra points projected", kproj["EXTRA_POINTS_MADE"] is not None, True)
 check("QB appears before WR so the list reads like a depth chart",
       [p["position"] for p in away].index("QB") < [p["position"] for p in away].index("WR"),
       True)

@@ -16,6 +16,7 @@ from datetime import datetime
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from database.base import Base
+from database.upsert import upsert_dataframe
 from football.models import NFLTeam, NFLPlayer, NFLGame, NFLPlayerGameStats, NFLTeamGameStats
 
 # --- Configuration ---
@@ -65,9 +66,33 @@ TEAM_ABBR_MAP = {
 
 # --- Seeding Logic ---
 
-def create_and_clean_tables():
-    """Ensures tables exist and truncates them for a clean seed."""
-    print("Ensuring NFL tables exist and clearing old data...")
+def _write(df, table, conflict_columns, upsert):
+    """
+    Write a frame, either appending (full rebuild) or upserting (incremental).
+
+    A full rebuild has just truncated, so plain appends are correct and faster.
+    An incremental run is writing over rows that already exist - a stat
+    correction, a game that has since been played - so it has to update in
+    place rather than duplicate.
+    """
+    if df is None or len(df) == 0:
+        return 0
+    if upsert:
+        return upsert_dataframe(engine, table, df, conflict_columns)
+    df.to_sql(table, con=engine, if_exists='append', index=False)
+    return len(df)
+
+
+def ensure_schema():
+    """
+    Create missing tables and reconcile columns. Does NOT delete anything.
+
+    Split out from the old create_and_clean_tables() so incremental seeding can
+    get the schema right without the TRUNCATE. That truncate is the reason a
+    failed seed was catastrophic rather than merely unhelpful: it lands first,
+    so a crash halfway through leaves an empty database.
+    """
+    print("Ensuring NFL tables exist...")
     Base.metadata.create_all(bind=engine, tables=[
         NFLTeam.__table__, NFLPlayer.__table__, NFLGame.__table__, 
         NFLPlayerGameStats.__table__, NFLTeamGameStats.__table__
@@ -83,13 +108,92 @@ def create_and_clean_tables():
             for column_ddl in (
                 "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS team_abbr VARCHAR",
                 "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS offense_snaps DOUBLE PRECISION",
+                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS targets INTEGER",
+                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS field_goals_made INTEGER",
+                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS field_goals_attempted INTEGER",
+                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS extra_points_made INTEGER",
+                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS extra_points_attempted INTEGER",
                 "CREATE INDEX IF NOT EXISTS ix_nfl_player_game_stats_team_abbr "
                 "ON nfl_player_game_stats (team_abbr)",
             ):
                 connection.execute(text(column_ddl))
 
-            connection.execute(text("TRUNCATE TABLE nfl_team_game_stats, nfl_player_game_stats, nfl_games, nfl_players, nfl_teams RESTART IDENTITY CASCADE;"))
-    print("NFL tables are clean and ready.")
+            # Natural-key uniqueness, required for ON CONFLICT. Created here as
+            # well as in schema_migrations so the seeder works against a
+            # database the API has never booted against.
+            for index_ddl in (
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_nfl_player_game_stats "
+                "ON nfl_player_game_stats (player_id, game_id)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_nfl_team_game_stats "
+                "ON nfl_team_game_stats (team_id, game_id)",
+            ):
+                try:
+                    connection.execute(text(index_ddl))
+                except Exception as e:
+                    print(f"  ⚠️  Could not create a unique index ({e}).")
+                    print("     Duplicate rows from before this constraint "
+                          "existed - run with --full to clear them.")
+    print("NFL schema is ready.")
+
+
+def truncate_tables():
+    """Wipe the NFL tables. Only used by a full rebuild."""
+    print("Clearing all NFL data...")
+    with engine.connect() as connection:
+        with connection.begin():
+            connection.execute(text(
+                "TRUNCATE TABLE nfl_team_game_stats, nfl_player_game_stats, "
+                "nfl_games, nfl_players, nfl_teams RESTART IDENTITY CASCADE;"
+            ))
+    print("NFL tables are clean.")
+
+
+def create_and_clean_tables():
+    """Backwards-compatible wrapper: full rebuild preparation."""
+    ensure_schema()
+    truncate_tables()
+
+
+def seasons_present():
+    """Which seasons already have games loaded."""
+    try:
+        with engine.connect() as conn:
+            return {r[0] for r in conn.execute(
+                text("SELECT DISTINCT season FROM nfl_games WHERE season IS NOT NULL")
+            ) if r[0] is not None}
+    except Exception:
+        return set()
+
+
+def choose_mode(requested, expected_seasons):
+    """
+    Decide between a full rebuild and an incremental refresh.
+
+    "auto" is the default and picks full whenever the database couldn't
+    possibly be refreshed incrementally - it's empty, or it's missing seasons
+    an incremental run would never fetch. Getting this wrong in the safe
+    direction costs time; getting it wrong the other way leaves the app with a
+    single season of history and no obvious symptom.
+    """
+    if requested in ("full", "incremental"):
+        return requested
+
+    present = seasons_present()
+    if not present:
+        print("Database has no NFL games - doing a full load.")
+        return "full"
+
+    missing = sorted(set(expected_seasons) - present)
+    # The current season is the one an incremental run fetches, so its absence
+    # is not a reason to rebuild.
+    missing = [m for m in missing if m != NFL_CURRENT_SEASON]
+    if missing:
+        print(f"Missing seasons {missing} - doing a full load.")
+        return "full"
+
+    print(f"Seasons {sorted(present)} already loaded - refreshing "
+          f"{NFL_CURRENT_SEASON} only.")
+    return "incremental"
 
 def dedupe_to_latest_season(rosters_df):
     """
@@ -113,7 +217,7 @@ def dedupe_to_latest_season(rosters_df):
     )
 
 
-def load_teams_and_players(years_to_fetch):
+def load_teams_and_players(years_to_fetch, upsert=False):
     """Loads foundational team and player data for the specified years."""
     print("Loading NFL teams...")
     teams_df = nfl.import_team_desc()
@@ -126,7 +230,7 @@ def load_teams_and_players(years_to_fetch):
     # after the next seed - silently, and with no way to notice.
     teams_df = teams_df.sort_values('team_abbr').reset_index(drop=True)
     teams_df['id'] = range(1, len(teams_df) + 1)
-    teams_df.to_sql('nfl_teams', con=engine, if_exists='append', index=False)
+    _write(teams_df, 'nfl_teams', ['id'], upsert)
     print(f"Loaded {len(teams_df)} NFL teams.")
 
     print("Loading all players from the last 5+ seasons...")
@@ -154,7 +258,7 @@ def load_teams_and_players(years_to_fetch):
     # move. Overlay the current season's latest weekly roster where available.
     players_df = _apply_current_rosters(players_df, max(years))
 
-    players_df.to_sql('nfl_players', con=engine, if_exists='append', index=False)
+    _write(players_df, 'nfl_players', ['id'], upsert)
     print(f"Loaded {len(players_df)} players.")
     return teams_df
 
@@ -258,7 +362,10 @@ def reconcile_player_teams():
 # Positions whose props this app actually projects. Snap counts cover the whole
 # roster, so filtering on snaps alone would retain five offensive linemen per
 # team per game - players with snaps but no projectable stat.
-SKILL_POSITIONS = {"QB", "RB", "FB", "WR", "TE"}
+# "K" is here despite kickers taking no offensive snaps: the snap-based DNP
+# filter would otherwise drop every kicker row. They are kept on the strength
+# of having a stat line at all.
+SKILL_POSITIONS = {"QB", "RB", "FB", "WR", "TE", "K"}
 
 
 def load_snap_counts(seasons):
@@ -409,7 +516,7 @@ def deterministic_game_ids(games_df):
     return ids
 
 
-def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=False):
+def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=False, upsert=False):
     """Helper function to process and load all game, player, and team stat dataframes."""
     # An empty SCHEDULE means there is nothing to load at all. An empty WEEKLY
     # is different and entirely normal: between the schedule release and week 1
@@ -430,7 +537,7 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
 
     game_id_map = pd.Series(games_df.id.values, index=games_df.game_id_str).to_dict()
     games_to_load = games_df[['id', 'game_id_str', 'season', 'week', 'game_date', 'home_team_abbr', 'away_team_abbr', 'home_score', 'away_score']]
-    games_to_load.to_sql('nfl_games', con=engine, if_exists='append', index=False)
+    _write(games_to_load, 'nfl_games', ['id'], upsert)
     if weekly_df.empty:
         print(f"Loaded {len(games_to_load)} games (fixtures only - no stats released yet).")
         return
@@ -502,9 +609,19 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
         'rushing_yards': ('rushing_yards',),
         'rushing_tds': ('rushing_tds',),
         'fumbles_lost': ('rushing_fumbles_lost', 'fumbles_lost'),
+        'targets': ('targets',),
         'receptions': ('receptions',),
         'receiving_yards': ('receiving_yards',),
         'receiving_tds': ('receiving_tds',),
+        # Kicking. The two feeds disagree here as they do elsewhere: the modern
+        # stats_player_week parquet uses fg_made/fg_att, older releases use the
+        # spelled-out names. Note the legacy player_stats release omitted
+        # kickers entirely, so seasons on that path will have no kicking rows -
+        # the WARNING below names any column that found no source.
+        'field_goals_made': ('fg_made', 'field_goals_made'),
+        'field_goals_attempted': ('fg_att', 'field_goals_attempted'),
+        'extra_points_made': ('pat_made', 'extra_points_made'),
+        'extra_points_attempted': ('pat_att', 'extra_points_attempted'),
     }
 
     stats_to_load = pd.DataFrame(index=stats_with_game_id.index)
@@ -563,10 +680,26 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
     stats_to_load['offense_snaps'] = pd.to_numeric(
         stats_to_load['offense_snaps'], errors='coerce').fillna(0)
 
+    # "Did this player do anything?" - the test that decides whether a row is
+    # worth keeping.
+    #
+    # This list MUST cover every stat the app projects. It originally covered
+    # only passing, rushing and receiving, which silently deleted almost every
+    # kicker: a kicker who goes 3/3 on field goals has zero in all of those,
+    # and zero OFFENSIVE snaps too (he is a special-teams player), so both
+    # halves of the keep test said no. 16 games of the 2026 season produced
+    # exactly ONE kicker stat line instead of ~32 - and the seeder reported
+    # success, because dropping rows is what this filter is for.
+    #
+    # Targets are here for the same reason: a receiver targeted three times
+    # with no catch has a real, bettable line and zero in every other column.
     activity_cols = [c for c in (
         'pass_attempts', 'pass_completions', 'passing_yards', 'passing_tds',
         'interceptions', 'rushing_attempts', 'rushing_yards', 'rushing_tds',
-        'receptions', 'receiving_yards', 'receiving_tds', 'fumbles_lost',
+        'targets', 'receptions', 'receiving_yards', 'receiving_tds',
+        'fumbles_lost',
+        'field_goals_made', 'field_goals_attempted',
+        'extra_points_made', 'extra_points_attempted',
     ) if c in stats_to_load.columns]
 
     if activity_cols:
@@ -610,7 +743,7 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
         print("  WARNING: team_abbr missing from stats_to_load - it will insert as NULL.")
 
     stats_to_load = stats_to_load.drop(columns=['_position'], errors='ignore')
-    stats_to_load.to_sql('nfl_player_game_stats', con=engine, if_exists='append', index=False)
+    _write(stats_to_load, 'nfl_player_game_stats', ['player_id', 'game_id'], upsert)
 
     # Verify against the DB rather than trusting the row count we handed to
     # pandas - the previous run reported loading 19,400 rows that never landed.
@@ -675,7 +808,7 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
             'yards_allowed', 'passing_yards_allowed', 'rushing_yards_allowed',
             'sacks', 'interceptions_forced',
         ]]
-        final_team_stats.to_sql('nfl_team_game_stats', con=engine, if_exists='append', index=False)
+        _write(final_team_stats, 'nfl_team_game_stats', ['team_id', 'game_id'], upsert)
         print(f"Loaded {len(final_team_stats)} NFL team stat lines "
               f"(incl. yards allowed).")
 
@@ -698,7 +831,7 @@ def load_full_schedule():
     return schedule
 
 
-def load_modern_season(season, schedule, teams_df):
+def load_modern_season(season, schedule, teams_df, upsert=False):
     """
     One post-legacy season from the nflverse parquet releases.
 
@@ -729,7 +862,8 @@ def load_modern_season(season, schedule, teams_df):
         print(f"  {season}: no stats release yet ({type(e).__name__}) - loading fixtures only.")
 
     try:
-        process_and_load_data(weekly, season_schedule, pbp, teams_df, is_update=True)
+        process_and_load_data(weekly, season_schedule, pbp, teams_df,
+                              is_update=True, upsert=upsert)
         return True
     except Exception as e:
         import traceback
@@ -738,16 +872,44 @@ def load_modern_season(season, schedule, teams_df):
         return False
 
 
-def seed_football():
-    """Performs the entire football data seeding process."""
-    create_and_clean_tables()
+def seed_football(mode="auto"):
+    """
+    Load NFL data.
 
-    # Seasons split by which nflverse release carries their box scores.
-    all_years = list(range(NFL_CURRENT_SEASON - 5, NFL_CURRENT_SEASON + 1))
+    mode="full"         truncate and rebuild every season from scratch
+    mode="incremental"  refresh only the current season, in place
+    mode="auto"         incremental when the history is already there (default)
+
+    Incremental is the important one. A full rebuild re-downloads six seasons
+    of play-by-play - roughly 1.5-2GB in pandas - to rewrite rows that have not
+    changed since 2021, and it truncates FIRST, so a crash partway through
+    leaves an empty database. That is exactly what happened on 15 September:
+    the seed was OOM-killed sixty seconds in and the NFL tables stayed empty
+    for two days.
+
+    An incremental run fetches one season, writes with ON CONFLICT DO UPDATE,
+    and never deletes anything. A failure leaves yesterday's data in place.
+
+    Full rebuilds are still needed when the schema gains a column that has to
+    be backfilled, or when the season window moves - choose_mode() detects the
+    second case on its own.
+    """
+    expected = list(range(NFL_CURRENT_SEASON - 5, NFL_CURRENT_SEASON + 1))
+    ensure_schema()
+    mode = choose_mode(mode, expected)
+
+    if mode == "incremental":
+        return _seed_football_incremental()
+    return _seed_football_full(expected)
+
+
+def _seed_football_full(all_years):
+    truncate_tables()
+
     legacy_years = [y for y in all_years if y <= LAST_LEGACY_WEEKLY_SEASON]
     modern_years = [y for y in all_years if y > LAST_LEGACY_WEEKLY_SEASON]
 
-    print(f"Current NFL season: {NFL_CURRENT_SEASON}")
+    print(f"FULL REBUILD. Current NFL season: {NFL_CURRENT_SEASON}")
     print(f"  legacy feed (import_weekly_data): {legacy_years}")
     print(f"  parquet releases:                 {modern_years}")
 
@@ -763,32 +925,64 @@ def seed_football():
         )
 
     if modern_years:
-        print(f"\nFetching schedule and recent seasons...")
+        print("\nFetching schedule and recent seasons...")
         schedule = load_full_schedule()
-        # Ascending, so a later season never lands before an earlier one - the
-        # per-season print output reads in order and is easier to diagnose.
         for season in sorted(modern_years):
             load_modern_season(season, schedule, teams_df)
 
     reconcile_player_teams()
+    _report_state()
 
+
+def _seed_football_incremental():
+    """
+    Refresh the current season only, in place.
+
+    Nothing is deleted, so a failure here is a no-op rather than an outage.
+    The whole season is re-fetched rather than just the newest week: the NFL
+    issues stat corrections days after a game, and nflverse revises earlier
+    weeks to match. One season is small enough that re-reading it costs
+    seconds, and it means a correction is never missed.
+    """
+    print(f"INCREMENTAL REFRESH of the {NFL_CURRENT_SEASON} season.")
+    print("  Nothing is deleted; existing rows are updated in place.")
+
+    # Rosters still cover the full window - they are how a player's current
+    # team is resolved, and they're small.
+    teams_df = load_teams_and_players(
+        list(range(NFL_CURRENT_SEASON - 5, NFL_CURRENT_SEASON + 1)), upsert=True
+    )
+
+    schedule = load_full_schedule()
+    loaded = load_modern_season(NFL_CURRENT_SEASON, schedule, teams_df, upsert=True)
+    if not loaded:
+        raise RuntimeError(
+            f"Incremental refresh loaded nothing for {NFL_CURRENT_SEASON}. "
+            "Run with --full if the season window has moved."
+        )
+
+    reconcile_player_teams()
+    _report_state()
+
+
+def _report_state():
     with engine.connect() as conn:
         upcoming = conn.execute(text(
             "SELECT COUNT(*) FROM nfl_games WHERE home_score IS NULL"
         )).scalar()
-        latest = conn.execute(text(
-            "SELECT MAX(season) FROM nfl_games"
-        )).scalar()
-    print(f"\nLatest season loaded: {latest}. Unplayed fixtures available: {upcoming}.")
-    if not upcoming:
-        print(
-            "⚠️  No upcoming fixtures - the matchup screen will fall back to the "
-            "most recent completed slate."
-        )
+        latest = conn.execute(text("SELECT MAX(season) FROM nfl_games")).scalar()
+        games = conn.execute(text("SELECT COUNT(*) FROM nfl_games")).scalar()
+        stats = conn.execute(text("SELECT COUNT(*) FROM nfl_player_game_stats")).scalar()
 
+    print(f"\nnfl_games: {games:,}   player stats: {stats:,}")
+    print(f"Latest season: {latest}. Unplayed fixtures: {upcoming}.")
+    if not upcoming:
+        print("⚠️  No upcoming fixtures - the matchup screen will fall back to "
+              "the most recent completed slate.")
     print("\n--- Football Data Seed Finished ---\n")
 
-def seed_database(sports=("football", "basketball")):
+
+def seed_database(sports=("football", "basketball"), mode="auto"):
     """
     Main seeding function called by the API.
 
@@ -807,7 +1001,9 @@ def seed_database(sports=("football", "basketball")):
     for sport in sports:
         try:
             if sport == "football":
-                seed_football()
+                # "auto" so a scheduled refresh is incremental, but an empty
+                # database still gets a full load.
+                seed_football(mode=mode)
             elif sport == "basketball":
                 from database import basketball_seeder
                 basketball_seeder.seed_basketball()
@@ -829,7 +1025,24 @@ def seed_database(sports=("football", "basketball")):
     return results
 
 if __name__ == "__main__":
-    seed_football()
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Seed NFL data. Defaults to an incremental refresh of the "
+                    "current season when the history is already loaded."
+    )
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--full", action="store_const", const="full", dest="mode",
+                       help="Truncate and rebuild every season. Needed after a "
+                            "schema change that has to be backfilled.")
+    group.add_argument("--incremental", action="store_const", const="incremental",
+                       dest="mode",
+                       help="Force the current-season refresh even if seasons "
+                            "are missing.")
+    parser.set_defaults(mode="auto")
+    args = parser.parse_args()
+
+    seed_football(mode=args.mode)
 
 
         

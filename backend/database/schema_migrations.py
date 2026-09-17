@@ -24,6 +24,35 @@ ADDITIVE_COLUMNS = [
     ("bets", "actual_value", "DOUBLE PRECISION"),
     ("bets", "settled_at", "TIMESTAMP WITH TIME ZONE"),
     ("bets", "settled_by", "VARCHAR"),
+    # Kicking and target markets. Added here as well as in the seeder so the
+    # API can boot against a database seeded before they existed - otherwise
+    # every player query fails with UndefinedColumn until a reseed runs.
+    ("nfl_player_game_stats", "targets", "INTEGER"),
+    ("nfl_player_game_stats", "field_goals_made", "INTEGER"),
+    ("nfl_player_game_stats", "field_goals_attempted", "INTEGER"),
+    ("nfl_player_game_stats", "extra_points_made", "INTEGER"),
+    ("nfl_player_game_stats", "extra_points_attempted", "INTEGER"),
+]
+
+# Natural-key uniqueness for the stats tables.
+#
+# Both have a surrogate autoincrement `id`, so nothing stopped the same
+# (player, game) pair being inserted twice - which was invisible while every
+# seed truncated first. Incremental seeding needs these: ON CONFLICT requires a
+# unique constraint to conflict against, and without one Postgres raises
+# "no unique or exclusion constraint matching the ON CONFLICT specification".
+#
+# A unique INDEX rather than a table constraint, because CREATE UNIQUE INDEX
+# supports IF NOT EXISTS and ADD CONSTRAINT does not.
+UNIQUE_INDEXES = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_nfl_player_game_stats "
+    "ON nfl_player_game_stats (player_id, game_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_nfl_team_game_stats "
+    "ON nfl_team_game_stats (team_id, game_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_basketball_player_game_stats "
+    "ON basketball_player_game_stats (player_id, game_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_basketball_team_game_stats "
+    "ON basketball_team_game_stats (team_id, game_id)",
 ]
 
 INDEXES = [
@@ -84,6 +113,19 @@ def run_migrations(engine) -> None:
 
             for statement in INDEXES:
                 conn.execute(text(statement))
+
+            # These can fail on a database that already contains duplicates
+            # from before they existed. Report it rather than aborting the rest
+            # of the migration - and say what to do about it, since incremental
+            # seeding stays off until it's resolved.
+            for statement in UNIQUE_INDEXES:
+                try:
+                    conn.execute(text(statement))
+                except Exception as e:
+                    print(f"⚠️  Could not create a unique index: {e}")
+                    print("    There are probably duplicate (player, game) rows "
+                          "from before this constraint existed.")
+                    print("    A full reseed (--full) clears them.")
 
             for type_name, value in ENUM_VALUES:
                 # IF NOT EXISTS on ADD VALUE needs Postgres 12+; both Render and

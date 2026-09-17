@@ -31,7 +31,12 @@ from basketball.models import Player, Team, Game, PlayerGameStats, TeamGameStats
 from basketball.projection_engine import get_player_projection, VALID_STATS as PLAYER_VALID_STATS
 from basketball.team_projection_engine import get_team_projection, VALID_STATS as TEAM_VALID_STATS
 from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
-from football.projection_engine import get_nfl_player_projection, NFL_VALID_PLAYER_STATS as NFL_VALID_PLAYER_STATS
+from football.projection_engine import (
+    get_nfl_player_projection,
+    nfl_props_for_position,
+    NFL_POSITION_GROUP,
+    NFL_VALID_PLAYER_STATS as NFL_VALID_PLAYER_STATS,
+)
 from football.team_projection_engine import get_nfl_team_projection, NFL_VALID_TEAM_STATS as NFL_VALID_TEAM_STATS
 from core.models import User, Bet, BetStatus, SeedRun, Sport
 from core.firebase_auth import FirebaseAuthService
@@ -407,7 +412,7 @@ def get_all_nfl_teams(db: Session = Depends(get_db)):
 # Positions worth offering props on. Nobody bets an individual lineman, and
 # including them buries the eight players a user actually wants behind fifty
 # they don't.
-NFL_PROP_POSITIONS = ("QB", "RB", "FB", "WR", "TE")
+NFL_PROP_POSITIONS = ("QB", "RB", "FB", "WR", "TE", "K")
 
 # How far back to look when building an NBA roster. basketball_players has no
 # team column - the only record of who plays where is the box scores - so the
@@ -430,11 +435,15 @@ NBA_ROSTER_LOOKBACK_DAYS = 21
 # How many of each position group are shown by default. WR gets four because
 # three- and four-receiver sets are standard; QB2 is included because a backup
 # who starts is exactly the case someone goes looking for.
-NFL_PRIMARY_DEPTH = {"QB": 2, "RB": 3, "WR": 4, "TE": 3}
-# A fullback is a running back for this purpose - there is never more than one.
-NFL_POSITION_GROUP = {"QB": "QB", "RB": "RB", "FB": "RB", "WR": "WR", "TE": "TE"}
+NFL_PRIMARY_DEPTH = {"QB": 2, "RB": 3, "WR": 4, "TE": 3, "K": 1}
 # Display order, so the trimmed list reads like a depth chart.
-NFL_GROUP_ORDER = ["QB", "RB", "WR", "TE"]
+NFL_GROUP_ORDER = ["QB", "RB", "WR", "TE", "K"]
+
+# Groups where the "must have recorded usage to be primary" rule doesn't apply.
+# Kickers take no OFFENSIVE snaps, so offense_snaps is null or zero for every
+# one of them - the usage test would hide the entire position. There is only
+# ever one kicker, so rank 1 is the starter by definition.
+NFL_USAGE_EXEMPT_GROUPS = {"K"}
 
 # basketball_players has no position column, so there are no groups to rank
 # within - a rotation is about nine deep, and the top eight by minutes is the
@@ -448,7 +457,7 @@ NBA_PRIMARY_COUNT = 8
 USAGE_GAMES = 8
 
 
-def _rank_by_usage(players, usage_by_id, group_of, primary_limit):
+def _rank_by_usage(players, usage_by_id, group_of, primary_limit, usage_exempt=()):
     """
     Attach usage, position group, depth rank and the is_primary flag.
 
@@ -478,9 +487,18 @@ def _rank_by_usage(players, usage_by_id, group_of, primary_limit):
         # Sort unknown usage to the bottom without letting None compare.
         members.sort(key=lambda p: (p.usage is None, -(p.usage or 0), p.name))
         limit = primary_limit(group)
+        exempt = group in usage_exempt
+        if exempt:
+            # Offensive snaps are a real number for a kicker and always zero,
+            # which is worse than no number: "0.0 snaps/game" reads as "doesn't
+            # play". Drop it rather than report a figure that measures the
+            # wrong thing. usage_games is left alone so the UI can still tell
+            # "played, workload not tracked" from "never appeared".
+            for p in members:
+                p.usage = None
         for i, p in enumerate(members, start=1):
             p.depth_rank = i
-            p.is_primary = i <= limit and p.usage is not None and p.usage > 0
+            p.is_primary = i <= limit and (exempt or (p.usage is not None and p.usage > 0))
         ranked.extend(members)
 
     return ranked
@@ -745,12 +763,19 @@ def get_matchup_roster(
             ]
             # No positions in basketball_players, so there's one group and the
             # top of the rotation by minutes is what gets shown.
-            return _rank_by_usage(
+            nba_props = [k.upper() for k in PLAYER_VALID_STATS.keys()]
+            ranked_nba = _rank_by_usage(
                 players,
                 _nba_usage(db, [p.id for p in players], game.game_date),
                 group_of=lambda p: "ALL",
                 primary_limit=lambda _group: NBA_PRIMARY_COUNT,
             )
+            # basketball_players has no position column, so there is no basis
+            # for scoping markets per player. Same list for everyone, set
+            # explicitly so the client reads one field across both leagues.
+            for p in ranked_nba:
+                p.props = nba_props
+            return ranked_nba
 
         return MatchupRoster(
             matchup=matchup,
@@ -786,9 +811,12 @@ def get_matchup_roster(
         ranked = _rank_by_usage(
             players,
             _nfl_usage(db, [p.id for p in players], game.game_date),
-            group_of=lambda p: NFL_POSITION_GROUP.get(p.position, "OTHER"),
+            group_of=lambda p: NFL_POSITION_GROUP.get((p.position or "").upper(), "OTHER"),
             primary_limit=lambda group: NFL_PRIMARY_DEPTH.get(group, 0),
+            usage_exempt=NFL_USAGE_EXEMPT_GROUPS,
         )
+        for p in ranked:
+            p.props = nfl_props_for_position(p.position)
         # Read like a depth chart: QBs first, then backs, receivers, tight ends.
         order = {g: i for i, g in enumerate(NFL_GROUP_ORDER)}
         ranked.sort(key=lambda p: (order.get(p.position_group, 99), p.depth_rank))
@@ -961,7 +989,16 @@ def seed_database(
         None,
         description="Seed a single sport ('football' or 'basketball'). Omit to seed both.",
     ),
+    mode: str = Query(
+        "auto",
+        description="'auto' (incremental when history exists), 'incremental', "
+                    "or 'full'. A full NFL rebuild needs ~2GB and will be "
+                    "OOM-killed on a small instance - prefer the GitHub "
+                    "Actions workflow for that.",
+    ),
 ):
+    if mode not in ("auto", "incremental", "full"):
+        raise HTTPException(400, f"Invalid mode '{mode}'.")
     if secret != SEED_SECRET:
         raise HTTPException(status_code=403, detail="Invalid seed secret")
     if seed_status["running"]:
@@ -995,7 +1032,7 @@ def seed_database(
 
         try:
             seed_status.update({"running": True, "error": None, "results": None})
-            results = data_seeder.seed_database(sports=sports)
+            results = data_seeder.seed_database(sports=sports, mode=mode)
             counts = table_row_counts()
             failed = [s for s, r in results.items() if r["status"] == "failed"]
             seed_status.update({
