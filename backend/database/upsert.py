@@ -92,7 +92,24 @@ def upsert_dataframe(engine, table_name, df, conflict_columns,
         print(f"  ({table_name}: dropped {before - len(df)} duplicate "
               f"{'/'.join(conflict_columns)} rows before upserting)")
 
-    frame = df[columns].where(pd.notnull(df[columns]), None)
+    # NaN -> None, and it has to go through object dtype to stick.
+    #
+    # `df.where(pd.notnull(df), None)` LOOKS like it does this and does not. A
+    # float64 column cannot hold None, so pandas converts it straight back to
+    # NaN and the frame comes out unchanged. psycopg2 then adapts that NaN to
+    # 'NaN'::float, and Postgres refuses to coerce NaN into an integer column:
+    #
+    #   psycopg2.errors.NumericValueOutOfRange: integer out of range
+    #
+    # which is a thoroughly misleading way to say "this value is not a number".
+    # Unplayed fixtures carry NaN scores, so every incremental refresh of a
+    # season in progress hit it. SQLite stores NaN without complaint, which is
+    # why the tests missed it.
+    #
+    # Casting to object first gives the column somewhere to put None. notna()
+    # covers NaT and pd.NA as well.
+    subset = df[columns]
+    frame = subset.astype(object).where(subset.notna(), None)
     total = 0
 
     with engine.begin() as conn:

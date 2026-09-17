@@ -192,6 +192,45 @@ except KeyError:
 check("a frame without the conflict key raises clearly", raised, True)
 
 
+# === 4c. NaN must reach the driver as NULL ==================================
+print("--- unplayed fixtures carry NaN scores ---")
+# The failure this actually hit in production, on the *second* incremental run.
+#
+# A season in progress has future fixtures with no score yet, so home_score is
+# NaN. `df.where(pd.notnull(df), None)` does not convert those: a float64
+# column can't hold None, so pandas puts NaN straight back. psycopg2 sends
+# 'NaN'::float and Postgres says "integer out of range" when coercing it into
+# an integer column - a genuinely unhelpful message for "not a number".
+#
+# SQLite accepts NaN, so this can't reproduce the Postgres error here. What it
+# can prove is the sanitisation: nothing NaN-shaped survives into the rows the
+# driver is handed.
+import math
+
+fixtures = pd.DataFrame({
+    "id": [8001, 8002],
+    "game_id_str": ["2026_01_NE_SEA", "2026_18_DAL_WAS"],
+    "season": [2026, 2026],
+    "week": [1, 18],
+    "home_score": [13.0, float("nan")],   # week 18 has not been played
+    "away_score": [10.0, float("nan")],
+})
+upsert_dataframe(engine, "nfl_games", fixtures, ["id"])
+
+played = value("SELECT home_score FROM nfl_games WHERE id = 8001")
+unplayed = value("SELECT home_score FROM nfl_games WHERE id = 8002")
+check("a played fixture keeps its score", played, 13)
+check("an unplayed fixture stores NULL, not NaN", unplayed, None)
+check("and it is not a NaN float", isinstance(unplayed, float) and math.isnan(unplayed), False)
+
+# The same check one level down, because SQLite would quietly accept NaN and
+# this is the assertion that would have caught the bug before deploying.
+_probe = pd.DataFrame({"id": [1], "home_score": [float("nan")]})
+_clean = _probe.astype(object).where(_probe.notna(), None)
+check("NaN is None by the time it is bound",
+      _clean["home_score"].iloc[0], None)
+
+
 # === 5. Columns the table doesn't have are dropped, loudly ==================
 print("--- unknown columns ---")
 extra = pd.DataFrame({
