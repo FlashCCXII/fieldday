@@ -91,11 +91,43 @@ export default function OverUnderCall({ projected, line, pOver, selected }) {
 
   const numericLine = Number(line);
   const edge = projected - numericLine;
-  // A projection sitting on the line is a real outcome, not a rounding
-  // artefact - whole-number lines are exactly where a push happens.
-  const isPush = Math.abs(edge) < 0.05;
-  const favoured = isPush ? null : edge > 0 ? "OVER" : "UNDER";
   const pUnder = pOver == null ? null : 100 - pOver;
+
+  // Which side the model leans is decided by the PROBABILITY, not by whether
+  // the projection sits above the line. Those are different claims, and for
+  // this data they disagree constantly.
+  //
+  // over_probability() models counting stats as a Gamma, because they're
+  // right-skewed and non-negative. Gamma's median is BELOW its mean: a big
+  // game drags the average up without making an above-average game likely. So
+  // a line sitting exactly ON the projection is not a coin flip - it's around
+  // 43% to go over. Comparing the mean to the line called that "leans OVER"
+  // and printed it under a sub-50% number.
+  //
+  // Deriving the lean from pOver makes the contradiction unrepresentable: the
+  // label is a reading of the number beside it rather than a second opinion.
+  //
+  // Worked example - 4.2 receptions, sd 2.4, line 4.2:
+  //   mean - line = +0.04  ->  "leans OVER"
+  //   P(over)     =  43.1% ->  under is the better side
+  const favoured =
+    pOver == null
+      ? // No probability: fall back to the mean, which is all that's left.
+        Math.abs(edge) < 0.05
+        ? null
+        : edge > 0
+          ? "OVER"
+          : "UNDER"
+      : // Within a point of even isn't a lean, it's noise.
+        Math.abs(pOver - 50) < 1
+        ? null
+        : pOver > 50
+          ? "OVER"
+          : "UNDER";
+
+  // A projection sitting on the line is worth calling out on its own terms -
+  // it's the shape of the distribution, not the edge, that decides the side.
+  const onTheLine = Math.abs(edge) < 0.05;
 
   return (
     <div className="space-y-2">
@@ -119,10 +151,17 @@ export default function OverUnderCall({ projected, line, pOver, selected }) {
       </div>
 
       <p className="tnum flex items-center gap-1.5 px-1 text-xs text-muted">
-        {isPush ? (
+        {onTheLine ? (
           <>
             <Minus className="h-3 w-3 shrink-0" aria-hidden="true" />
-            Projected {projected?.toFixed(1)} — sitting on the line, no edge either way
+            Projected {projected?.toFixed(1)} — right on the line
+            {/*
+              Deliberately NOT "no edge either way". A line level with the
+              projection still favours the under, because these stats are
+              right-skewed: the average is pulled up by occasional big games,
+              so a typical game lands below it.
+            */}
+            {pOver == null ? null : `, but big games pull the average up`}
           </>
         ) : (
           <>

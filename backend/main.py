@@ -40,7 +40,12 @@ from football.projection_engine import (
 from football.team_projection_engine import get_nfl_team_projection, NFL_VALID_TEAM_STATS as NFL_VALID_TEAM_STATS
 from core.models import User, Bet, BetStatus, SeedRun, Sport
 from core.firebase_auth import FirebaseAuthService
-from core.bet_resolution import UNRESOLVABLE_PROPS, apply_verdict, resolve_bet
+from core.bet_resolution import (
+    CURRENT_LINE_BASIS,
+    apply_verdict,
+    auto_resolvable,
+    resolve_bet,
+)
 from core import sport_registry
 
 # Schemas
@@ -213,9 +218,7 @@ def serialize_bet(db: Session, bet: Bet) -> BetOut:
         if game is not None:
             out.game_date = game.game_date
 
-    out.auto_resolvable = (
-        game_id is not None and (bet.prop_type or "").upper() not in UNRESOLVABLE_PROPS
-    )
+    out.auto_resolvable = auto_resolvable(bet, has_game=game_id is not None)
     return out
 
 
@@ -242,10 +245,26 @@ def _validate_bet_payload(bet: BetCreate) -> None:
         raise HTTPException(400, "Bet must name either a player or a team.")
 
 
+def _build_bet(bet: BetCreate, user_id: int) -> Bet:
+    """
+    Construct a Bet, stamping the convention its line was entered in.
+
+    `line_basis` is set here rather than accepted from the client because it
+    describes what the *server* showed when the number was typed. A client
+    could otherwise claim a basis its projection never used, and the resolver
+    trusts this field to decide a spread's sign.
+    """
+    return Bet(
+        **bet.model_dump(exclude_unset=True, exclude={"line_basis"}),
+        user_id=user_id,
+        line_basis=CURRENT_LINE_BASIS,
+    )
+
+
 @app.post("/bets", response_model=BetOut)
 def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     _validate_bet_payload(bet)
-    new_bet = Bet(**bet.model_dump(exclude_unset=True), user_id=current_user.id)
+    new_bet = _build_bet(bet, current_user.id)
     db.add(new_bet)
     db.commit()
     db.refresh(new_bet)
@@ -267,10 +286,7 @@ def track_bets_batch(
     for bet in payload.bets:
         _validate_bet_payload(bet)
 
-    created = [
-        Bet(**bet.model_dump(exclude_unset=True), user_id=current_user.id)
-        for bet in payload.bets
-    ]
+    created = [_build_bet(bet, current_user.id) for bet in payload.bets]
     db.add_all(created)
     db.commit()
     for bet in created:

@@ -128,6 +128,22 @@ jobs:
         # DATABASE_URL and through an OOM kill, and neither announced itself.
         run: python ../.github/scripts/verify_seed.py "$sports"
 
+      - name: Settle bets against the new box scores
+        working-directory: backend
+        # Right after seeding, because that is when finished games acquire
+        # scores - a bet is undecidable until its box score exists and
+        # decidable the instant it does.
+        #
+        # Runs against the database rather than POST /bets/resolve: that
+        # endpoint only settles the calling user's bets, and a cron job has no
+        # user. It imports the API's own resolver, so the button and this
+        # sweep cannot disagree.
+        #
+        # Deliberately NOT `if: always()`. If seeding failed, the box scores
+        # are stale or missing and settling against them would write wrong
+        # results that nothing would ever revisit.
+        run: python ../.github/scripts/resolve_bets.py
+
       - name: Check the app agrees
         # The database can be right while the app reads a different one. This
         # is the only step that proves the two are the same database.

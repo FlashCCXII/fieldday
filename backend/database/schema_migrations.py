@@ -24,6 +24,10 @@ ADDITIVE_COLUMNS = [
     ("bets", "actual_value", "DOUBLE PRECISION"),
     ("bets", "settled_at", "TIMESTAMP WITH TIME ZONE"),
     ("bets", "settled_by", "VARCHAR"),
+    # Which convention `line` is in. Deliberately left NULL on existing rows:
+    # NULL means "placed before the two sports agreed on a spread sign", and
+    # the resolver refuses to auto-settle those. See Bet.line_basis.
+    ("bets", "line_basis", "VARCHAR"),
     # Kicking and target markets. Added here as well as in the seeder so the
     # API can boot against a database seeded before they existed - otherwise
     # every player query fails with UndefinedColumn until a reseed runs.

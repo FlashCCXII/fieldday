@@ -162,8 +162,15 @@ unsettled = [
           basketball_player_id=100, basketball_game_id=901)),
     ("Bet with no linked game stays PENDING",
      dict(sport=Sport.BASKETBALL, prop_type="PTS", line=26.5, basketball_player_id=100)),
-    ("SPREAD is never auto-settled",
+    # A spread with no recorded basis predates the two sports agreeing on a
+    # sign, so -3.5 might mean "favoured by 3.5" or "underdog by 3.5". Nothing
+    # in the row distinguishes them, and a guess would settle real bets at
+    # random - so these stay pending and get flagged for manual confirmation.
+    ("SPREAD with no recorded basis is refused",
      dict(sport=Sport.FOOTBALL, prop_type="SPREAD", line=-3.5,
+          nfl_team_id=17, nfl_game_id=900)),
+    ("SPREAD in a basis we no longer use is refused",
+     dict(sport=Sport.FOOTBALL, prop_type="SPREAD", line=-3.5, line_basis="BOOK",
           nfl_team_id=17, nfl_game_id=900)),
 ]
 for desc, kw in unsettled:
@@ -171,6 +178,77 @@ for desc, kw in unsettled:
     v = resolve_bet(db, bet)
     check(desc, v.settled, False)
     print(f"    reason: {v.reason}")
+
+
+# === 2b. Spreads recorded as a margin ======================================
+print("--- 2b. SPREAD as a margin ---")
+# Fixtures: NFL 900 is KC (id 17) 27 at HOU (id 12) 20, so KC's margin is +7
+# and HOU's is -7. NBA 900 is LAL (id 12) 104 at BOS (id 17) 110: BOS +6.
+#
+# The point of the margin convention is that none of this needs a special
+# case - a spread compares to its line exactly like passing yards do.
+spreads = [
+    ("won by more than the line -> OVER wins",
+     dict(sport=Sport.FOOTBALL, line=3.5, direction=BetDirection.OVER,
+          nfl_team_id=17, nfl_game_id=900), BetStatus.WON, 7.0),
+    ("won by more than the line -> UNDER loses",
+     dict(sport=Sport.FOOTBALL, line=3.5, direction=BetDirection.UNDER,
+          nfl_team_id=17, nfl_game_id=900), BetStatus.LOST, 7.0),
+    ("didn't cover -> OVER loses",
+     dict(sport=Sport.FOOTBALL, line=9.5, direction=BetDirection.OVER,
+          nfl_team_id=17, nfl_game_id=900), BetStatus.LOST, 7.0),
+    # The losing side's margin is negative, which is the whole reason the sign
+    # has to be pinned down. An underdog bet is an ordinary UNDER on a
+    # negative number.
+    ("the beaten team's margin is negative",
+     dict(sport=Sport.FOOTBALL, line=-3.5, direction=BetDirection.UNDER,
+          nfl_team_id=12, nfl_game_id=900), BetStatus.WON, -7.0),
+    ("losing by less than the line -> OVER wins",
+     dict(sport=Sport.FOOTBALL, line=-10.5, direction=BetDirection.OVER,
+          nfl_team_id=12, nfl_game_id=900), BetStatus.WON, -7.0),
+    # Whole-number lines are exactly where a push happens, and a margin is
+    # always a whole number - so this is commoner here than on any other market.
+    ("margin landing exactly on the line is a PUSH",
+     dict(sport=Sport.FOOTBALL, line=7, direction=BetDirection.OVER,
+          nfl_team_id=17, nfl_game_id=900), BetStatus.PUSH, 7.0),
+    ("NBA settles by the same rule",
+     dict(sport=Sport.BASKETBALL, line=4.5, direction=BetDirection.OVER,
+          basketball_team_id=17, basketball_game_id=900), BetStatus.WON, 6.0),
+    ("NBA underdog",
+     dict(sport=Sport.BASKETBALL, line=-4.5, direction=BetDirection.UNDER,
+          basketball_team_id=12, basketball_game_id=900), BetStatus.WON, -6.0),
+]
+for desc, kw, want_status, want_actual in spreads:
+    bet = make_bet(prop_type="SPREAD", line_basis="MARGIN", **kw)
+    v = resolve_bet(db, bet)
+    check(f"SPREAD: {desc}", (v.status, v.actual), (want_status, want_actual))
+
+# A spread attached to a game its team isn't playing in must not settle
+# against whichever side happens to be listed first.
+stray = make_bet(sport=Sport.FOOTBALL, prop_type="SPREAD", line=1.5,
+                 line_basis="MARGIN", nfl_team_id=99, nfl_game_id=900)
+check("SPREAD: team not in the game stays pending", resolve_bet(db, stray).settled, False)
+
+# The flag the UI reads must agree with what the resolver actually does.
+from core.bet_resolution import auto_resolvable  # noqa: E402
+
+legacy = make_bet(sport=Sport.FOOTBALL, prop_type="SPREAD", line=-3.5,
+                  nfl_team_id=17, nfl_game_id=900)
+current = make_bet(sport=Sport.FOOTBALL, prop_type="SPREAD", line=-3.5,
+                   line_basis="MARGIN", nfl_team_id=17, nfl_game_id=900)
+check("auto_resolvable false for a legacy spread",
+      auto_resolvable(legacy, has_game=True), False)
+check("auto_resolvable true for a margin spread",
+      auto_resolvable(current, has_game=True), True)
+check("auto_resolvable false without a game",
+      auto_resolvable(current, has_game=False), False)
+# Every market that the resolver refuses must be reported as needing a manual
+# result, or it sits pending with nothing asking anyone to look at it.
+for bet in (legacy, current, stray):
+    settles = resolve_bet(db, bet).settled
+    flagged = auto_resolvable(bet, has_game=True)
+    if settles and not flagged:
+        check(f"flag disagrees with resolver for bet {bet.id}", True, False)
 
 # apply_verdict must be a no-op for an unsettled verdict, and must write for a
 # settled one.

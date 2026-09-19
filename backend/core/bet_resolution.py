@@ -37,16 +37,45 @@ NBA_TEAM_STATS = {
     "TEAM_AST": "assists",
 }
 
-# Markets whose stored (line, direction) pair doesn't have an unambiguous
-# meaning, so they are never auto-settled.
+# Markets whose stored (line, direction) pair has no unambiguous meaning.
 #
-# SPREAD is the live example: the projection endpoint returns a spread in
-# betting convention (negative = favoured), but the *user* types the line
-# freehand, and "OVER -3.5" has no agreed reading - it could mean "covers" or
-# "the margin exceeds -3.5", which are different bets when the sign flips.
-# Rather than pick one and silently settle half the user's bets wrongly, these
-# are surfaced in the UI for manual confirmation.
-UNRESOLVABLE_PROPS = {"SPREAD"}
+# Empty now, and kept rather than deleted because the category is real: the
+# moment a market is added whose line can't be read one way, it belongs here
+# instead of being guessed at.
+#
+# SPREAD used to be the entry. The ambiguity wasn't inherent to spreads - it
+# came from the two engines quoting them with opposite signs, so "OVER -3.5"
+# meant different bets in different sports. Both now report MARGIN (positive =
+# won by that much), which makes a spread an ordinary number. Bets placed
+# before that change carry line_basis = NULL and are still refused, by
+# `_line_basis_ok` rather than by this set - the market is fine, those
+# particular rows are not.
+UNRESOLVABLE_PROPS: set[str] = set()
+
+# Markets where `line` only means something once you know which convention it
+# was recorded in. See Bet.line_basis.
+BASIS_SENSITIVE_PROPS = {"SPREAD"}
+CURRENT_LINE_BASIS = "MARGIN"
+
+
+def auto_resolvable(bet: Bet, has_game: bool) -> bool:
+    """
+    Whether this bet could ever settle itself.
+
+    Public because the API reports it per bet, and the UI decides from it
+    whether to ask the user to confirm a result by hand. Defined here, beside
+    the resolver, so the two can't drift into disagreeing - a bet flagged
+    auto-resolvable that the sweep then refuses is a row that sits pending
+    forever with nothing prompting anyone to look at it.
+    """
+    prop = (bet.prop_type or "").upper()
+    return has_game and prop not in UNRESOLVABLE_PROPS and _line_basis_ok(bet, prop)
+
+
+def _line_basis_ok(bet: Bet, prop: str) -> bool:
+    if prop not in BASIS_SENSITIVE_PROPS:
+        return True
+    return (bet.line_basis or "").upper() == CURRENT_LINE_BASIS
 
 
 @dataclass(frozen=True)
@@ -111,8 +140,9 @@ def _nba_actual(db: Session, bet: Bet, game: Game, prop: str) -> Verdict:
     if prop == "COMBINED_SCORE":
         return Verdict(None, float(game.home_team_score + game.away_team_score), "")
 
-    if prop == "MONEYLINE":
-        return _moneyline_verdict(
+    if prop in ("MONEYLINE", "SPREAD"):
+        settle = _moneyline_verdict if prop == "MONEYLINE" else _spread_verdict
+        return settle(
             bet,
             team_id=bet.basketball_team_id,
             home_id=game.home_team_id,
@@ -165,8 +195,9 @@ def _nfl_actual(db: Session, bet: Bet, game: NFLGame, prop: str) -> Verdict:
     if prop == "COMBINED_SCORE":
         return Verdict(None, float(game.home_score + game.away_score), "")
 
-    if prop == "MONEYLINE":
-        return _moneyline_verdict(
+    if prop in ("MONEYLINE", "SPREAD"):
+        settle = _moneyline_verdict if prop == "MONEYLINE" else _spread_verdict
+        return settle(
             bet,
             team_id=team.team_abbr,
             home_id=game.home_team_abbr,
@@ -191,23 +222,52 @@ def _nfl_actual(db: Session, bet: Bet, game: NFLGame, prop: str) -> Verdict:
     return Verdict(None, float(getattr(row, stat_col) or 0), "")
 
 
+def _sides(team_id, home_id, away_id, home_score, away_score):
+    """
+    (this team's score, the opponent's), or None if the bet's team isn't
+    playing in the game it's attached to.
+    """
+    if team_id == home_id:
+        return home_score, away_score
+    if team_id == away_id:
+        return away_score, home_score
+    return None
+
+
 def _moneyline_verdict(bet, team_id, home_id, away_id, home_score, away_score) -> Verdict:
     """
     Moneyline has no line to compare against - it's just "did my team win".
     Direction is ignored: OVER/UNDER is meaningless on a win market, and the UI
     doesn't ask for it.
     """
-    if team_id == home_id:
-        mine, theirs = home_score, away_score
-    elif team_id == away_id:
-        mine, theirs = away_score, home_score
-    else:
+    sides = _sides(team_id, home_id, away_id, home_score, away_score)
+    if sides is None:
         return _pending("Bet's team is not one of the two sides in this game.")
+    mine, theirs = sides
 
     if mine == theirs:
         return Verdict(BetStatus.PUSH, float(mine), "Game ended level.")
     status = BetStatus.WON if mine > theirs else BetStatus.LOST
     return Verdict(status, float(mine), "Moneyline settled on final score.")
+
+
+def _spread_verdict(bet, team_id, home_id, away_id, home_score, away_score) -> Verdict:
+    """
+    The actual margin, from this team's point of view: positive means they won
+    by that much, negative means they lost by it.
+
+    Returned as a plain value so `_compare_to_line` settles it exactly like
+    points or yards. That is the whole reason the engines were changed to
+    report margin rather than a book's line - the special case disappears.
+
+    Only reached for bets stamped MARGIN. Anything older predates the two
+    sports agreeing on a sign and is turned away in `resolve_bet`.
+    """
+    sides = _sides(team_id, home_id, away_id, home_score, away_score)
+    if sides is None:
+        return _pending("Bet's team is not one of the two sides in this game.")
+    mine, theirs = sides
+    return Verdict(None, float(mine - theirs), "")
 
 
 # --- Public API -------------------------------------------------------------
@@ -224,6 +284,16 @@ def resolve_bet(db: Session, bet: Bet) -> Verdict:
         return _pending(
             f"'{bet.prop_type}' can't be settled automatically - "
             "confirm the result manually."
+        )
+
+    if not _line_basis_ok(bet, prop):
+        # Placed while NBA and NFL quoted spreads with opposite signs, so the
+        # stored line could mean "favoured by 3.5" or "underdog by 3.5" and
+        # nothing in the row says which. A 50/50 guess would mark real bets
+        # won or lost at random, which is worse than leaving them pending.
+        return _pending(
+            "Placed before spreads were recorded as a margin, so the sign of "
+            "this line is unknown - confirm the result manually."
         )
 
     if bet.sport == Sport.BASKETBALL:

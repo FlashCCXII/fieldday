@@ -21,14 +21,14 @@ const STAT_LABELS = {
       PASSING_YARDS: "Pass Yds",
       RUSHING_YARDS: "Rush Yds",
       COMBINED_SCORE: "Total",
-      SPREAD: "Spread",
+      SPREAD: "Margin",
       MONEYLINE: "Winner",
     },
     nba: {
       TEAM_POINTS: "Points",
       TEAM_REB: "Rebounds",
       TEAM_AST: "Assists",
-      SPREAD: "Spread",
+      SPREAD: "Margin",
       MONEYLINE: "Winner",
       COMBINED_SCORE: "Total",
     },
@@ -266,12 +266,26 @@ export default function ProjectionResultDisplay({
                   <div className="border-t border-line pt-5">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                       <Input
-                        label="Betting line"
+                        // A spread is entered as a MARGIN, not the way a book
+                        // quotes it. "+7.5" means this team wins by 8 or more;
+                        // a negative number means they lose by that much.
+                        //
+                        // Worth being explicit about, because the two read
+                        // opposite ways round: a book writes a favourite as
+                        // -7.5. Storing it as a margin is what lets spreads
+                        // settle themselves, since OVER/UNDER then means the
+                        // same thing it means on every other market.
+                        label={selectedProp === "SPREAD" ? "Margin" : "Betting line"}
+                        hint={
+                          selectedProp === "SPREAD"
+                            ? "Positive means this team wins by that much"
+                            : undefined
+                        }
                         type="text"
                         inputMode="decimal"
                         value={line}
                         onChange={(e) => setLine(e.target.value)}
-                        placeholder={selectedProp === "SPREAD" ? "-7.5" : "25.5"}
+                        placeholder={selectedProp === "SPREAD" ? "+7.5" : "25.5"}
                         error={
                           line !== "" && Number.isNaN(Number(line))
                             ? "Enter a number"

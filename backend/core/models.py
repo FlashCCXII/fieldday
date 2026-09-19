@@ -76,6 +76,27 @@ class Bet(Base):
     is_home = Column(Boolean, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    # What `line` is measured in. Only SPREAD needs it, and only because the
+    # two engines used to disagree about the sign.
+    #
+    #   NFL returned  team_score - opponent_score  (favourite POSITIVE)
+    #   NBA returned -(team_score - opponent_score) (favourite NEGATIVE)
+    #
+    # Same prop name, opposite conventions - so a stored line of -3.5 meant
+    # "favoured by 3.5" in one sport and "underdog by 3.5" in the other, and
+    # settling them with one rule would have been wrong half the time. That is
+    # why SPREAD was excluded from auto-resolution rather than guessed at.
+    #
+    # Both engines now report MARGIN: positive means this team won by that
+    # much. OVER/UNDER is then an ordinary numeric comparison, the same as
+    # every other market, with no special case in the resolver.
+    #
+    # NULL means a row predating that decision. Those keep whichever convention
+    # the UI happened to show when they were placed, which is not recoverable
+    # from the stored data, so they are never settled automatically. Guessing
+    # would silently mark real bets won or lost on a coin flip.
+    line_basis = Column(String, nullable=True)
+
     # NOTE: opponent_team_id is NOT a foreign key, because which table it points
     # at depends on `sport`. NBA team ids (ESPN, 1-30) and NFL team ids (1-32)
     # overlap almost completely, so this column is meaningless without `sport`

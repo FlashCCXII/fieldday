@@ -208,6 +208,44 @@ seeded table is empty, or if the NFL has no upcoming fixtures.
 
 `workflow_dispatch` runs it by hand, optionally for one sport.
 
+### Settling bets
+
+After seeding, the workflow runs `.github/scripts/resolve_bets.py`, which
+settles every user's pending bets against the box scores that just landed.
+That timing is deliberate: a bet is undecidable until its game has a score and
+decidable the moment it does.
+
+It talks to the database rather than calling `POST /bets/resolve`, because that
+endpoint is scoped to `current_user` behind Firebase auth and a cron job has no
+user session. It imports the API's own `resolve_bet`, so the button on the Bet
+History page and the sweep can't disagree about what a bet is worth.
+
+It does **not** run `if: always()` — a failed seed means stale or missing box
+scores, and settling against those would write wrong results that nothing would
+ever revisit. Bets that can't be settled yet are normal and don't fail the run;
+bets that can *never* settle automatically are reported as a warning.
+
+### Spreads are stored as a margin
+
+`SPREAD` records the team's **margin**: positive means they won by that much.
+`OVER 3.5` means "wins by 4 or more". This is not how a sportsbook quotes a
+line — a book writes the favourite as `-3.5` — and the difference is
+deliberate.
+
+The two engines used to disagree with each other. NFL returned
+`team_score - opponent_score`; NBA returned its negation to match betting
+convention. The same prop therefore carried opposite signs per sport, so a
+stored line of `-3.5` meant "favoured by 3.5" in one and "underdog by 3.5" in
+the other. That is why spreads couldn't be settled automatically at all.
+
+As a margin, a spread is an ordinary number and `OVER`/`UNDER` means what it
+means everywhere else, so the resolver needs no special case.
+
+Bets placed before this change carry `line_basis = NULL` and are **never**
+settled automatically — the convention they were entered in isn't recoverable
+from the row, and a guess would mark real bets won or lost at random. They're
+flagged `auto_resolvable: false` so the UI can ask for a manual result.
+
 ### Checking a run afterwards
 
 Each attempt is recorded in the `seed_runs` table and surfaced by

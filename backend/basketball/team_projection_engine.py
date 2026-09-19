@@ -231,10 +231,22 @@ def get_team_projection(
     if prop_type == "COMBINED_SCORE":
         projected = team_score + opponent_score
     elif prop_type in ("SPREAD", "MONEYLINE"):
-        # Betting convention: the favourite is quoted as a NEGATIVE number.
-        # The engine previously returned team_score - opponent_score, so a
-        # favoured team was shown as "+2.7" while also being named the winner.
-        projected = -margin
+        # MARGIN, not betting-sheet convention: positive means this team is
+        # projected to WIN by that much.
+        #
+        # This used to return -margin, to match the way a sportsbook quotes a
+        # favourite as a negative number. That reads correctly on its own and
+        # was wrong in two ways here. The NFL engine never did it, so the same
+        # prop carried opposite signs in the two sports. And it made OVER /
+        # UNDER ambiguous: on a line of -3.5, "OVER" could mean the margin
+        # exceeds -3.5, or that the team covers -3.5, which are different bets
+        # whenever the sign flips. That ambiguity is why spreads could not be
+        # settled automatically at all.
+        #
+        # As a margin, a spread is just a number like any other stat, and
+        # "OVER 3.5" means what it says: win by 4 or more. The UI labels it
+        # "margin" so nobody reads it as a book's line.
+        projected = margin
 
         if prop_type == "MONEYLINE":
             winner_name = (
