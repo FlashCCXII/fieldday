@@ -48,6 +48,11 @@ const STAT_LABELS = {
       RECEIVING_YARDS: "Rec Yds",
       RECEIVING_TDS: "Rec TD",
       FUMBLES_LOST: "Fumbles",
+      RUSH_REC_YARDS: "Rush+Rec Yds",
+      PASS_RUSH_YARDS: "Pass+Rush Yds",
+      KICKING_POINTS: "Kick Pts",
+      FANTASY_HALF_PPR: "Fantasy",
+      ANYTIME_TD: "Anytime TD",
     },
     nba: {
       PTS: "Points",

@@ -25,7 +25,11 @@ from sqlalchemy.orm import Session
 from basketball.models import Game, PlayerGameStats, TeamGameStats
 from basketball.projection_engine import VALID_STATS as NBA_PLAYER_STATS
 from football.models import NFLGame, NFLPlayerGameStats, NFLTeam, NFLTeamGameStats
-from football.projection_engine import NFL_VALID_PLAYER_STATS
+from football.projection_engine import (
+    NFL_ANYTIME_TD,
+    NFL_COMPOSITE_STATS,
+    NFL_VALID_PLAYER_STATS,
+)
 from football.team_projection_engine import NFL_VALID_TEAM_STATS
 
 from .models import Bet, BetDirection, BetStatus, Sport
@@ -169,6 +173,41 @@ def _nba_actual(db: Session, bet: Bet, game: Game, prop: str) -> Verdict:
 
 def _nfl_actual(db: Session, bet: Bet, game: NFLGame, prop: str) -> Verdict:
     if bet.nfl_player_id:
+        # --- Markets that aren't a single column --------------------------
+        if prop == NFL_ANYTIME_TD or prop in NFL_COMPOSITE_STATS:
+            row = (
+                db.query(NFLPlayerGameStats)
+                .filter(
+                    NFLPlayerGameStats.player_id == bet.nfl_player_id,
+                    NFLPlayerGameStats.game_id == game.id,
+                )
+                .first()
+            )
+            if row is None:
+                return Verdict(BetStatus.VOID, None, "Player did not appear in this game.")
+
+            if prop == NFL_ANYTIME_TD:
+                # Returned as a COUNT and settled by the normal line
+                # comparison, so the market scales: "over 0.5" is anytime,
+                # "over 1.5" is two or more. Special-casing it as a yes/no
+                # would have settled an over-1.5 bet on whether he scored at
+                # all - a win paid on a bet that lost.
+                #
+                # Passing TDs are excluded to match how books price this: the
+                # player has to reach the end zone himself.
+                scored = (getattr(row, "rushing_tds", 0) or 0) + \
+                         (getattr(row, "receiving_tds", 0) or 0)
+                return Verdict(None, float(scored), "")
+
+            # Composite: the same weights used to project it, applied to what
+            # actually happened. Defined in one place so a scoring change can
+            # never leave projections and settlements disagreeing.
+            total = sum(
+                weight * (getattr(row, col, 0) or 0)
+                for col, weight in NFL_COMPOSITE_STATS[prop].items()
+            )
+            return Verdict(None, float(total), "")
+
         stat_col = NFL_VALID_PLAYER_STATS.get(prop)
         if not stat_col:
             return _pending(f"No NFL player stat mapped to '{bet.prop_type}'.")

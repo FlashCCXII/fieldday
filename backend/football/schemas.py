@@ -97,6 +97,15 @@ class NFLPlayerProjectionSummary(BaseModel):
     # market missing from it is silently dropped from the response with no
     # error anywhere - which is what happened to LONGEST_PASS above.
     COMPLETION_PCT: Optional[float] = None
+    # Composite and binary markets. Same allowlist trap as above: absent here
+    # means silently dropped from the response with no error anywhere.
+    RUSH_REC_YARDS: Optional[float] = None
+    PASS_RUSH_YARDS: Optional[float] = None
+    KICKING_POINTS: Optional[float] = None
+    FANTASY_HALF_PPR: Optional[float] = None
+    # For a yes/no market this carries the EXPECTED touchdown count, not a
+    # probability - the probability lives in the detail response's likelihood.
+    ANYTIME_TD: Optional[float] = None
 
 
 class NFLTeamProjectionSummary(BaseModel):

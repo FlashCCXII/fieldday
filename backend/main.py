@@ -37,6 +37,8 @@ from football.projection_engine import (
     NFL_POSITION_GROUP,
     NFL_VALID_PLAYER_STATS as NFL_VALID_PLAYER_STATS,
     NFL_RATE_STATS as NFL_RATE_STATS,
+    NFL_DERIVED_STATS as NFL_DERIVED_STATS,
+    NFL_ANYTIME_TD as NFL_ANYTIME_TD,
 )
 from football.team_projection_engine import get_nfl_team_projection, NFL_VALID_TEAM_STATS as NFL_VALID_TEAM_STATS
 from core.models import User, Bet, BetStatus, SeedRun, Sport
@@ -844,7 +846,7 @@ def get_matchup_roster(
         matchup=matchup,
         home_players=nfl_roster(game.home_team_abbr, True),
         away_players=nfl_roster(game.away_team_abbr, False),
-        player_props=[*NFL_VALID_PLAYER_STATS.keys(), *NFL_RATE_STATS.keys()],
+        player_props=[*NFL_VALID_PLAYER_STATS.keys(), *NFL_DERIVED_STATS],
         team_props=list(NFL_VALID_TEAM_STATS.keys()),
     )
 
@@ -1152,7 +1154,7 @@ def get_nfl_player_projection_summary(player_id: str, opponent_team_id: int, is_
     # Rate markets (completion %) are derived from two columns rather than
     # stored in one, so they aren't in NFL_VALID_PLAYER_STATS and have to be
     # asked for explicitly or they'd never reach the stat card.
-    for prop_key in (*NFL_VALID_PLAYER_STATS.keys(), *NFL_RATE_STATS.keys()):
+    for prop_key in (*NFL_VALID_PLAYER_STATS.keys(), *NFL_DERIVED_STATS):
         try:
             proj = get_nfl_player_projection(db, player_id, opponent_team_id, prop_key, is_home)
             value = projection_field(proj, "projected_stat")

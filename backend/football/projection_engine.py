@@ -9,6 +9,7 @@
 # years, so sd_inflation and the shrinkage terms have to be fitted separately -
 # see analysis/backtest.py --league nfl.
 
+import math
 import statistics
 from dataclasses import dataclass
 
@@ -69,6 +70,75 @@ def is_rate_stat(prop_type: str) -> bool:
     return (prop_type or "").upper() in NFL_RATE_STATS
 
 
+# Markets that are a weighted SUM of existing columns.
+#
+# Projected per-column and added, rather than summed per-game and then
+# projected. Those give different answers, and the first is right: each
+# component gets its own recency decay, role weighting and opponent
+# adjustment, which is the whole point of the engine. Summing first would
+# throw that away and treat "rush + rec yards" as one undifferentiated stat
+# that no defence adjustment could speak to.
+#
+# The variance is NOT the sum of the variances. A back who gets more carries
+# in a game-script blowout also gets fewer targets, so the components are
+# correlated and adding sds independently would overstate the spread. See
+# project_nfl_composite_stat for how that's handled.
+NFL_COMPOSITE_STATS = {
+    "RUSH_REC_YARDS": {"rushing_yards": 1.0, "receiving_yards": 1.0},
+    "PASS_RUSH_YARDS": {"passing_yards": 1.0, "rushing_yards": 1.0},
+    # A field goal is 3 and an extra point is 1, so this is exact rather than
+    # an approximation - no need to model 50+ yarders separately unless a book
+    # starts pricing them differently.
+    "KICKING_POINTS": {"field_goals_made": 3.0, "extra_points_made": 1.0},
+    # Half PPR, the format most prop markets quote:
+    #   0.1 / rushing + receiving yard, 0.5 / reception, 6 / rush or rec TD,
+    #   0.04 / passing yard, 4 / passing TD, -2 / interception.
+    # Fumbles lost are usually -2 as well, included here for completeness.
+    "FANTASY_HALF_PPR": {
+        "rushing_yards": 0.1,
+        "receiving_yards": 0.1,
+        "receptions": 0.5,
+        "rushing_tds": 6.0,
+        "receiving_tds": 6.0,
+        "passing_yards": 0.04,
+        "passing_tds": 4.0,
+        "interceptions": -2.0,
+        "fumbles_lost": -2.0,
+    },
+}
+
+# Correlation between components of a composite, used to combine their sds.
+#
+# Not fitted - stated as an assumption, because fitting it needs a joint
+# distribution the backtest doesn't currently produce. The direction is what
+# matters and it is not in doubt: a player's own stat lines move together
+# within a game (more snaps lifts everything) while game script pushes rushing
+# and receiving apart. 0.3 is a deliberately mild positive figure, which sits
+# between "independent" (too tight) and "perfectly correlated" (too wide).
+#
+# Being explicit about this because the resulting sd feeds a probability the
+# user sees. If those probabilities turn out miscalibrated on composites
+# specifically, THIS constant is the first thing to look at.
+NFL_COMPOSITE_CORRELATION = 0.3
+
+
+def is_composite_stat(prop_type: str) -> bool:
+    return (prop_type or "").upper() in NFL_COMPOSITE_STATS
+
+
+# Binary market. Handled apart from every list above because it has no line
+# and no over/under - see nfl_anytime_td_probability.
+NFL_ANYTIME_TD = "ANYTIME_TD"
+
+
+def is_binary_stat(prop_type: str) -> bool:
+    return (prop_type or "").upper() == NFL_ANYTIME_TD
+
+
+# Every market the app offers beyond the raw columns.
+NFL_DERIVED_STATS = [*NFL_RATE_STATS, *NFL_COMPOSITE_STATS, NFL_ANYTIME_TD]
+
+
 # Which markets make sense for which position.
 #
 # The prop list used to be one flat set shown to everyone, so a kicker's card
@@ -85,21 +155,35 @@ NFL_PROPS_BY_POSITION = {
         "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS", "PASS_ATTEMPTS",
         "PASS_COMPLETIONS", "COMPLETION_PCT", "LONGEST_PASS", "RUSHING_YARDS",
         "RUSHING_ATTEMPTS", "RUSHING_TDS",
+        # Pass + rush yards is a real QB market; anytime TD counts only the
+        # rushing ones, which is why a pocket passer will show near the floor.
+        "PASS_RUSH_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
     ],
     "RB": [
         "RUSHING_YARDS", "RUSHING_ATTEMPTS", "RUSHING_TDS", "LONGEST_RUSH",
         "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
         "FUMBLES_LOST",
+        "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
     ],
     "WR": [
         "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
         "LONGEST_RECEPTION",
+        # Receivers take the occasional end-around, so rush+rec is offered -
+        # RUSHING_YARDS alone still isn't, being too rare to price on its own.
+        "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
     ],
     "TE": [
         "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
         "LONGEST_RECEPTION",
+        "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
     ],
-    "K": ["FIELD_GOALS_MADE", "FIELD_GOALS_ATTEMPTED", "EXTRA_POINTS_MADE"],
+    "K": [
+        "FIELD_GOALS_MADE", "FIELD_GOALS_ATTEMPTED", "EXTRA_POINTS_MADE",
+        # No ANYTIME_TD and no fantasy score: a kicker scoring a touchdown is
+        # a trick play once a decade, and kickers aren't in fantasy lineups
+        # under this scoring.
+        "KICKING_POINTS",
+    ],
 }
 
 # Position -> group. FB is a running back for market purposes.
@@ -539,17 +623,226 @@ def _observed_rate_sd(db, player_id, numerator_col, denominator_col, scale, conf
     return statistics.stdev(rates)
 
 
+def project_nfl_composite_stat(db: Session, player_id: str, opponent_team_id: int,
+                               prop_type: str, is_home: bool, as_of=None,
+                               config: NFLProjectionConfig = DEFAULT_CONFIG):
+    """
+    A weighted sum of several projected columns - rush + receiving yards,
+    kicking points, a fantasy score.
+
+    Each component is projected on its own so it keeps its own recency decay,
+    role weighting and opponent adjustment. Summing the raw per-game values
+    first and projecting the total would collapse all of that into one series.
+
+    Combining the uncertainty is the part worth care. For weights w and
+    component sds s, with a common pairwise correlation r:
+
+        var = SUM(w_i^2 * s_i^2) + r * SUM_{i != j}(w_i * w_j * s_i * s_j)
+
+    At r = 0 that is the independent case, which is too tight: a player's
+    lines move together because they all depend on how much he plays. At
+    r = 1 it is the sum of the sds, which is too wide: game script trades
+    rushing against receiving. NFL_COMPOSITE_CORRELATION sits between, and is
+    an assumption rather than a fitted value - stated plainly there.
+
+    Components a player never accumulates are skipped rather than counted as
+    zero, so a running back's fantasy score isn't dragged by a passing-yards
+    projection of nothing. A player with NO usable component returns None.
+    """
+    weights = NFL_COMPOSITE_STATS[(prop_type or "").upper()]
+
+    total = 0.0
+    recent_total = 0.0
+    terms = []          # (weight * sd) per component, for the variance
+    games_in_pool = None
+    home_avg = away_avg = 0.0
+    vs_opponent = "N/A"
+
+    for stat_col, weight in weights.items():
+        part = project_nfl_player_stat(
+            db, player_id, opponent_team_id, stat_col, is_home,
+            as_of=as_of, config=config,
+        )
+        if part is None:
+            continue
+        # A component the player genuinely never records (a receiver's passing
+        # yards) contributes nothing and, importantly, no variance either.
+        if (part["recent_avg"] or 0) <= 0 and (part["projected"] or 0) <= 0:
+            continue
+
+        total += weight * part["projected"]
+        recent_total += weight * (part["recent_avg"] or 0)
+        terms.append(abs(weight) * part["sd"])
+
+        if games_in_pool is None:
+            games_in_pool = part["games_in_pool"]
+            home_avg, away_avg = part["home_avg"], part["away_avg"]
+            vs_opponent = part["vs_opponent_avg"]
+
+    if not terms:
+        return None
+
+    r = NFL_COMPOSITE_CORRELATION
+    variance = sum(t * t for t in terms)
+    for i, a in enumerate(terms):
+        for b in terms[i + 1:]:
+            variance += 2 * r * a * b
+    sd = variance ** 0.5
+
+    return {
+        "projected": max(0.0, total),
+        "sd": sd,
+        "recent_avg": round(recent_total, 1),
+        "vs_opponent_avg": vs_opponent,
+        "home_avg": home_avg,
+        "away_avg": away_avg,
+        "games_in_pool": games_in_pool or 0,
+    }
+
+
+def poisson_over(lam: float, line: float) -> float:
+    """
+    P(X > line) for X ~ Poisson(lam), with a half-point line.
+
+    Touchdowns are a small count, not a continuous quantity, so the Gamma the
+    rest of the app uses is the wrong shape here - it would happily assign
+    probability to 1.4 touchdowns. A Poisson puts the mass on the integers
+    where it belongs.
+
+        P(X > line) = 1 - SUM(i = 0..floor(line)) e^-lam * lam^i / i!
+
+    A line of 0.5 gives P(X >= 1), which IS the anytime market. 1.5 gives
+    P(X >= 2), 2.5 gives P(X >= 3). So "anytime" is not a special case - it
+    is this function at its lowest line, which is why the market scales to
+    "over 1.5 TDs" without a second code path.
+    """
+    if lam <= 0:
+        return 0.0
+    k = int(math.floor(line))
+    if k < 0:
+        return 1.0
+    # Sum the PMF up to k, iteratively so lam^i and i! never overflow.
+    cumulative = 0.0
+    term = math.exp(-lam)          # i = 0
+    for i in range(k + 1):
+        if i:
+            term *= lam / i
+        cumulative += term
+    return max(0.0, min(1.0, 1 - cumulative))
+
+
+def nfl_td_probability(db: Session, player_id: str, opponent_team_id: int,
+                       is_home: bool, line: float = None, as_of=None,
+                       config: NFLProjectionConfig = DEFAULT_CONFIG):
+    """
+    P(the player scores MORE THAN `line` touchdowns), and the expected count.
+
+    `line` defaults to 0.5, which is the "anytime touchdown" market - at least
+    one. Pass 1.5 for two or more, 2.5 for three. The market scales because
+    the underlying model is a distribution over the count, not a yes/no answer
+    bolted on.
+
+    Why a Poisson rather than the engine's usual Gamma: touchdowns are a small
+    integer count of rare events. The Gamma is continuous and right-skewed,
+    which suits yards and badly misprices a quantity that can only be 0, 1, 2.
+
+    lambda is projected rushing + receiving TDs. Passing TDs are excluded
+    deliberately - a quarterback who throws one does not score it, and books
+    price this as the player reaching the end zone himself. A rushing QB still
+    qualifies through his rushing TDs.
+
+    Returns (probability, lambda) or None when there's no scoring history to
+    project from at all.
+    """
+    if line is None:
+        line = 0.5
+
+    total = 0.0
+    found = False
+    for stat_col in ("rushing_tds", "receiving_tds"):
+        part = project_nfl_player_stat(
+            db, player_id, opponent_team_id, stat_col, is_home,
+            as_of=as_of, config=config,
+        )
+        if part is None:
+            continue
+        found = True
+        total += max(0.0, part["projected"] or 0.0)
+
+    if not found:
+        return None
+
+    probability = poisson_over(total, line)
+    # A player who has never scored gets a floor rather than a flat 0%: the
+    # event is unlikely, not impossible, and quoting 0% on a market a book
+    # prices at +1200 would be wrong in a way users would notice. Only applied
+    # at the anytime line - "3+ touchdowns" for a player who has never scored
+    # really is near enough to zero.
+    if line < 1:
+        probability = max(probability, 0.01)
+    return probability, total
+
+
+# Kept as an alias: nothing outside this module should need to know the
+# function grew a line parameter.
+def nfl_anytime_td_probability(db: Session, player_id: str, opponent_team_id: int,
+                               is_home: bool, as_of=None,
+                               config: NFLProjectionConfig = DEFAULT_CONFIG):
+    return nfl_td_probability(db, player_id, opponent_team_id, is_home,
+                              line=0.5, as_of=as_of, config=config)
+
+
 def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int, prop_type: str,
                               is_home: bool = True, line: float = None, direction: str = None,
                               as_of=None, config: NFLProjectionConfig = DEFAULT_CONFIG):
     prop = (prop_type or "").upper()
     rate_stat = prop in NFL_RATE_STATS
 
+    # Binary market: no line, no over/under, so it returns early with a
+    # probability rather than a projection and an interval.
+    if prop == NFL_ANYTIME_TD:
+        # A line is optional. Without one this is the anytime market (0.5,
+        # meaning at least one); with one it scales - 1.5 asks for two or more.
+        td_line = float(line) if line is not None else 0.5
+        outcome = nfl_td_probability(
+            db, player_id, opponent_team_id, is_home, line=td_line,
+            as_of=as_of, config=config,
+        )
+        if outcome is None:
+            return {"error": f"No scoring history for player {player_id}"}
+        probability, expected = outcome
+        # UNDER is the complement, same as every other market. "Under 1.5 TDs"
+        # is a real bet (at most one) and must not silently return the over.
+        if direction and str(direction).upper() == "UNDER":
+            probability = 1 - probability
+        return NFLPlayerProjectionResponse(
+            # The "projection" for a yes/no market is the expected number of
+            # touchdowns. Shown because it is the thing the probability is
+            # derived from, and a user comparing two 40% players should be
+            # able to see which one is closer to 50%.
+            projected_stat=round(expected, 2),
+            upper_bound=round(expected, 2),
+            lower_bound=round(expected, 2),
+            likelihood=as_likelihood(probability),
+            analysis=NFLPlayerAnalysis(
+                recent_avg=round(expected, 2),
+                vs_opponent_avg="N/A",
+                home_avg=0.0,
+                away_avg=0.0,
+                games_in_pool=0,
+            ),
+        )
+
     if rate_stat:
         result = project_nfl_rate_stat(
             db, player_id, opponent_team_id, prop, is_home, as_of=as_of, config=config
         )
         ceiling = NFL_RATE_STATS[prop][2]
+    elif prop in NFL_COMPOSITE_STATS:
+        result = project_nfl_composite_stat(
+            db, player_id, opponent_team_id, prop, is_home, as_of=as_of, config=config
+        )
+        ceiling = None
     else:
         stat_col = NFL_VALID_PLAYER_STATS.get(prop)
         if not stat_col:

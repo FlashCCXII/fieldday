@@ -262,9 +262,18 @@ away = client.get(f"/matchups/{depth_game}/roster?league=nfl").json()["away_play
 by_pos = {p["position"]: p for p in away}
 
 check("kicker appears on the roster", "K" in by_pos, True)
-check("kicker markets are kicking only",
-      sorted(by_pos["K"]["props"]),
-      ["EXTRA_POINTS_MADE", "FIELD_GOALS_ATTEMPTED", "FIELD_GOALS_MADE"])
+# Asserted as a PROPERTY rather than an exact list. The exact-list version
+# broke the moment KICKING_POINTS was added - a market that is itself
+# kicking-only, so the test was failing on a change it should have allowed.
+# What actually matters is that nothing offensive leaks onto a kicker's card.
+KICKING_TERMS = ("FIELD_GOAL", "EXTRA_POINT", "KICKING")
+check("every kicker market is a kicking market",
+      [p for p in by_pos["K"]["props"]
+       if not any(term in p for term in KICKING_TERMS)],
+      [])
+check("kicker still has the base three",
+      {"FIELD_GOALS_MADE", "FIELD_GOALS_ATTEMPTED", "EXTRA_POINTS_MADE"}
+      <= set(by_pos["K"]["props"]), True)
 check("no receiving market on a kicker",
       any("RECEIV" in p for p in by_pos["K"]["props"]), False)
 check("no kicking market on a quarterback",

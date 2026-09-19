@@ -28,6 +28,11 @@ export function formatStatValue(statKey, value) {
   // same grid as 64.2 rushing yards and reads as a count.
   if (statKey === "COMPLETION_PCT") return `${num.toFixed(1)}%`;
 
+  // ANYTIME_TD is a yes/no market, so the stored number is the EXPECTED
+  // touchdown count, not a score. Two decimals because the interesting range
+  // is 0.1 to 0.8 and one decimal collapses most of it.
+  if (statKey === "ANYTIME_TD") return num.toFixed(2);
+
   return Number.isInteger(num) ? String(num) : num.toFixed(1);
 }
 
