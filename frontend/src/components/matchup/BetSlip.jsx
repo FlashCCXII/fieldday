@@ -1,12 +1,25 @@
 // src/components/matchup/BetSlip.jsx
 //
-// The accumulating slip. Selections from several players across one matchup
-// gather here, get a line and a side, and are submitted together.
+// The accumulating slip. Selections from players across ANY matchup gather
+// here, get a line and a side, and are submitted together.
+//
+// Three things testers asked for, all of which follow from the slip no longer
+// being scoped to one screen:
+//
+//   * It survives navigation, so a row may refer to a game the user isn't
+//     looking at. Rows from elsewhere say which matchup they came from -
+//     otherwise two players from different weeks look identical.
+//   * Each row shows its own hit probability, so the strength of the whole
+//     slip is readable without reopening every projection.
+//   * Clicking a row returns to that player's projection. In this matchup
+//     that's the overlay; elsewhere it navigates first.
 
 import React from "react";
-import { Trash2, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { ChevronRight, Trash2, X } from "lucide-react";
 
 import Button from "../ui/Button.jsx";
+import { useProjectionDetail } from "../../hooks/useProjections.js";
 import { cn } from "../../utils/cn.js";
 
 function DirectionToggle({ value, onChange, disabled, labelledBy }) {
@@ -40,7 +53,63 @@ function DirectionToggle({ value, onChange, disabled, labelledBy }) {
   );
 }
 
-function SlipRow({ selection, onChange, onRemove }) {
+/**
+ * The probability of THIS row's pick, at the line currently typed into it.
+ *
+ * Deliberately the same `useProjectionDetail` the overlay uses, with the same
+ * query key, so a row whose line matches what the overlay already fetched is
+ * served from cache rather than costing a second request. Editing the line
+ * re-prices the row, because a probability shown against a different number
+ * than the one beside it is worse than showing none.
+ */
+function RowProbability({ selection }) {
+  const numericLine =
+    selection.line !== "" && !Number.isNaN(Number(selection.line))
+      ? Number(selection.line)
+      : null;
+
+  const detail = useProjectionDetail({
+    league: selection.league,
+    mode: "player",
+    subject: { id: selection.subjectId },
+    opponent: { id: selection.opponentTeamId },
+    isHome: selection.isHome,
+    propType: selection.prop,
+    line: numericLine,
+    direction: selection.direction,
+  });
+
+  if (numericLine == null) {
+    return <span className="text-2xs text-subtle">needs a line</span>;
+  }
+  if (detail.isPending) {
+    return <span className="skeleton inline-block h-4 w-10 rounded" aria-hidden="true" />;
+  }
+
+  // The endpoint returns the likelihood for the direction it was asked about,
+  // so this is already the probability of the side the user picked - no
+  // complement needed here.
+  const pct = detail.data?.likelihood?.percentage ?? null;
+  if (pct == null) {
+    return <span className="text-2xs text-subtle">—</span>;
+  }
+
+  return (
+    <span
+      className={cn(
+        "tnum text-sm font-semibold",
+        // Colour the read, not the side: a 40% over is a weak pick even though
+        // "over" is the optimistic-sounding direction.
+        pct >= 60 ? "text-positive" : pct < 45 ? "text-negative" : "text-content"
+      )}
+      title={`Model gives this pick a ${pct}% chance`}
+    >
+      {pct}%
+    </span>
+  );
+}
+
+function SlipRow({ selection, onChange, onRemove, onOpen, fromElsewhere }) {
   const lineId = `line-${selection.key}`;
   const sideId = `side-${selection.key}`;
   const missingLine = selection.line === "";
@@ -48,13 +117,38 @@ function SlipRow({ selection, onChange, onRemove }) {
   return (
     <li className="flex items-start gap-3 border-t border-line px-4 py-3 first:border-t-0">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-content">{selection.subjectName}</p>
+        <button
+          type="button"
+          onClick={() => onOpen(selection)}
+          className={cn(
+            "group flex w-full items-center gap-1 rounded text-left",
+            "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          )}
+          aria-label={`Open the projection for ${selection.subjectName} ${selection.prop.replace(/_/g, " ")}`}
+        >
+          <span className="truncate text-sm font-medium text-content group-hover:text-accent">
+            {selection.subjectName}
+          </span>
+          <ChevronRight
+            className="h-3.5 w-3.5 shrink-0 text-subtle group-hover:text-accent"
+            aria-hidden="true"
+          />
+        </button>
         <p id={sideId} className="mt-0.5 text-xs text-subtle">
           {selection.prop.replace(/_/g, " ")}
           {selection.projected != null ? (
             <span className="tnum"> · proj {selection.projected}</span>
           ) : null}
         </p>
+        {/* Only worth saying for rows from another game - on the matchup that
+            produced them it's noise repeated down the whole slip. */}
+        {fromElsewhere && selection.matchupLabel ? (
+          <p className="mt-0.5 truncate text-2xs text-muted">{selection.matchupLabel}</p>
+        ) : null}
+      </div>
+
+      <div className="flex shrink-0 flex-col items-end justify-center self-stretch pr-1">
+        <RowProbability selection={selection} />
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
@@ -105,9 +199,31 @@ export default function BetSlip({
   submitting,
   isLoggedIn,
   error,
+  currentLeague,
+  currentGameId,
+  onOpenSelection,
 }) {
+  const navigate = useNavigate();
   const count = selections.length;
   if (count === 0) return null;
+
+  const isHere = (s) =>
+    s.league === currentLeague && String(s.gameId) === String(currentGameId);
+
+  const handleOpen = (selection) => {
+    // Same matchup: hand it back to the page, which has the roster loaded and
+    // can open the overlay without a round trip. Different matchup: navigate,
+    // and let that page open the overlay once its roster arrives.
+    if (isHere(selection)) {
+      onOpenSelection?.(selection);
+      return;
+    }
+    navigate(
+      `/matchups/${selection.league}/${selection.gameId}?player=${encodeURIComponent(
+        selection.subjectId
+      )}&prop=${encodeURIComponent(selection.prop)}`
+    );
+  };
 
   const incomplete = selections.filter((s) => s.line === "" || Number.isNaN(Number(s.line)));
   const canSubmit = isLoggedIn && incomplete.length === 0 && !submitting;
@@ -139,6 +255,8 @@ export default function BetSlip({
             selection={selection}
             onChange={onChange}
             onRemove={onRemove}
+            onOpen={handleOpen}
+            fromElsewhere={!isHere(selection)}
           />
         ))}
       </ul>

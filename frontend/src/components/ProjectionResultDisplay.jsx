@@ -37,6 +37,7 @@ const STAT_LABELS = {
     nfl: {
       PASS_ATTEMPTS: "Pass Att",
       PASS_COMPLETIONS: "Comp",
+      COMPLETION_PCT: "Comp %",
       PASSING_YARDS: "Pass Yds",
       PASSING_TDS: "Pass TD",
       INTERCEPTIONS: "INT",

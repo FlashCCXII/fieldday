@@ -24,6 +24,10 @@ export function formatStatValue(statKey, value) {
 
   if (statKey === "SPREAD") return num > 0 ? `+${num.toFixed(1)}` : num.toFixed(1);
 
+  // Rate markets carry a unit. Without the sign a projected 64.2 sits in the
+  // same grid as 64.2 rushing yards and reads as a count.
+  if (statKey === "COMPLETION_PCT") return `${num.toFixed(1)}%`;
+
   return Number.isInteger(num) ? String(num) : num.toFixed(1);
 }
 

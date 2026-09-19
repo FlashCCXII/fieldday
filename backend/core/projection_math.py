@@ -20,6 +20,8 @@ import math
 import statistics
 from statistics import NormalDist
 
+from core import residual_model
+
 
 def decayed_weights(count: int, half_life: float):
     """Weights for a most-recent-first sequence. A game `half_life` games
@@ -199,6 +201,41 @@ def dispersion(values, fallback_mean=None):
 
     A player who scored 2, 2, 2, 2 threes has an observed sd of 0, which would
     imply certainty. For count data the variance is at least ~the mean.
+
+    KNOWN GAP - the next model change, deliberately not made yet
+    -----------------------------------------------------------
+    This takes ten games of observed spread at face value. It shouldn't. A
+    player who merely LOOKED consistent over ten games regresses, and the
+    backtest measures exactly that (RECEIVING_YARDS, n=541, walk-forward):
+
+        sd(z) by sd/mean ratio:  steady 0.91   mid 0.74   volatile 0.74
+
+    z = (actual - projected)/sd, so sd(z) = 1 means the sd was right. Steady
+    players scatter ~23% more relative to their own sd than volatile ones -
+    their sd is understated, everyone else's is overstated.
+
+    It matters more than that spread suggests, because of a selection effect.
+    A probe line at proj - 1.5*sd is NEGATIVE when sd is near the mean, so it
+    gets skipped; the 80-100% probability buckets can therefore ONLY be filled
+    by low-cv players. Those buckets read:
+
+        80-90    stated 85%   ->  hit 75.8%   (-9.2)
+        90-100   stated 95%   ->  hit 83.8%  (-11.2)
+
+    That is not "the model is overconfident at the top". It is one
+    subpopulation's sd being wrong, seen through a filter that shows only
+    them. Six other explanations were tested and rejected first - busts,
+    compound catches x yards-per-catch, an undersized sd overall, player
+    heterogeneity by projection size, fat tails, and an asymmetric left tail
+    (receiving yards is floored at zero, so it has no left tail at all).
+
+    The fix is shrinkage toward the market's mean cv, weighted by how few
+    games the estimate rests on - the same n/(n+k) form used for the context
+    deltas. It changes every projection in the app, so it needs its own sweep
+    to fit k rather than a guessed constant.
+
+    Until then, treat stated probabilities above ~80% as unreliable. Below
+    that, every market measures within ~3 points.
     """
     values = [v for v in values if v is not None]
     if len(values) > 1:
@@ -210,7 +247,8 @@ def dispersion(values, fallback_mean=None):
     return sd
 
 
-def over_probability(mean: float, sd: float, line: float, skewed: bool = True) -> float:
+def over_probability(mean: float, sd: float, line: float, skewed: bool = True,
+                     market: str = None) -> float:
     """
     P(X > line).
 
@@ -223,10 +261,30 @@ def over_probability(mean: float, sd: float, line: float, skewed: bool = True) -
     instead, evaluated via the Wilson-Hilferty cube-root normal approximation
     so this stays dependency-free. Gamma has median < mean, which is the
     correct shape for this data.
+
+    `market` opts into the MEASURED residual distribution for that market,
+    when one has been fitted (see core/residual_model.py). This exists because
+    the Gamma turned out to be right in mean, variance and skew but too thin
+    in the tails for RECEIVING_YARDS - kurtosis 14.2 against the 9.8 its own
+    shape implies - which showed up as an 85% bucket hitting 73%. Markets
+    without a fit keep the Gamma, so this is additive.
     """
     if mean is None:
         return 0.5
     sd = max(sd, 1e-6)
+
+    # Measured first, when available: it is derived from how this market
+    # actually behaved, not from a family chosen on its behalf.
+    if skewed and market:
+        fit = residual_model.fit_for(market)
+        if fit is not None:
+            p = fit.p_above((line - mean) / sd)
+            # The empirical curve returns exactly 0 or 1 past its measured
+            # range. Those are honest statements about what 470 games can
+            # show, but a quoted probability of 0% or 100% is not - clamp to
+            # the resolution the sample actually supports.
+            edge = 1.0 / (2 * fit.n)
+            return min(max(p, edge), 1 - edge)
 
     if not skewed or mean <= 0:
         return 1 - NormalDist(mean, sd).cdf(line)
@@ -247,8 +305,9 @@ def over_probability(mean: float, sd: float, line: float, skewed: bool = True) -
     return 1 - NormalDist(0, 1).cdf(z)
 
 
-def hit_probability(mean: float, sd: float, line: float, direction: str, skewed: bool = True) -> float:
-    p_over = over_probability(mean, sd, line, skewed=skewed)
+def hit_probability(mean: float, sd: float, line: float, direction: str,
+                    skewed: bool = True, market: str = None) -> float:
+    p_over = over_probability(mean, sd, line, skewed=skewed, market=market)
     return p_over if direction == "OVER" else 1 - p_over
 
 

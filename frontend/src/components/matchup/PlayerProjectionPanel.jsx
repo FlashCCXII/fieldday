@@ -25,6 +25,7 @@ import OverUnderCall from "../data/OverUnderCall.jsx";
 import { cn } from "../../utils/cn.js";
 import { formatStatValue } from "../../utils/format.js";
 import { useProjectionSummary, useProjectionDetail } from "../../hooks/useProjections.js";
+import { selectionKey } from "../../contexts/BetSlipContext.jsx";
 
 const DEBOUNCE_MS = 400;
 
@@ -40,6 +41,7 @@ export default function PlayerProjectionPanel({
   player,
   matchup,
   league,
+  gameId,
   propKeys,
   selections,
   onAdd,
@@ -110,8 +112,14 @@ export default function PlayerProjectionPanel({
   const pOver =
     likelihood == null ? null : direction === "OVER" ? likelihood : 100 - likelihood;
 
-  const selectionKey = selectedProp ? `${player.id}::${selectedProp}` : null;
-  const alreadyAdded = Boolean(selectionKey && selections?.[selectionKey]);
+  // Must match the slip's own key exactly, or "added" state and the remove
+  // button silently stop working. Built by the context so there's one
+  // definition rather than a copy here that can drift out of step.
+  const key =
+    selectedProp && gameId != null
+      ? selectionKey({ league, gameId, subjectId: player.id, prop: selectedProp })
+      : null;
+  const alreadyAdded = Boolean(key && selections?.[key]);
 
   const handlePropSelect = (prop) => {
     if (prop === selectedProp) {
@@ -293,7 +301,7 @@ export default function PlayerProjectionPanel({
                     variant="secondary"
                     size="lg"
                     className="w-full"
-                    onClick={() => onRemove(selectionKey)}
+                    onClick={() => onRemove(key)}
                   >
                     Remove from slip
                   </Button>

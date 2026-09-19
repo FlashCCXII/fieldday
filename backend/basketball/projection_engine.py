@@ -373,7 +373,8 @@ def get_player_projection(
         # many of the last 10 games cleared the line. The old approach ignored
         # the projection entirely and quantised to 10% steps.
         likelihood = as_likelihood(
-            hit_probability(projected, sd, float(line), direction, skewed=config.skewed_probability)
+            hit_probability(projected, sd, float(line), direction,
+                            skewed=config.skewed_probability, market=stat_type)
         )
 
     return {

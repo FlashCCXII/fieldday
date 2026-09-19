@@ -92,6 +92,11 @@ class NFLPlayerProjectionSummary(BaseModel):
     FIELD_GOALS_MADE: Optional[float] = None
     FIELD_GOALS_ATTEMPTED: Optional[float] = None
     EXTRA_POINTS_MADE: Optional[float] = None
+    # Derived from completions/attempts rather than stored as a column, but it
+    # still needs a field here: this model is an explicit allowlist, so a
+    # market missing from it is silently dropped from the response with no
+    # error anywhere - which is what happened to LONGEST_PASS above.
+    COMPLETION_PCT: Optional[float] = None
 
 
 class NFLTeamProjectionSummary(BaseModel):

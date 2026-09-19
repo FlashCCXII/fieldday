@@ -55,6 +55,19 @@ NFL_VALID_PLAYER_STATS = {
     "EXTRA_POINTS_MADE": "extra_points_made",
 }
 
+# Markets that are a RATIO of two of the columns above rather than a column of
+# their own. Kept separate because they cannot go through the normal path:
+# every projection here works by averaging a per-game value, and averaging a
+# per-game ratio is the wrong operation. See project_nfl_rate_stat.
+NFL_RATE_STATS = {
+    # completions / attempts, as a percentage
+    "COMPLETION_PCT": ("pass_completions", "pass_attempts", 100.0),
+}
+
+
+def is_rate_stat(prop_type: str) -> bool:
+    return (prop_type or "").upper() in NFL_RATE_STATS
+
 
 # Which markets make sense for which position.
 #
@@ -70,8 +83,8 @@ NFL_VALID_PLAYER_STATS = {
 NFL_PROPS_BY_POSITION = {
     "QB": [
         "PASSING_YARDS", "PASSING_TDS", "INTERCEPTIONS", "PASS_ATTEMPTS",
-        "PASS_COMPLETIONS", "LONGEST_PASS", "RUSHING_YARDS", "RUSHING_ATTEMPTS",
-        "RUSHING_TDS",
+        "PASS_COMPLETIONS", "COMPLETION_PCT", "LONGEST_PASS", "RUSHING_YARDS",
+        "RUSHING_ATTEMPTS", "RUSHING_TDS",
     ],
     "RB": [
         "RUSHING_YARDS", "RUSHING_ATTEMPTS", "RUSHING_TDS", "LONGEST_RUSH",
@@ -435,16 +448,117 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     }
 
 
+def project_nfl_rate_stat(db: Session, player_id: str, opponent_team_id: int, prop_type: str,
+                          is_home: bool, as_of=None, config: NFLProjectionConfig = DEFAULT_CONFIG):
+    """
+    A ratio of two projected counting stats - completion percentage today.
+
+    Why this isn't just another column
+    ----------------------------------
+    The obvious implementation is to store a per-game completion % and average
+    it like everything else. That is wrong, and not subtly: it weights a
+    5-attempt game exactly as heavily as a 45-attempt one.
+
+        3/5   in a blowout   =  60.0%
+        30/40 in a normal game = 75.0%
+        average of the rates   = 67.5%
+        actual rate (33/45)    = 73.3%
+
+    Nearly six points of error from one garbage-time appearance. So the
+    numerator and denominator are projected separately - each through the full
+    recency / role / opponent blend that every other stat gets - and divided at
+    the end. A ratio of expectations, not an expectation of ratios.
+
+    Uncertainty is binomial rather than inherited from the two projections. At
+    `n` attempts a proportion `p` has standard error sqrt(p(1-p)/n), which is
+    the right shape: a QB attempting 40 passes has a far more predictable
+    completion rate than one attempting 8. Propagating the counting-stat sds
+    instead would report a wider band for a busy QB, which is backwards.
+
+    The observed game-to-game spread is used as a floor, because a real QB's
+    rate also moves with defence and weather - more variation than coin flips
+    alone would produce.
+    """
+    numerator_col, denominator_col, scale = NFL_RATE_STATS[(prop_type or "").upper()]
+
+    numerator = project_nfl_player_stat(
+        db, player_id, opponent_team_id, numerator_col, is_home, as_of=as_of, config=config
+    )
+    denominator = project_nfl_player_stat(
+        db, player_id, opponent_team_id, denominator_col, is_home, as_of=as_of, config=config
+    )
+    if numerator is None or denominator is None:
+        return None
+
+    attempts = denominator["projected"]
+    if attempts is None or attempts <= 0:
+        # A QB projected to attempt no passes has no completion rate. Returning
+        # 0% would read as "never completes a pass" rather than "not
+        # applicable", and would price a prop on it.
+        return None
+
+    rate = (numerator["projected"] / attempts) * scale
+    # Clamp before computing the SE: a blend can land slightly outside [0, 1]
+    # on a tiny sample, and p(1-p) goes negative there.
+    rate = min(max(rate, 0.0), scale)
+
+    p = rate / scale
+    binomial_sd = ((p * (1 - p) / attempts) ** 0.5) * scale
+
+    # Observed dispersion of the player's own per-game rates, attempts-weighted
+    # so a 5-attempt game doesn't dominate the spread either.
+    observed = _observed_rate_sd(db, player_id, numerator_col, denominator_col,
+                                 scale, config, as_of)
+    sd = max(binomial_sd, observed or 0.0)
+
+    return {
+        "projected": rate,
+        "sd": sd,
+        "attempts": attempts,
+        "recent_avg": round(rate, 1),
+        "vs_opponent_avg": numerator["vs_opponent_avg"],
+        "home_avg": numerator["home_avg"],
+        "away_avg": numerator["away_avg"],
+        "games_in_pool": min(numerator["games_in_pool"], denominator["games_in_pool"]),
+    }
+
+
+def _observed_rate_sd(db, player_id, numerator_col, denominator_col, scale, config, as_of):
+    """Spread of the player's actual per-game rates, ignoring tiny samples."""
+    recent = _fetch_recent(db, player_id, config.recent_games, as_of)
+    rates = []
+    for row in recent or []:
+        attempts = getattr(row, denominator_col, 0) or 0
+        # Under ~5 attempts a single pass swings the rate by 20 points, which
+        # is noise about the sample rather than about the player.
+        if attempts < 5:
+            continue
+        rates.append(((getattr(row, numerator_col, 0) or 0) / attempts) * scale)
+    if len(rates) < 2:
+        return None
+    return statistics.stdev(rates)
+
+
 def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int, prop_type: str,
                               is_home: bool = True, line: float = None, direction: str = None,
                               as_of=None, config: NFLProjectionConfig = DEFAULT_CONFIG):
-    stat_col = NFL_VALID_PLAYER_STATS.get((prop_type or "").upper())
-    if not stat_col:
-        return {"error": f"Invalid prop_type '{prop_type}'."}
+    prop = (prop_type or "").upper()
+    rate_stat = prop in NFL_RATE_STATS
 
-    result = project_nfl_player_stat(
-        db, player_id, opponent_team_id, stat_col, is_home, as_of=as_of, config=config
-    )
+    if rate_stat:
+        result = project_nfl_rate_stat(
+            db, player_id, opponent_team_id, prop, is_home, as_of=as_of, config=config
+        )
+        ceiling = NFL_RATE_STATS[prop][2]
+    else:
+        stat_col = NFL_VALID_PLAYER_STATS.get(prop)
+        if not stat_col:
+            return {"error": f"Invalid prop_type '{prop_type}'."}
+        result = project_nfl_player_stat(
+            db, player_id, opponent_team_id, stat_col, is_home, as_of=as_of, config=config
+        )
+        ceiling = None
+
     if result is None:
         return {"error": f"No recent game data for player {player_id}"}
 
@@ -454,14 +568,37 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
     if line is not None and direction is not None:
         # Previously this counted how many of the last 10 games cleared the
         # line, which ignored the projection entirely and quantised to 10%.
+        #
+        # The skew correction is for counting stats: non-negative, right-
+        # tailed, so a Gamma fits and a Normal overstates P(over). A percentage
+        # is neither - bounded at both ends and roughly symmetric about the
+        # player's true rate - so the Gamma is the wrong family and is forced
+        # off here.
+        #
+        # Honest about the size of this: at a typical 66% +/- 6 the two agree
+        # to about a point (Gamma 48.8% vs Normal 50.0% at the mean), because
+        # that distribution sits far enough from zero to be nearly symmetric
+        # anyway. It matters for a poor or low-volume passer, where the Gamma's
+        # skew is real and wrong. Cheap to get right either way.
         likelihood = as_likelihood(
-            hit_probability(projected, sd, float(line), direction, skewed=config.skewed_probability)
+            hit_probability(projected, sd, float(line), direction,
+                            skewed=False if rate_stat else config.skewed_probability,
+                            # Uses this market's MEASURED residual shape when
+                            # one has been fitted; falls back to the Gamma.
+                            market=prop)
         )
+
+    upper = projected + sd
+    lower = max(0, projected - sd)
+    if ceiling is not None:
+        # A completion percentage cannot exceed 100, and an interval that says
+        # otherwise undermines every number next to it.
+        upper = min(upper, ceiling)
 
     return NFLPlayerProjectionResponse(
         projected_stat=round(projected, 1),
-        upper_bound=round(projected + sd, 1),
-        lower_bound=round(max(0, projected - sd), 1),
+        upper_bound=round(upper, 1),
+        lower_bound=round(lower, 1),
         likelihood=likelihood,
         analysis=NFLPlayerAnalysis(
             recent_avg=result["recent_avg"],

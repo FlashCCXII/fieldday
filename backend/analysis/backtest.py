@@ -23,6 +23,7 @@ Usage
 """
 
 import argparse
+import math
 import os
 import random
 import statistics
@@ -36,7 +37,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from database.db_updater import SessionLocal  # noqa: E402
+from database.db_updater import SessionLocal, engine  # noqa: E402
+from database.schema_migrations import run_migrations  # noqa: E402
 from basketball.models import Game, PlayerGameStats  # noqa: E402
 from basketball.projection_engine import (  # noqa: E402
     VALID_STATS,
@@ -145,13 +147,15 @@ def is_role_affected(result) -> bool:
     return shift is not None and abs(shift - 1.0) > USAGE_SHIFT_THRESHOLD
 
 
-def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=None):
+def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=None,
+        min_projection=0.25, market=None):
     """
     `subset` optionally filters on the PROJECTION RESULT, not the sample, so a
     slice like "only players who changed role" is decided by what the engine
     actually saw at `as_of` rather than by hindsight.
     """
     errors, actuals, sds, keys = [], [], [], []
+    collected = []
     # An adjustment that silently does nothing looks exactly like an adjustment
     # that doesn't help. Tracking what it actually applied is what separates
     # them - the first NFL defence sweep returned identical numbers for every
@@ -183,17 +187,45 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
 
         actual = getattr(stat_row, stat_col, 0) or 0
         projected, sd = result["projected"], result["sd"]
+        collected.append((projected, sd, actual, stat_row.id))
 
+    # --- Drop samples whose projection is too small to say anything --------
+    #
+    # `recent_avg > 0` admits the bottom of a roster, and dispersion() floors
+    # sd at sqrt(mean), so a fifth receiver projected for 0.2 yards gets an sd
+    # of 0.45 - one 25-yard catch is a z of FIFTY-FIVE. Three such rows in 616
+    # took RECEIVING_YARDS' measured kurtosis from 6.1 to 234.9, and a
+    # conclusion was drawn from the 234.9 version.
+    #
+    # Done here rather than only in the fitter so the calibration table and
+    # the residual moments describe the SAME population. When they didn't,
+    # they told contradictory stories and there was no way to tell which.
+    if collected and min_projection > 0:
+        ordered = sorted(p for p, _, _, _ in collected)
+        median_projection = ordered[len(ordered) // 2]
+        floor = median_projection * min_projection
+        before = len(collected)
+        collected = [c for c in collected if c[0] >= floor]
+        dropped = before - len(collected)
+    else:
+        dropped = 0
+
+    for projected, sd, actual, row_id in collected:
         errors.append(projected - actual)
         actuals.append(actual)
         sds.append(sd)
-        keys.append(stat_row.id)
+        keys.append(row_id)
 
         for offset in LINE_OFFSETS:
             line = round((projected + offset * sd) * 2) / 2
             if line <= 0:
                 continue
-            p_over = over_probability(projected, sd, line, skewed=skewed)
+            # `market` routes through the fitted empirical curve when one
+            # exists. Left None by default so the sweep stays a clean
+            # control against the Gamma - otherwise the thing being
+            # measured and the thing being tested are the same object.
+            p_over = over_probability(projected, sd, line, skewed=skewed,
+                                      market=market)
             bucket = min(9, max(0, int(p_over * 10)))
             calibration[bucket]["n"] += 1
             calibration[bucket]["hits"] += 1 if actual > line else 0
@@ -205,14 +237,160 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
     abs_errors = [abs(e) for e in errors]
 
     # Expected MAE if the projection were the TRUE mean and outcomes were
-    # drawn from the player's own dispersion: E|X-mu| ~ 0.8 * sigma. This is
-    # the floor no amount of reweighting can beat using box-score data alone.
+    # drawn from the player's own dispersion. This is the floor no amount of
+    # reweighting can beat using box-score data alone.
+    #
     # Divide out sd_inflation: it widens the predictive distribution for
     # calibration purposes but says nothing about the true game-to-game
     # variance. Leaving it in inflated the floor by the same factor, which is
     # how a config ended up scoring BELOW its own supposed floor.
+    #
+    # The 0.7979 is sqrt(2/pi) = E|X-mu|/sigma for a NORMAL. These stats are
+    # modelled as Gamma, where the ratio is lower - measured by simulation:
+    #
+    #     shape k    mean/sd    E|X-mu|/sigma
+    #        0.8       0.89        0.722   (-9.5% vs normal)
+    #        1.5       1.23        0.756   (-5.3%)
+    #        5.0       2.23        0.785   (-1.6%)
+    #
+    # so using the normal constant OVERSTATES the floor, by most for the most
+    # skewed markets. Matching the moments to a Gamma removes a bias that
+    # otherwise lets a config appear to beat an unbeatable bound - which is
+    # not a triumph, just a wrong bound. Falls back to the normal constant
+    # when the moments don't admit a Gamma.
     inflation = getattr(config, "sd_inflation", 1.0) or 1.0
-    noise_floor = (statistics.mean(sds) / inflation) * 0.7979 if sds else None
+    noise_floor = None
+    if sds:
+        sigma = statistics.mean(sds) / inflation
+        mean_actual_for_floor = statistics.mean(actuals) if actuals else 0.0
+        ratio = 0.7979
+        if mean_actual_for_floor > 0 and sigma > 0:
+            k = (mean_actual_for_floor / sigma) ** 2
+            # E|X-mu|/sigma for a Gamma(k, theta):
+            #
+            #   E|X-mu| = 2 * k^k * e^-k / Gamma(k) * theta
+            #   sigma   = sqrt(k) * theta
+            #   ratio   = 2 * k^k * e^-k / (Gamma(k) * sqrt(k))
+            #
+            # Note the DIVISION by sqrt(k). Multiplying instead is right only
+            # at k=1, where sqrt(k)=1 - so it validates perfectly against
+            # simulation at exactly one point and is badly wrong either side
+            # (0.578 vs a true 0.722 at k=0.8). Checked across k=0.8..12.
+            try:
+                ratio = min(
+                    0.7979,
+                    2 * math.exp(k * math.log(k) - k - math.lgamma(k)) / (k ** 0.5),
+                )
+            except (ValueError, OverflowError):
+                ratio = 0.7979
+        noise_floor = sigma * ratio
+
+    # Standardised residuals, z = (actual - projected) / sd.
+    #
+    # This is the diagnostic that separates the two reasons a market can be
+    # badly calibrated in the tails while its overall spread looks right:
+    #
+    #   sd(z) ~ 1 but kurtosis >> 3   the predictive SHAPE is wrong - the
+    #                                 distribution family has thin tails and
+    #                                 no amount of sd inflation fixes it,
+    #                                 because inflating overshoots the middle
+    #                                 while still undershooting the extremes.
+    #
+    #   sd(z) varies by projection    HETEROGENEITY - some players are far
+    #                                 more volatile than their own history
+    #                                 suggests. Each player may be modelled
+    #                                 fine while the POOLED tails come out
+    #                                 fat, purely from mixing.
+    #
+    # Worth measuring rather than guessing: RECEIVING_YARDS is 3x worse in the
+    # top buckets than the other three NFL markets, and two plausible
+    # explanations for it (busts, compound catch x yards-per-catch) were both
+    # tested and neither reproduced the size of the effect.
+    residuals = None
+    if sds and errors:
+        z = [(-e) / s for e, s in zip(errors, sds) if s > 0]  # errors are proj-actual
+        if len(z) > 3:
+            z_mean = statistics.mean(z)
+            z_sd = statistics.pstdev(z)
+            if z_sd > 0:
+                m4 = sum(((v - z_mean) / z_sd) ** 4 for v in z) / len(z)
+                m3 = sum(((v - z_mean) / z_sd) ** 3 for v in z) / len(z)
+            else:
+                m4 = m3 = float("nan")
+            # Same, split by projection size, to expose heterogeneity: if the
+            # big-projection players are the volatile ones, sd(z) climbs
+            # across these buckets.
+            #
+            # Split on the PROJECTION, not the actual. Sorting by actual puts
+            # every large residual in the top bucket by construction - the
+            # thing being measured decides which bucket it lands in, and the
+            # split stops meaning anything. (errors are projected - actual,
+            # so projected = error + actual.)
+            projections = [e + a for e, a in zip(errors, actuals)]
+            paired = sorted(zip(projections, z), key=lambda t: t[0])
+
+            # Split by the COEFFICIENT OF VARIATION (sd / projection), not just
+            # by projection size. This is the split that matters for the top
+            # buckets, and nothing was measuring it.
+            #
+            # A line at proj - 1.5sd is NEGATIVE whenever sd is near the mean,
+            # so it gets skipped. The 90-100% bucket can therefore only ever
+            # be filled by LOW-CV players. If the model understates the sd of
+            # players who merely LOOKED consistent over ten games - which is
+            # what regression to the mean predicts - that shows up here and
+            # nowhere else.
+            cvs = [(s / p if p > 0 else None) for p, s in
+                   zip(projections, [sd_ for sd_ in sds])]
+            with_cv = sorted(((c, v) for c, v in zip(cvs, z) if c is not None),
+                             key=lambda t: t[0])
+            cv_third = max(1, len(with_cv) // 3)
+            by_cv = []
+            for name, chunk in (("steady (low cv)", with_cv[:cv_third]),
+                                ("mid", with_cv[cv_third:2 * cv_third]),
+                                ("volatile (high cv)", with_cv[2 * cv_third:])):
+                vals = [v for _, v in chunk]
+                by_cv.append((name, len(vals),
+                              statistics.pstdev(vals) if len(vals) > 1 else float("nan")))
+            third = max(1, len(paired) // 3)
+            by_size = []
+            for name, chunk in (("low", paired[:third]),
+                                ("mid", paired[third:2 * third]),
+                                ("high", paired[2 * third:])):
+                vals = [v for _, v in chunk]
+                by_size.append(
+                    (name, len(vals),
+                     statistics.pstdev(vals) if len(vals) > 1 else float("nan"))
+                )
+            # The single most extreme z, because kurtosis is dominated by it.
+            # One sample at z=9 contributes 9^4/n, which at n=470 is 14.0 -
+            # i.e. the entire observed kurtosis of a market can be one game.
+            # Reporting the max is what separates "this market has fat tails"
+            # from "one row divided by a near-zero sd", and those call for
+            # completely different responses.
+            extreme = max(z, key=abs)
+
+            # Each tail SEPARATELY. Kurtosis is symmetric, so it averages the
+            # two together - and for RECEIVING_YARDS that hid the entire
+            # problem: the right tail is modelled correctly while the left is
+            # badly fat, and the pooled kurtosis came out looking THIN (6.06
+            # against the Gamma's own 9.82). A symmetric statistic cannot
+            # answer an asymmetric question.
+            #
+            # Compared against the Gamma the engine actually fits, not against
+            # a normal. A Gamma at the shapes seen here has kurtosis near 10
+            # and genuinely heavy tails by design; judging it by a normal's
+            # threshold of 3 flags every healthy market.
+            tails = {}
+            for thresh in (1.0, 1.5, 2.0):
+                below = sum(1 for v in z if v < -thresh) / len(z)
+                above = sum(1 for v in z if v > thresh) / len(z)
+                tails[thresh] = (below, above)
+
+            residuals = {"n": len(z), "mean": z_mean, "sd": z_sd,
+                         "skew": m3, "kurtosis": m4, "by_size": by_size, "by_cv": by_cv,
+                         "max_abs_z": extreme,
+                         "kurt_from_max": (extreme ** 4) / len(z),
+                         "tails": tails}
 
     total_n = sum(d["n"] for d in calibration.values())
     cal_error = (
@@ -222,9 +400,11 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
 
     return {
         "noise_floor": noise_floor,
+        "residuals": residuals,
         "cal_error": cal_error,
         "label": label,
         "n": len(errors),
+        "dropped_low_projection": dropped,
         "abs_errors": abs_errors,
         # Keyed by sample so configs that filter different subsets can still
         # be compared fairly - MAE across different sample sets is not a
@@ -267,6 +447,87 @@ def paired_bootstrap(a_by_key, b_by_key, iterations=2000, seed=7):
         if sample > 0:
             wins += 1
     return wins / iterations, len(shared)
+
+
+def print_residuals(result):
+    """
+    Why the tails are wrong, when they are.
+
+    z = (actual - projected) / sd. If the predictive distribution were right,
+    z would have sd 1 and kurtosis ~3 (a Gamma's is a little above that, rising
+    as it gets more skewed - roughly 3 + 6/k).
+
+    Reading it:
+      sd(z) ~ 1, kurtosis high    -> wrong SHAPE. Tails too thin for the
+                                     family. sd inflation cannot fix this: it
+                                     widens everything, overshooting the
+                                     middle to reach the extremes.
+      sd(z) climbs across sizes   -> HETEROGENEITY. Volatile players are
+                                     under-modelled; each may be fine alone
+                                     while the pooled tails come out fat.
+      sd(z) > 1 uniformly         -> the sd estimate is simply too small, and
+                                     more inflation IS the answer.
+    """
+    r = result.get("residuals")
+    if not r:
+        return
+    print("\n  Standardised residuals  z = (actual - projected) / sd")
+    print(f"    n={r['n']}   mean={r['mean']:+.3f}   sd={r['sd']:.3f}"
+          f"   skew={r['skew']:+.2f}   kurtosis={r['kurtosis']:.2f}")
+    sizes = "   ".join(f"{name} {sd:.2f} (n={n})" for name, n, sd in r["by_size"])
+    print(f"    sd(z) by projection size:  {sizes}")
+    if r.get("by_cv"):
+        # The split that decides whether the top buckets are trustworthy:
+        # only low-cv players can populate them at all.
+        cvs = "   ".join(f"{name} {sd:.2f}" for name, n, sd in r["by_cv"])
+        print(f"    sd(z) by sd/mean ratio:    {cvs}")
+        vals = [sd for _, _, sd in r["by_cv"] if sd == sd]
+        if len(vals) == 3 and vals[0] > vals[-1] * 1.25:
+            print("      ^ steady players scatter MORE than their own sd implies - "
+                  "consistency over ten games regresses, and the top probability "
+                  "buckets are built entirely from these players.")
+    if "max_abs_z" in r:
+        share = r["kurt_from_max"] / r["kurtosis"] * 100 if r["kurtosis"] else 0
+        print(f"    most extreme single z: {r['max_abs_z']:+.1f}"
+              f"   contributing {r['kurt_from_max']:.1f} of the {r['kurtosis']:.1f} "
+              f"kurtosis ({share:.0f}%)")
+        if share > 50:
+            print("    ::warning:: one sample drives most of the kurtosis - "
+                  "check it isn't a near-zero projection before concluding "
+                  "the tails are fat.")
+
+    if r.get("tails"):
+        print("    tail mass, each side separately (kurtosis cannot see this):")
+        print(f"      {'beyond':>10}{'below -z':>11}{'above +z':>11}   asymmetry")
+        for thresh, (below, above) in sorted(r["tails"].items()):
+            ratio = (below / above) if above else float("inf")
+            flag = "  <-- left tail much heavier" if ratio > 1.8 else ""
+            print(f"      {thresh:>9.1f}z{below * 100:>10.1f}%{above * 100:>10.1f}%"
+                  f"{ratio:>11.1f}x{flag}")
+
+    notes = []
+    if r["sd"] > 1.15:
+        notes.append("sd(z) > 1: the sd estimate is too small overall")
+    elif r["sd"] < 0.85:
+        notes.append("sd(z) < 1: the sd estimate is too large overall")
+    # Judged against the GAMMA the engine fits, not a normal. A Gamma at these
+    # shapes has kurtosis near 10 by design, so a normal's threshold of 3 (or
+    # the 5 this used) flags every healthy market and, worse, flagged a market
+    # whose pooled tails were actually THINNER than the family it was using.
+    implied = 3 + 6 / max((1.0 / max(r["sd"], 1e-6)) ** 2, 1e-6) if r["sd"] else None
+    if r["kurtosis"] > 12:
+        notes.append(f"kurtosis {r['kurtosis']:.1f}: heavy even for a Gamma "
+                     f"- check the extreme z above before believing it")
+    if r.get("tails"):
+        below2, above2 = r["tails"].get(2.0, (0, 0))
+        if above2 and below2 / above2 > 1.8:
+            notes.append("the LEFT tail is much heavier than the right - a "
+                         "symmetric widening (sd_inflation) cannot fix this")
+    spread = [sd for _, _, sd in r["by_size"] if sd == sd]
+    if len(spread) > 1 and max(spread) > 1.5 * min(spread):
+        notes.append("sd(z) varies a lot by projection size: heterogeneity")
+    for note in notes:
+        print(f"    -> {note}")
 
 
 def print_calibration(result):
@@ -414,6 +675,15 @@ def main():
                              "full population - every game has an opponent.")
     parser.add_argument("--role-sweep", action="store_true",
                         help="Sweep the player-movement / role-change parameters.")
+    parser.add_argument("--empirical", action="store_true",
+                        help="Price with the fitted residual curve from "
+                             "data/residual_fits.json instead of the Gamma. "
+                             "Run with and without to compare.")
+    parser.add_argument("--min-projection", type=float, default=0.25,
+                        dest="min_projection",
+                        help="Drop samples whose projection is below this fraction "
+                             "of the market median - below that the sd is a floor, "
+                             "not a measurement. 0 disables.")
     parser.add_argument("--only-moved", action="store_true",
                         help="Restrict to players who changed team or workload. "
                              "Use with --role-sweep: over everyone else these "
@@ -422,6 +692,27 @@ def main():
 
     league = LEAGUES[args.league]
     stats = args.stat or [league["default_stat"]]
+
+    # Bring the schema up to the models before querying.
+    #
+    # The ORM selects every column the model declares, so a database missing
+    # one fails the whole query with `column ... does not exist` - not the
+    # column the run actually cares about, just the first one absent. A local
+    # dev database that hasn't been reseeded since `targets` and the kicker
+    # columns were added hits this immediately, and the error names a column
+    # the backtest never asked for, which is thoroughly misleading.
+    #
+    # The API already runs these on every boot; this path connects straight to
+    # Postgres and so never did. They're additive and idempotent
+    # (ADD COLUMN IF NOT EXISTS), so running them here costs a few
+    # milliseconds and removes a confusing failure. Note it adds the columns
+    # EMPTY - a reseed is still what fills them.
+    try:
+        run_migrations(engine)
+    except Exception as exc:
+        print(f"  (schema check failed: {type(exc).__name__}: {exc})")
+        print("  Continuing - the query below will say if a column is missing.")
+
     db = SessionLocal()
     try:
         if args.league == "nfl":
@@ -440,9 +731,19 @@ def main():
         print(f"{args.league.upper()}: {len(samples)} usable samples")
 
         for stat_key in stats:
+            # Market keys are uppercase; the column names they map to are not.
+            # Typing the column name is the obvious mistake to make, so accept
+            # either rather than printing a list and doing nothing.
             if stat_key not in league["stats"]:
-                print(f"Unknown stat '{stat_key}'. Options: {', '.join(league['stats'])}")
-                continue
+                match = next(
+                    (k for k in league["stats"] if k.lower() == stat_key.lower()),
+                    None,
+                )
+                if match:
+                    stat_key = match
+                else:
+                    print(f"Unknown stat '{stat_key}'. Options: {', '.join(league['stats'])}")
+                    continue
             stat_col = league["stats"][stat_key]
             print(f"\n=== {stat_key.upper()} ===")
 
@@ -462,7 +763,8 @@ def main():
             results = []
             for label, cfg in configs:
                 r = run(db, samples, stat_col, cfg, label,
-                        project=league["project"], subset=subset)
+                        project=league["project"], subset=subset, min_projection=args.min_projection,
+                        market=stat_key if args.empirical else None)
                 if r:
                     results.append(r)
                     extra = ""
@@ -470,9 +772,14 @@ def main():
                         extra = f"  defx={r['mean_multiplier']:.3f}"
                         if r["no_defense_data"]:
                             extra += f" (!{r['no_defense_data']} no data)"
+                    # Say how many low-projection samples were dropped. A
+                    # silently cleaned number reads as one that never needed
+                    # cleaning, and this filter changes the measured kurtosis
+                    # by an order of magnitude on some markets.
+                    cut = r.get("dropped_low_projection") or 0
                     print(f"  {label:<28} MAE={r['mae']:6.2f}  RMSE={r['rmse']:6.2f}"
                           f"  bias={r['bias']:+6.2f}  calErr={r['cal_error']:5.2f}"
-                          f"  n={r['n']}{extra}")
+                          f"  n={r['n']}{f' (-{cut} low)' if cut else ''}{extra}")
 
             if not results:
                 continue
@@ -503,25 +810,58 @@ def main():
                     print(f"    {r['label']:<28} dMAE={r_mae-base_mae:+.3f} (paired n={shared})"
                           f"  P={p:.2f}  [{verdict}]")
 
+            # Only configs that ran on the SAME samples as the baseline can be
+            # compared to the baseline's noise floor, or to each other, by raw
+            # MAE. A config with a different filter (a longer window admits
+            # players with more history, who are easier to predict) scores on
+            # an easier set, and the difference is selection, not skill.
+            #
+            # Ignoring this produced a literally impossible line -
+            #
+            #   Noise floor: 12.22   Best achieved: 10.58  ->  -1.64 above
+            #
+            # beating an irreducible floor - while the paired bootstrap, which
+            # intersects the sample sets properly, called the same config
+            # noise at P=0.87. The machinery was right; this summary wasn't
+            # using it.
+            baseline_n = results[0]["n"]
+            comparable = [r for r in results if r["n"] == baseline_n]
+            odd_n = [r for r in results if r["n"] != baseline_n]
+
             floor = results[0]["noise_floor"]
             if floor:
                 print(f"\n  Noise floor (perfect mean, irreducible game variance): MAE ~{floor:.2f}")
-                print(f"  Best achieved: {min(r['mae'] for r in results):.2f}  "
-                      f"-> {min(r['mae'] for r in results) - floor:+.2f} above the floor")
+                best_mae = min(r["mae"] for r in comparable)
+                print(f"  Best achieved: {best_mae:.2f}  "
+                      f"-> {best_mae - floor:+.2f} above the floor"
+                      f"   (over the baseline's {baseline_n} samples)")
+                if best_mae < floor:
+                    print("  ::warning:: below the floor, which is impossible - "
+                          "the floor or the sd estimate is wrong.")
 
             best_cal = min(results, key=lambda r: r["cal_error"])
             print(f"  Best calibrated: {best_cal['label']} (calErr {best_cal['cal_error']:.2f})")
 
-            best = min(results, key=lambda r: r["mae"])
+            best = min(comparable, key=lambda r: r["mae"])
             print(f"  Lowest MAE:      {best['label']} ({best['mae']:.2f}, "
                   f"{best['mae']/best['mean_actual']*100:.0f}% of mean {best['mean_actual']:.1f})")
+
+            if odd_n:
+                print("\n  Excluded from the two lines above - these ran on a "
+                      "different sample set,\n  so their MAE is not comparable. "
+                      "Read their paired dMAE instead:")
+                for r in odd_n:
+                    print(f"    {r['label']:<28} MAE={r['mae']:.2f}  n={r['n']} "
+                          f"(baseline {baseline_n})")
             # Accuracy is at the noise floor, so calibration is the metric that
             # still moves - show that config's table.
             print_calibration(best_cal)
+            print_residuals(best_cal)
 
             # Does the skew correction actually improve calibration?
             plain = run(db, samples, stat_col, league["default"], "normal",
-                        skewed=False, project=league["project"], subset=subset)
+                        skewed=False, project=league["project"], subset=subset, min_projection=args.min_projection,
+                        market=stat_key if args.empirical else None)
             if plain:
                 print("\n  --- same config with a SYMMETRIC normal (for comparison) ---")
                 print_calibration(plain)

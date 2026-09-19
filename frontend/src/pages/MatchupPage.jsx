@@ -14,14 +14,15 @@
 //      tab and retype the player and opponent. The projection view now opens
 //      over this screen instead, and closing it leaves the slip intact.
 
-import React, { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, Users } from "lucide-react";
 
 import Card, { CardBody } from "../components/ui/Card.jsx";
 import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import BetSlip from "../components/matchup/BetSlip.jsx";
+import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import PlayerRow from "../components/matchup/PlayerRow.jsx";
 import PlayerProjectionPanel from "../components/matchup/PlayerProjectionPanel.jsx";
 import { useMatchupRoster } from "../hooks/useSchedule.js";
@@ -73,12 +74,15 @@ function RosterColumn({ title, subtitle, players, showAll, selectionsByPlayer, o
 
 export default function MatchupPage() {
   const { league, gameId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { isAuthenticated } = useAuth();
   const { data, isLoading, isError, error, refetch } = useMatchupRoster(league, gameId);
   const trackBets = useTrackBets();
 
-  // Keyed `${playerId}::${prop}` so one player can carry several markets.
-  const [selections, setSelections] = useState({});
+  // The slip lives above the router now (contexts/BetSlipContext.jsx). It used
+  // to be useState here, which meant navigating to another matchup unmounted
+  // this component and silently threw the user's selections away.
+  const slip = useBetSlip();
   const [showAll, setShowAll] = useState(false);
   const [activePlayer, setActivePlayer] = useState(null);
   const [submitError, setSubmitError] = useState(null);
@@ -86,62 +90,82 @@ export default function MatchupPage() {
 
   const matchup = data?.matchup;
 
+  // Arriving from a bet-slip row in another matchup: ?player=<id> says which
+  // projection to open. Deferred until the roster resolves, because the
+  // overlay takes a player object rather than an id.
+  //
+  // The param is cleared once used (replace, not push) so the Back button
+  // returns to where the user came from rather than reopening the overlay,
+  // and a manual refresh doesn't pop it up again.
+  useEffect(() => {
+    const wanted = searchParams.get("player");
+    if (!wanted || !data) return;
+    const player = [...data.home_players, ...data.away_players].find(
+      (p) => String(p.id) === String(wanted)
+    );
+    if (player) setActivePlayer(player);
+    const next = new URLSearchParams(searchParams);
+    next.delete("player");
+    next.delete("prop");
+    setSearchParams(next, { replace: true });
+  }, [data, searchParams, setSearchParams]);
+
+  // Only this matchup's picks light up the roster - the slip may also hold
+  // selections from games the user isn't looking at.
   const selectionsByPlayer = useMemo(() => {
     const map = new Map();
-    for (const s of Object.values(selections)) {
+    for (const s of slip.list) {
+      if (s.league !== league || String(s.gameId) !== String(gameId)) continue;
       const key = String(s.subjectId);
       if (!map.has(key)) map.set(key, new Set());
       map.get(key).add(s.prop);
     }
     return map;
-  }, [selections]);
+  }, [slip.list, league, gameId]);
 
   const handleAdd = ({ player, prop, projected, line, direction, opponentTeamId }) => {
-    const key = `${player.id}::${prop}`;
     setSubmitError(null);
-    setSelections((current) => ({
-      ...current,
-      [key]: {
-        key,
-        subjectId: player.id,
-        subjectName: player.name,
-        teamId: player.team_id,
-        opponentTeamId,
-        isHome: player.is_home,
-        prop,
-        projected,
-        line,
-        direction,
-      },
-    }));
-  };
-
-  const handleChange = (key, patch) =>
-    setSelections((current) => ({ ...current, [key]: { ...current[key], ...patch } }));
-
-  const handleRemove = (key) =>
-    setSelections((current) => {
-      const { [key]: _removed, ...rest } = current;
-      return rest;
+    slip.add({
+      // Everything needed to submit, price and navigate back to this pick
+      // WITHOUT the route it was created from - the slip outlives this page.
+      league,
+      gameId,
+      gameDate: matchup?.game_date ?? null,
+      matchupLabel: matchup
+        ? `${matchup.away_team_name} at ${matchup.home_team_name}`
+        : null,
+      subjectId: player.id,
+      subjectName: player.name,
+      teamId: player.team_id,
+      opponentTeamId,
+      isHome: player.is_home,
+      prop,
+      projected,
+      line,
+      direction,
     });
+  };
 
   const handleSubmit = async () => {
     setSubmitError(null);
-    const payload = Object.values(selections).map((s) => ({
-      sport: league === "nba" ? "BASKETBALL" : "FOOTBALL",
+    // Each selection carries its own league and game. Reading them from the
+    // route (as this did) was only ever correct while the slip couldn't hold
+    // anything from another matchup.
+    const payload = slip.list.map((s) => ({
+      sport: s.league === "nba" ? "BASKETBALL" : "FOOTBALL",
       prop_type: s.prop,
       line: Number(s.line),
       direction: s.direction,
       is_home: s.isHome,
       opponent_team_id: s.opponentTeamId,
-      ...(league === "nba"
-        ? { basketball_player_id: Number(s.subjectId), basketball_game_id: Number(gameId) }
-        : { nfl_player_id: String(s.subjectId), nfl_game_id: Number(gameId) }),
+      ...(s.league === "nba"
+        ? { basketball_player_id: Number(s.subjectId), basketball_game_id: Number(s.gameId) }
+        : { nfl_player_id: String(s.subjectId), nfl_game_id: Number(s.gameId) }),
     }));
 
     try {
       const created = await trackBets.mutateAsync(payload);
-      setSelections({});
+      slip.clear();
       setConfirmation(`Tracked ${created.length} ${created.length === 1 ? "bet" : "bets"}.`);
     } catch (err) {
       setSubmitError(err.message || "Could not track these bets.");
@@ -178,7 +202,7 @@ export default function MatchupPage() {
     );
   }
 
-  const selectionList = Object.values(selections);
+  const selectionList = slip.list;
   const totalPlayers = data.home_players.length + data.away_players.length;
   const primaryPlayers = [...data.home_players, ...data.away_players].filter(
     (p) => p.is_primary
@@ -273,28 +297,41 @@ export default function MatchupPage() {
       ) : null}
 
       <BetSlip
-        selections={selectionList}
-        onChange={handleChange}
-        onRemove={handleRemove}
-        onClear={() => setSelections({})}
+        selections={slip.list}
+        onChange={slip.update}
+        onRemove={slip.remove}
+        onClear={slip.clear}
         onSubmit={handleSubmit}
         submitting={trackBets.isPending}
         isLoggedIn={isAuthenticated}
         error={submitError}
+        // Picks from THIS matchup open the overlay in place; anything else
+        // has to navigate first. Handled here because only the page knows
+        // which matchup is on screen.
+        currentLeague={league}
+        currentGameId={gameId}
+        onOpenSelection={(selection) => {
+          const player =
+            [...data.home_players, ...data.away_players].find(
+              (p) => String(p.id) === String(selection.subjectId)
+            ) ?? null;
+          if (player) setActivePlayer(player);
+        }}
       />
 
-      {/* Rendered last so it layers over everything. Selections live up here,
-          so dismissing it leaves the slip exactly as it was. */}
+      {/* Rendered last so it layers over everything. Selections live in the
+          slip context, so dismissing this leaves them exactly as they were. */}
       <PlayerProjectionPanel
         open={Boolean(activePlayer)}
         onClose={() => setActivePlayer(null)}
         player={activePlayer}
         matchup={matchup}
         league={league}
+        gameId={gameId}
         propKeys={data.player_props}
-        selections={selections}
+        selections={slip.selections}
         onAdd={handleAdd}
-        onRemove={handleRemove}
+        onRemove={slip.remove}
       />
     </div>
   );

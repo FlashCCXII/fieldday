@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App.jsx";
 import { ThemeProvider } from "./contexts/ThemeContext.jsx";
 import { AuthProvider } from "./contexts/AuthContext.jsx";
+import { BetSlipProvider } from "./contexts/BetSlipContext.jsx";
 import "./styles/globals.css";
 
 const queryClient = new QueryClient({
@@ -21,7 +22,12 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <App />
+          {/* Inside AuthProvider: the slip is submitted as the signed-in user,
+              and outside the Router on purpose - it has to outlive the route
+              changes that were previously wiping it. */}
+          <BetSlipProvider>
+            <App />
+          </BetSlipProvider>
         </AuthProvider>
       </QueryClientProvider>
     </ThemeProvider>
