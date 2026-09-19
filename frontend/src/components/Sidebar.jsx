@@ -1,7 +1,7 @@
 // src/components/Sidebar.jsx
 import React, { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { CalendarDays, ClipboardList, Settings, X } from "lucide-react";
+import { CalendarDays, ClipboardList, Settings, TrendingUp, X } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { cn } from "../utils/cn.js";
 
@@ -20,6 +20,7 @@ const LEAGUES = [
 // outside the window, or a hypothetical matchup.
 const NAV = [
   { to: "/", label: "Matchups", icon: CalendarDays, protected: false },
+  { to: "/top-picks", label: "Top Picks", icon: TrendingUp, protected: false },
   { to: "/history", label: "Bet History", icon: ClipboardList, protected: true },
   { to: "/settings", label: "Settings", icon: Settings, protected: true },
 ];

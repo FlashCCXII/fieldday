@@ -48,3 +48,19 @@ export function usePlayerSummary({ league, playerId, opponentTeamId, isHome, ena
     retry: false, // a player with too little history 404s; that's an answer, not a fault
   });
 }
+
+/**
+ * Ranked suggestions across every upcoming matchup.
+ *
+ * Deliberately NOT cached as long as the schedule: it depends on projections,
+ * which move as new games land. Ten minutes is long enough that paging between
+ * screens doesn't refetch and short enough that a fresh seed shows up.
+ */
+export function useTopPicks(league, { days = 8, limit = 25 } = {}) {
+  return useQuery({
+    enabled: Boolean(league),
+    queryKey: ["top-picks", league, days, limit],
+    queryFn: () => api.get(`/top-picks?league=${league}&days=${days}&limit=${limit}`),
+    staleTime: 10 * 60 * 1000,
+  });
+}

@@ -1,0 +1,168 @@
+"""
+Top Picks.
+
+The screen ranks the model's strongest DISAGREEMENTS with recent form, not
+"highest confidence". Two reasons, both of which these tests pin:
+
+  1. A line at the projection is a coin flip by construction. Rank by
+     probability at the model's own number and every pick sits near 50% and
+     the order carries no information. The line has to come from somewhere
+     else - here, the player's recent average, because props track recent form.
+
+  2. Ranking by raw confidence would fill the list with exactly the picks the
+     backtest says are least trustworthy: stated 85% hit 75.8%, stated 95% hit
+     83.8%, and those buckets are populated only by low-variance players whose
+     sd is understated. Anything above 80% is withheld.
+
+Runs against SQLite with a small hand-built slate.
+"""
+import os
+import sys
+import types
+from datetime import date, timedelta
+
+os.environ["DATABASE_URL"] = "sqlite://"
+BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BACKEND)
+sys.modules.setdefault("nfl_data_py", types.ModuleType("nfl_data_py"))
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from database.base import Base
+from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
+import main as api
+
+engine = create_engine("sqlite://")
+Base.metadata.create_all(engine)
+db = sessionmaker(bind=engine)()
+
+PASS, FAIL = [], []
+
+
+def check(name, got, want):
+    (PASS if got == want else FAIL).append((name, got, want))
+
+
+# --- A two-game slate, next weekend ----------------------------------------
+TODAY = date.today()
+KICKOFF = TODAY + timedelta(days=3)
+
+db.add_all([
+    NFLTeam(id=1, team_abbr="KC", team_name="Chiefs"),
+    NFLTeam(id=2, team_abbr="DEN", team_name="Broncos"),
+    NFLPlayer(id="wr1", display_name="Steady Receiver", position="WR", team_abbr="KC"),
+    NFLPlayer(id="wr2", display_name="Trending Receiver", position="WR", team_abbr="KC"),
+    NFLPlayer(id="qb1", display_name="Starting QB", position="QB", team_abbr="DEN"),
+])
+
+# Ten played games of history, then the upcoming fixture with no score.
+for i in range(10):
+    gid = 500 + i
+    db.add(NFLGame(id=gid, game_id_str=f"h{i}", season=2026, week=i + 1,
+                   game_date=TODAY - timedelta(days=(10 - i) * 7),
+                   home_team_abbr="KC", away_team_abbr="DEN",
+                   home_score=24, away_score=20))
+    # Flat and predictable - the model should agree with recent form.
+    db.add(NFLPlayerGameStats(player_id="wr1", game_id=gid, team_abbr="KC",
+                              receptions=5, receiving_yards=60.0, targets=7,
+                              offense_snaps=55))
+    # Climbing hard, so a decayed projection lands well above the flat mean.
+    db.add(NFLPlayerGameStats(player_id="wr2", game_id=gid, team_abbr="KC",
+                              receptions=2 + i, receiving_yards=15.0 + i * 12,
+                              targets=3 + i, offense_snaps=30 + i * 3))
+    db.add(NFLPlayerGameStats(player_id="qb1", game_id=gid, team_abbr="DEN",
+                              pass_attempts=32, pass_completions=21,
+                              passing_yards=250.0, passing_tds=2,
+                              offense_snaps=65))
+
+db.add(NFLGame(id=900, game_id_str="upcoming", season=2026, week=11,
+               game_date=KICKOFF, home_team_abbr="KC", away_team_abbr="DEN"))
+db.commit()
+
+
+def get_picks(**kw):
+    return api.get_top_picks(league="nfl", db=db, **kw)
+
+
+# === 1. It returns something, and only for unplayed games ===================
+print("--- the slate ---")
+picks = get_picks(days=10, limit=50)
+check("picks are produced", len(picks) > 0, True)
+check("only the upcoming fixture", {p.game_id for p in picks}, {900})
+check("no finished games", all(p.game_date >= TODAY for p in picks), True)
+for p in picks[:6]:
+    print(f"    {p.player_name:<20} {p.prop:<16} {p.direction:<6}{p.line:>7.1f}"
+          f"   proj {p.projected:>6.1f}   gap {p.gap_sds:+.2f}sd   {p.probability}%")
+
+
+# === 2. The line is NOT the projection ======================================
+print("--- the line comes from recent form, not the projection ---")
+# This is the whole design. If line == projection then P(over) is ~50% for
+# every pick and the ranking is meaningless.
+for p in picks:
+    check(f"line is the rounded recent average ({p.player_name} {p.prop})",
+          p.line, round(p.recent_avg * 2) / 2)
+check("at least one line differs from its projection",
+      any(abs(p.line - p.projected) > 0.4 for p in picks), True)
+
+
+# === 3. Ranked by disagreement, descending ==================================
+print("--- ranking ---")
+gaps = [abs(p.gap_sds) for p in picks]
+check("sorted by |gap| descending", gaps, sorted(gaps, reverse=True))
+# The climbing receiver should outrank the flat one: the model disagrees with
+# his season average, which is exactly what this list is for.
+by_player = {}
+for p in picks:
+    by_player.setdefault(p.player_name, []).append(abs(p.gap_sds))
+if "Trending Receiver" in by_player and "Steady Receiver" in by_player:
+    check("a trending player outranks a flat one",
+          max(by_player["Trending Receiver"]) > max(by_player["Steady Receiver"]),
+          True)
+
+
+# === 4. The confidence cap ==================================================
+print("--- the 80% cap ---")
+# Stated 85% hit 75.8% and stated 95% hit 83.8% in the walk-forward backtest,
+# and those buckets are populated only by low-variance players. Withheld.
+check("nothing above the cap", all(p.probability <= api.TOP_PICK_MAX_PROBABILITY
+                                   for p in picks), True)
+check("every probability is a real percentage",
+      all(0 <= p.probability <= 100 for p in picks), True)
+
+# === 5. Near-agreement is filtered out ======================================
+print("--- picks that say nothing are dropped ---")
+# A projection sitting on recent form tells the user nothing a glance at the
+# box score wouldn't.
+check("no pick below the gap threshold",
+      all(abs(p.gap_sds) >= api.TOP_PICK_MIN_GAP_SDS for p in picks), True)
+
+
+# === 6. Direction agrees with the numbers ===================================
+print("--- direction ---")
+for p in picks:
+    want = "OVER" if p.projected > p.line else "UNDER"
+    check(f"direction matches ({p.player_name} {p.prop})", p.direction, want)
+
+
+# === 7. Shape the client needs ==============================================
+print("--- payload ---")
+first = picks[0]
+check("carries the game for deep-linking", first.game_id, 900)
+check("carries the opponent for bet tracking", first.opponent_team_id is not None, True)
+check("carries the player id", bool(first.player_id), True)
+check("labels the matchup", "@" in first.matchup, True)
+check("limit is honoured", len(get_picks(days=10, limit=2)), 2)
+
+# Markets are scoped by position - a receiver must never be offered a QB prop.
+wr_props = {p.prop for p in picks if p.position == "WR"}
+check("receivers get no passing markets",
+      wr_props & {"PASSING_YARDS", "PASSING_TDS"}, set())
+
+
+print(f"\n{'=' * 60}")
+for name, got, want in FAIL:
+    print(f"FAIL  {name}\n        got {got!r}, want {want!r}")
+print(f"{len(PASS)} passed, {len(FAIL)} failed")
+sys.exit(1 if FAIL else 0)

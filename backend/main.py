@@ -47,12 +47,13 @@ from core.bet_resolution import (
     auto_resolvable,
     resolve_bet,
 )
+from core.projection_math import hit_probability
 from core import sport_registry
 
 # Schemas
 from core.schemas import (
     BetBatchCreate, BetCreate, BetOut, BetResolveResult, BetStatusUpdate,
-    Likelihood, MatchupOut, MatchupRoster, RosterPlayer,
+    Likelihood, MatchupOut, MatchupRoster, RosterPlayer, TopPick,
 )
 from basketball.schemas import (
     NBAPlayerBase, NBATeamBase, NBAPlayerProjectionResponse, NBATeamProjectionResponse,
@@ -846,6 +847,164 @@ def get_matchup_roster(
         player_props=[*NFL_VALID_PLAYER_STATS.keys(), *NFL_RATE_STATS.keys()],
         team_props=list(NFL_VALID_TEAM_STATS.keys()),
     )
+
+
+# --- Top picks --------------------------------------------------------------
+#
+# One headline market per position. Every prop for every player on every slate
+# is roughly two thousand projections, each several database round-trips - a
+# request that takes minutes. These are the markets people actually bet, and
+# the list is a starting point rather than an exhaustive scan: a user who
+# wants a receiver's longest reception opens his card.
+TOP_PICK_MARKETS = {
+    "QB": ["PASSING_YARDS", "PASSING_TDS"],
+    "RB": ["RUSHING_YARDS", "RECEPTIONS"],
+    "WR": ["RECEIVING_YARDS", "RECEPTIONS"],
+    "TE": ["RECEIVING_YARDS", "RECEPTIONS"],
+    "K": [],
+}
+NBA_TOP_PICK_MARKETS = ["PTS", "REB", "AST"]
+
+# Above this the model is not reliable enough to rank on. Measured, not
+# guessed: across all four NFL markets everything below ~70% sits within ~3
+# points of observed, while the 80-100% buckets miss by 9-11. The cause is
+# understood (see core/projection_math.dispersion) and not yet fixed, so these
+# are withheld rather than shown with a caveat nobody reads.
+TOP_PICK_MAX_PROBABILITY = 80
+
+# A pick is only interesting if the model DISAGREES with recent form, since
+# that is where a posted line would differ from the projection. Below this the
+# model is just restating the player's average back at him.
+TOP_PICK_MIN_GAP_SDS = 0.15
+
+
+def _half_point(value: float) -> float:
+    """Round to the nearest half, the way a book posts a prop."""
+    return round(value * 2) / 2
+
+
+@app.get("/top-picks", response_model=List[TopPick])
+def get_top_picks(
+    league: str = Query(..., description="'nba' or 'nfl'"),
+    days: int = Query(8, ge=1, le=30),
+    limit: int = Query(25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """
+    The model's strongest disagreements with recent form, across every
+    upcoming matchup.
+
+    NOT an edge ranking. There is no odds feed, so there is no book price to
+    subtract and nothing here says the market is wrong. What it ranks is the
+    gap between the projection and the player's own recent average, measured
+    in standard deviations - a proxy for the posted line, because props track
+    recent form closely.
+
+    Why the line isn't simply the projection: it cannot be. A line AT the
+    projection is a coin flip by construction, so every pick would sit at ~50%
+    and the ranking would carry no information. Using recent form as the line
+    is what makes the probabilities differ from each other at all.
+
+    Picks above TOP_PICK_MAX_PROBABILITY are dropped. That region is where the
+    model is measurably unreliable, and it is also where a naive "highest
+    confidence" list would put everything - the two facts together are why
+    this ranks by gap rather than by probability.
+    """
+    sport = _league_or_400(league)
+    matchups = get_schedule(league=league, days=days, db=db)
+    picks: List[TopPick] = []
+
+    for matchup in matchups:
+        # A finished game has nothing left to bet.
+        if matchup.home_score is not None:
+            continue
+        label = f"{matchup.away_team_abbr} @ {matchup.home_team_abbr}"
+        try:
+            roster = get_matchup_roster(game_id=matchup.game_id, league=league, db=db)
+        except HTTPException:
+            continue
+
+        for player in [*roster.home_players, *roster.away_players]:
+            # Starters only. A fourth receiver's projection is mostly noise and
+            # would flood the list.
+            if not player.is_primary:
+                continue
+
+            opponent_id = (
+                matchup.away_team_id if player.is_home else matchup.home_team_id
+            )
+            if opponent_id is None:
+                continue
+
+            if sport == Sport.BASKETBALL:
+                markets = NBA_TOP_PICK_MARKETS
+            else:
+                group = NFL_POSITION_GROUP.get((player.position or "").upper(), "")
+                markets = TOP_PICK_MARKETS.get(group, [])
+
+            for prop in markets:
+                try:
+                    if sport == Sport.BASKETBALL:
+                        proj = get_player_projection(
+                            db, player.id, opponent_id, prop, player.is_home
+                        )
+                    else:
+                        proj = get_nfl_player_projection(
+                            db, str(player.id), opponent_id, prop, player.is_home
+                        )
+                except Exception:
+                    continue
+
+                projected = projection_field(proj, "projected_stat")
+                recent = projection_field(proj, "analysis", "recent_avg")
+                upper = projection_field(proj, "upper_bound")
+                if projected is None or recent is None or upper is None:
+                    continue
+
+                # upper_bound is projected + sd, so this recovers sd without
+                # the engines having to expose it.
+                sd = upper - projected
+                if sd <= 0 or recent <= 0:
+                    continue
+
+                line = _half_point(recent)
+                if line <= 0:
+                    continue
+
+                gap_sds = (projected - line) / sd
+                if abs(gap_sds) < TOP_PICK_MIN_GAP_SDS:
+                    continue
+
+                direction = "OVER" if projected > line else "UNDER"
+                probability = round(
+                    hit_probability(projected, sd, line, direction,
+                                    market=prop) * 100
+                )
+                if probability > TOP_PICK_MAX_PROBABILITY:
+                    continue
+
+                picks.append(TopPick(
+                    league=league,
+                    game_id=matchup.game_id,
+                    game_date=matchup.game_date,
+                    matchup=label,
+                    player_id=player.id,
+                    player_name=player.name,
+                    position=player.position,
+                    team_abbr=player.team_abbr,
+                    is_home=player.is_home,
+                    opponent_team_id=opponent_id,
+                    prop=prop,
+                    line=line,
+                    direction=direction,
+                    projected=round(projected, 1),
+                    recent_avg=round(recent, 1),
+                    gap_sds=round(gap_sds, 2),
+                    probability=probability,
+                ))
+
+    picks.sort(key=lambda p: abs(p.gap_sds), reverse=True)
+    return picks[:limit]
 
 
 @app.get("/nfl/data-status")

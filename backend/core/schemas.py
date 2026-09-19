@@ -156,3 +156,43 @@ class Likelihood(BaseModel):
     percentage: int
     text: str
 
+
+
+class TopPick(BaseModel):
+    """
+    One ranked suggestion for the Top Picks screen.
+
+    `probability` is the model's own hit rate for this side at `line`. It is
+    NOT an edge against a sportsbook - there is no odds feed yet, so there is
+    no book price to subtract. The field names say so deliberately.
+
+    `line` is the player's recent average, rounded to a half point. That is a
+    stand-in for where a book would post: sportsbook props track recent form
+    closely, so the gap between the model's projection and recent form is a
+    proxy for the gap between the model and the market. When the odds feed
+    lands, `line` becomes the real posted number and `probability` minus the
+    book's implied probability becomes a true edge, with nothing else in this
+    shape needing to change.
+    """
+    league: str
+    game_id: int
+    game_date: Optional[date] = None
+    matchup: str
+
+    player_id: Union[int, str]
+    player_name: str
+    position: Optional[str] = None
+    team_abbr: Optional[str] = None
+    is_home: bool
+    opponent_team_id: Optional[int] = None
+
+    prop: str
+    line: float
+    direction: str
+    projected: float
+    recent_avg: float
+    # How far the projection sits from recent form, in sd units. This is what
+    # the list is ranked by - the model disagreeing with the naive read is the
+    # closest thing to an edge that exists without book prices.
+    gap_sds: float
+    probability: int

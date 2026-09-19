@@ -9,6 +9,7 @@ import ProtectedRoute from "./components/ProtectedRoute.jsx";
 
 import ProjectionPage from "./pages/ProjectionPage.jsx";
 import MatchupsPage from "./pages/MatchupsPage.jsx";
+import TopPicksPage from "./pages/TopPicksPage.jsx";
 import MatchupPage from "./pages/MatchupPage.jsx";
 import BetHistoryPage from "./pages/BetHistoryPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
@@ -18,6 +19,10 @@ import { useAuth } from "./contexts/AuthContext.jsx";
 
 const PAGE_META = {
   "/": { title: "Matchups", subtitle: "This week's games — pick one to build props" },
+  "/top-picks": {
+    title: "Top Picks",
+    subtitle: "Where the model most disagrees with recent form",
+  },
   "/projections": { title: "Projections", subtitle: "Single player or team lookup" },
   "/history": { title: "Bet History", subtitle: "Every prop you've tracked" },
   "/settings": { title: "Settings", subtitle: "Preferences and account" },
@@ -84,6 +89,14 @@ function Shell({ league, setLeague }) {
               element={
                 <ErrorBoundary>
                   <MatchupPage />
+                </ErrorBoundary>
+              }
+            />
+            <Route
+              path="/top-picks"
+              element={
+                <ErrorBoundary>
+                  <TopPicksPage league={league} />
                 </ErrorBoundary>
               }
             />
