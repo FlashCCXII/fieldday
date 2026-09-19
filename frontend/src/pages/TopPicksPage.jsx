@@ -168,6 +168,12 @@ export default function TopPicksPage({ league }) {
               {isFetching ? (
                 <span className="text-2xs text-subtle">Updating…</span>
               ) : null}
+              {/* Which slate this is. The list is scoped to one game week, so
+                  saying which one is the difference between "these are the
+                  picks" and "these are the picks for a week I have to infer". */}
+              {picks[0]?.week != null ? (
+                <Badge>Week {picks[0].week}</Badge>
+              ) : null}
               <Badge>{league.toUpperCase()}</Badge>
             </div>
           </div>

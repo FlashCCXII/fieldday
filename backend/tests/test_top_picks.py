@@ -161,6 +161,50 @@ check("receivers get no passing markets",
       wr_props & {"PASSING_YARDS", "PASSING_TDS"}, set())
 
 
+# === 8. Only the current game week ==========================================
+print("--- one week at a time ---")
+# An eight-day window crosses a Tuesday and picks up TWO NFL weeks. Ranking
+# them together mixes this Sunday with next, and the older week's picks sit at
+# the top going stale.
+db.add(NFLGame(id=901, game_id_str="wk12", season=2026, week=12,
+               game_date=KICKOFF + timedelta(days=7),
+               home_team_abbr="DEN", away_team_abbr="KC"))
+db.commit()
+
+wide = api.get_top_picks(league="nfl", db=db, days=30, limit=50)
+check("a later week is excluded even when inside the window",
+      {p.game_id for p in wide}, {900})
+
+# And once this week is played, the list should move on rather than empty out.
+db.query(NFLGame).filter(NFLGame.id == 900).update(
+    {"home_score": 21, "away_score": 17})
+db.commit()
+after = api.get_top_picks(league="nfl", db=db, days=30, limit=50)
+check("after this week finishes, the next one is used",
+      {p.game_id for p in after} <= {901}, True)
+
+from main import _current_slate
+from core.models import Sport as _Sport
+
+
+class _M:
+    def __init__(self, gid, week, day, score=None):
+        self.game_id, self.week, self.game_date, self.home_score = gid, week, day, score
+
+
+# The earliest UNPLAYED week, not the smallest number present - a window opened
+# on a Monday still holds the tail of the current week.
+mixed = [_M(1, 11, TODAY - timedelta(days=1), 24), _M(2, 11, TODAY), _M(3, 12, TODAY + timedelta(days=7))]
+check("played games never define the week",
+      {m.game_id for m in _current_slate(mixed, _Sport.FOOTBALL)}, {2})
+
+# NBA has no weeks; a slate means tonight.
+nba = [_M(10, None, TODAY), _M(11, None, TODAY), _M(12, None, TODAY + timedelta(days=1))]
+check("NBA scopes to the next date instead",
+      {m.game_id for m in _current_slate(nba, _Sport.BASKETBALL)}, {10, 11})
+check("an empty slate is handled", _current_slate([], _Sport.FOOTBALL), [])
+
+
 print(f"\n{'=' * 60}")
 for name, got, want in FAIL:
     print(f"FAIL  {name}\n        got {got!r}, want {want!r}")

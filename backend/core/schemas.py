@@ -177,6 +177,8 @@ class TopPick(BaseModel):
     league: str
     game_id: int
     game_date: Optional[date] = None
+    # NFL only - NBA has no week structure, so the page falls back to the date.
+    week: Optional[int] = None
     matchup: str
 
     player_id: Union[int, str]

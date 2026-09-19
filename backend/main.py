@@ -883,6 +883,44 @@ def _half_point(value: float) -> float:
     return round(value * 2) / 2
 
 
+def _current_slate(matchups, sport):
+    """
+    Narrow a look-ahead window to the slate being played NOW.
+
+    The window is a blunt instrument: eight days of NFL spans two week numbers
+    every time it crosses a Tuesday, so the list would mix this Sunday's games
+    with next Sunday's and rank them together. Nobody is betting both at once,
+    and the older week's picks are the stale ones that would sit at the top by
+    the time the week turned over.
+
+    NFL has an explicit week number, so use it - the EARLIEST week still
+    unplayed, not the smallest number present, because a window opened on a
+    Monday still contains the tail of the current week alongside the start of
+    the next.
+
+    NBA has no weeks. Games run most nights and a "slate" means tonight, so it
+    scopes to the first date with unplayed games instead. Using a week there
+    would be inventing a concept the sport doesn't have.
+    """
+    unplayed = [m for m in matchups if m.home_score is None]
+    if not unplayed:
+        return []
+
+    if sport == Sport.FOOTBALL:
+        weeks = [m.week for m in unplayed if m.week is not None]
+        if weeks:
+            current = min(weeks)
+            return [m for m in unplayed if m.week == current]
+        # No week numbers (a schedule that didn't ingest them) - fall back to
+        # the date rule rather than returning everything.
+
+    dates = [m.game_date for m in unplayed if m.game_date is not None]
+    if not dates:
+        return unplayed
+    first = min(dates)
+    return [m for m in unplayed if m.game_date == first]
+
+
 @app.get("/top-picks", response_model=List[TopPick])
 def get_top_picks(
     league: str = Query(..., description="'nba' or 'nfl'"),
@@ -912,6 +950,7 @@ def get_top_picks(
     """
     sport = _league_or_400(league)
     matchups = get_schedule(league=league, days=days, db=db)
+    matchups = _current_slate(matchups, sport)
     picks: List[TopPick] = []
 
     for matchup in matchups:
@@ -987,6 +1026,7 @@ def get_top_picks(
                     league=league,
                     game_id=matchup.game_id,
                     game_date=matchup.game_date,
+                    week=matchup.week,
                     matchup=label,
                     player_id=player.id,
                     player_name=player.name,
