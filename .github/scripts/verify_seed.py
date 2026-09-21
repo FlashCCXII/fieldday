@@ -104,6 +104,36 @@ def main() -> int:
                 if level == "error":
                     failed = True
 
+            # --- Game environment columns -----------------------------------
+            #
+            # Checked because they are the project's signature failure shape:
+            # a column that exists but is entirely NULL. `yards_allowed` sat
+            # empty on every row ever loaded, and the defence sweep returned
+            # byte-identical results for every parameter with nothing saying
+            # why. These feed the environment adjustment the same way.
+            #
+            # A WARNING rather than an error. The schedule only carries a
+            # posted line once a book has priced the game, so a Tuesday run
+            # legitimately finds some of next week's fixtures unpriced - and
+            # the adjustment is identity on those rather than wrong.
+            if sport == "football":
+                for column in ("total_line", "spread_line", "wind"):
+                    try:
+                        populated = conn.execute(text(
+                            f"SELECT COUNT({column}) FROM nfl_games "
+                            "WHERE game_date >= :today"
+                        ), {"today": today}).scalar()
+                    except Exception as e:
+                        print(f"  {column:<13} ERROR {type(e).__name__} - column "
+                              "missing; run the app once to apply migrations")
+                        continue
+                    print(f"  {column:<13} {populated:>8,}  of {upcoming} upcoming")
+                    if upcoming and not populated:
+                        print(f"::warning::{column} is NULL on every upcoming "
+                              "fixture - the environment adjustment is inert. "
+                              "Expected before books post lines; a problem if "
+                              "it persists into game week.")
+
     print("\n" + ("FAILED - see the errors above" if failed else "All checks passed"))
     return 1 if failed else 0
 

@@ -35,10 +35,25 @@ function toHalfPoint(value) {
   return String(Math.round(Number(value) * 2) / 2);
 }
 
+/**
+ * One projection overlay for BOTH players and teams.
+ *
+ * It was player-only, which left team markets stranded: the API returns
+ * `team_props` for every matchup and nothing rendered them, so the only way to
+ * project a team was the separate Projections page - re-selecting the team and
+ * opponent by hand, which is exactly the step the matchup flow exists to
+ * remove.
+ *
+ * `subject` is a player or a team; `mode` says which. Everything downstream -
+ * the summary query, the detail query, the market list, the bet payload -
+ * already had a team path, so this is mostly a matter of not hardcoding
+ * "player".
+ */
 export default function PlayerProjectionPanel({
   open,
   onClose,
-  player,
+  subject: rawSubject,
+  mode = "player",
   matchup,
   league,
   gameId,
@@ -47,12 +62,15 @@ export default function PlayerProjectionPanel({
   onAdd,
   onRemove,
 }) {
+  const player = rawSubject;
+  const isTeam = mode === "team";
   const [selectedProp, setSelectedProp] = useState(null);
   const [line, setLine] = useState("");
   const [debouncedLine, setDebouncedLine] = useState("");
   const [direction, setDirection] = useState("OVER");
 
-  // The player's own side decides who the opponent is and whether they're home.
+  // The subject's own side decides who the opponent is and whether they're
+  // home. Identical for a team - it is the same two fields on the matchup.
   const opponent = useMemo(() => {
     if (!matchup || !player) return null;
     return player.is_home
@@ -78,7 +96,7 @@ export default function PlayerProjectionPanel({
 
   const summary = useProjectionSummary({
     league,
-    mode: "player",
+    mode,
     subject,
     opponent,
     isHome: Boolean(player?.is_home),
@@ -87,7 +105,7 @@ export default function PlayerProjectionPanel({
 
   const detail = useProjectionDetail({
     league,
-    mode: "player",
+    mode,
     subject,
     opponent,
     isHome: Boolean(player?.is_home),
@@ -117,7 +135,7 @@ export default function PlayerProjectionPanel({
   // definition rather than a copy here that can drift out of step.
   const key =
     selectedProp && gameId != null
-      ? selectionKey({ league, gameId, subjectId: player.id, prop: selectedProp })
+      ? selectionKey({ league, gameId, subjectId: player.id, prop: selectedProp, kind: mode })
       : null;
   const alreadyAdded = Boolean(key && selections?.[key]);
 
@@ -137,6 +155,7 @@ export default function PlayerProjectionPanel({
     if (!selectedProp || numericLine == null) return;
     onAdd({
       player,
+      mode,
       prop: selectedProp,
       projected: summary.data?.[selectedProp] ?? null,
       line: String(numericLine),
@@ -151,7 +170,9 @@ export default function PlayerProjectionPanel({
       onClose={onClose}
       title={player.name}
       description={
-        `${player.position ? `${player.position} · ` : ""}${player.team_abbr}` +
+        (isTeam
+          ? "Team markets"
+          : `${player.position ? `${player.position} · ` : ""}${player.team_abbr}`) +
         ` ${player.is_home ? "vs" : "@"} ` +
         `${player.is_home ? matchup.away_team_abbr : matchup.home_team_abbr}`
       }
@@ -170,7 +191,7 @@ export default function PlayerProjectionPanel({
             icon={AlertCircle}
             tone="negative"
             title="No projection available"
-            description="Not enough game history for this player. You can still track a line manually from the roster."
+            description={`Not enough game history for this ${isTeam ? "team" : "player"}. You can still track a line manually from the roster.`}
           />
         ) : (
           <div>

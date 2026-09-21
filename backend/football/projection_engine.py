@@ -31,7 +31,7 @@ from core.projection_math import (
     usage_weights,
     weighted_mean,
 )
-from core import defense
+from core import defense, environment
 
 # --- Player Valid Stats ---
 NFL_VALID_PLAYER_STATS = {
@@ -204,6 +204,68 @@ def nfl_props_for_position(position: str):
     return NFL_PROPS_BY_POSITION.get(group, list(NFL_VALID_PLAYER_STATS.keys()))
 
 
+def cv_corrected_sd(sd: float, projected: float, config) -> float:
+    """
+    Adjust the predictive sd by how VOLATILE the player looks, not just by a
+    flat multiplier.
+
+    What the measurement says (RECEIVING_YARDS, n=541, walk-forward):
+
+        sd(z) overall             0.805
+        sd(z) steady (low cv)     0.91
+        sd(z) mid                 0.74
+        sd(z) volatile (high cv)  0.74
+
+    z = (actual - projected) / sd, so sd(z) = 1 means the sd was right. Every
+    group is BELOW 1: the sd is too large everywhere, and much too large for
+    volatile players. To land on 1, steady needs about x0.91 and volatile
+    about x0.74.
+
+    That rules out the obvious fix. Shrinking each player's coefficient of
+    variation toward the market mean would RAISE the steady group's sd and
+    push it further from 1 - the correction has to move both groups down,
+    volatile further.
+
+    So the form here is a level term and a slope term:
+
+        sd' = sd * cv_level * (cv_ref / cv) ** cv_slope
+
+    cv_slope = 0 reduces to a flat multiplier (the current behaviour when
+    cv_level is 1.0 too). Positive cv_slope pulls high-cv players down harder,
+    which is the shape the table above asks for.
+
+    DELIBERATELY NOT FITTED HERE. Four previous attempts on this market -
+    busts, compounding, a too-small sd, and player heterogeneity - each looked
+    obviously right and each was wrong. The parameters are exposed so
+    `analysis/backtest.py --sweep` decides the values and the paired bootstrap
+    decides whether it is worth keeping at all. Defaults are the identity, so
+    this is inert until a sweep says otherwise.
+
+    It also has to beat an awkward fact: the sweep currently prefers HIGHER
+    sd_inflation (1.50 scores better than 1.35 on calibration error), because
+    calErr is n-weighted and the populous buckets are the low-probability
+    ones. A correction that fixes the top buckets while spoiling those will
+    look worse on the headline number and still be the right change - which is
+    why the per-bucket table matters more than calErr here.
+    """
+    level = getattr(config, "cv_level", 1.0) or 1.0
+    slope = getattr(config, "cv_slope", 0.0) or 0.0
+    if level == 1.0 and slope == 0.0:
+        return sd
+    if sd <= 0 or projected <= 0:
+        return sd
+
+    reference = getattr(config, "cv_reference", 0.0) or 0.0
+    adjusted = sd * level
+    if slope and reference > 0:
+        cv = sd / projected
+        if cv > 0:
+            adjusted *= (reference / cv) ** slope
+    # Never let the correction collapse the interval or blow it up - both
+    # would be worse than the flat multiplier it replaces.
+    return max(sd * 0.4, min(sd * 2.0, adjusted))
+
+
 @dataclass(frozen=True)
 class NFLProjectionConfig:
     recent_games: int = 10          # ~half a season
@@ -234,6 +296,86 @@ class NFLProjectionConfig:
     # NFL needing more widening than NBA matches a 17-game season with higher
     # per-game variance.
     sd_inflation: float = 1.35
+
+    # --- cv-dependent sd correction (see cv_corrected_sd) -----------------
+    #
+    # Identity by default: 1.0 / 0.0 leaves the sd exactly as sd_inflation
+    # made it. These exist so the backtest can decide the shape rather than
+    # me asserting it - the last four confident diagnoses on this market were
+    # all wrong, so this one ships only if the paired bootstrap says so.
+    # MEASURED AND NOT SHIPPED. Left at the identity deliberately.
+    #
+    # `--cv-sweep` on 800 games, RECEIVING_YARDS and RUSHING_YARDS:
+    #
+    #   slope 0.25  fixed the residuals it was built to fix -
+    #               sd(z) 0.894 -> 0.972, and the cv split flattened from
+    #               0.91/0.74/0.74 to 1.00/0.89/1.00
+    #   slope 0.25  did NOT fix the 80-100% buckets, which were the reason
+    #               for building it: -9.2 / -11.2 became -9.2 / -9.3
+    #   calErr      3.21 -> 2.97 and 3.07 -> 2.91. Small, consistent in
+    #               direction, and with no significance test behind it.
+    #
+    # So the variance scale was genuinely mis-set and is now measurably
+    # better, and the top buckets are still broken - which means they were
+    # never a variance-scale problem. Shipping a knob for a 0.2 calErr gain
+    # while the target metric sits unmoved is how a project accumulates
+    # settings nobody can justify later.
+    #
+    # slope 0.25 is a real candidate. Revisit once the environment layer
+    # lands, when the projections themselves have changed and this can be
+    # re-measured against a model that is actually different.
+    cv_level: float = 1.0
+    cv_slope: float = 0.0
+    # Reference coefficient of variation. 0.79 is the de-inflated sd/mean the
+    # RECEIVING_YARDS backtest implies (sigma ~20.7 against a mean of 26.2),
+    # used as the pivot the slope rotates around - a player at exactly this
+    # cv is unaffected by the slope term.
+    cv_reference: float = 0.79
+
+    # --- Game environment (core/environment.py) ---------------------------
+    #
+    # MEASURED AND NOT SHIPPED. Left at 0.0 - the identity.
+    #
+    # `--environment-sweep`, 800 games, walk-forward, paired bootstrap against
+    # the live config:
+    #
+    #                    RECEIVING dMAE    P      RUSHING dMAE    P
+    #   implied 0.25          +0.034     0.27        -0.020     0.58
+    #   implied 0.50          +0.121     0.15        +0.001     0.51
+    #   implied 0.75          +0.195     0.11        +0.067     0.38
+    #   implied 1.00          +0.281     0.07        +0.086     0.38
+    #
+    # Every config is noise, and on receiving yards the sign is consistently
+    # WRONG - accuracy degrades monotonically as the weight rises.
+    #
+    # calErr looked more promising (3.19 -> 2.46 on receiving at weight 0.75)
+    # but is not monotonic in either market, and the two disagree about where
+    # the optimum sits. A real effect moves one way as the weight increases;
+    # that is five samples of noise.
+    #
+    # WIND had literally no effect - byte-identical to the baseline. Either
+    # too few games clear the 15mph threshold in this sample, or the game
+    # lookup is missing (see _environment_multipliers, which resolves the
+    # fixture through the player's CURRENT team - wrong for anyone who has
+    # since moved). Worth a diagnostic before concluding wind does not matter.
+    #
+    # This was the change with the best mechanism - the first input describing
+    # a game before it is played - and it joins shrinkage, recency decay,
+    # per-minute rates, role weighting and the cv correction. The honest read
+    # is that this model is near its ceiling on box-score inputs: MAE 20.09
+    # against a noise floor of 17.71.
+    #
+    # Kept rather than deleted because the plumbing is correct and tested, and
+    # because the null result is worth preserving - the next person to think
+    # "surely Vegas totals would help" can read this instead of rebuilding it.
+    w_environment: float = 0.0
+    environment_clip_low: float = 0.85
+    environment_clip_high: float = 1.20
+    # Wind suppression of passing. Separate weight because it applies to a
+    # different set of markets and could plausibly help while the implied-total
+    # term does nothing, or the reverse.
+    w_wind: float = 0.0
+    wind_threshold: float = 15.0
 
     # --- Player movement / role change ------------------------------------
     #
@@ -401,6 +543,75 @@ def _defense_multiplier(db: Session, opponent_team_id: int, stat_col: str, as_of
     return factor, len(allowed)
 
 
+def _environment_multipliers(db: Session, player_id: str, opponent_team_id: int,
+                             is_home: bool, stat_col: str, as_of,
+                             config: NFLProjectionConfig):
+    """
+    (environment, wind) multipliers for the game being projected.
+
+    Both default to 1.0 - no configured weight, no posted line, or a market
+    that shouldn't scale all return the identity.
+
+    Finding the game
+    ----------------
+    `as_of` IS the game date during a backtest, so the fixture is looked up by
+    (date, the two teams) rather than by "the player's next game". That keeps
+    the walk-forward discipline intact: the row found is the one being
+    predicted, and only its PRE-GAME columns are read.
+
+    In live use as_of is None and the next unplayed fixture between the two
+    sides is used instead.
+    """
+    if not (config.w_environment or config.w_wind):
+        return 1.0, 1.0
+    if not (environment.scales_with_environment(stat_col)
+            or environment.scales_with_wind(stat_col)):
+        return 1.0, 1.0
+
+    team_abbr = db.query(NFLPlayer.team_abbr).filter(NFLPlayer.id == player_id).scalar()
+    opponent_abbr = db.query(NFLTeam.team_abbr).filter(
+        NFLTeam.id == opponent_team_id).scalar()
+    if not team_abbr or not opponent_abbr:
+        return 1.0, 1.0
+
+    home_abbr = team_abbr if is_home else opponent_abbr
+    away_abbr = opponent_abbr if is_home else team_abbr
+
+    query = db.query(NFLGame).filter(
+        NFLGame.home_team_abbr == home_abbr,
+        NFLGame.away_team_abbr == away_abbr,
+    )
+    if as_of is not None:
+        game = query.filter(NFLGame.game_date == as_of).first()
+    else:
+        game = (
+            query.filter(NFLGame.home_score.is_(None))
+            .order_by(NFLGame.game_date)
+            .first()
+        )
+    if game is None:
+        return 1.0, 1.0
+
+    totals = environment.implied_team_totals(game.total_line, game.spread_line)
+    env_multiplier = 1.0
+    if totals and environment.scales_with_environment(stat_col):
+        home_implied, away_implied = totals
+        implied = home_implied if is_home else away_implied
+        env_multiplier = environment.environment_factor(
+            implied, weight=config.w_environment,
+            clip=(config.environment_clip_low, config.environment_clip_high),
+        )
+
+    wind_multiplier = 1.0
+    if environment.scales_with_wind(stat_col):
+        wind_multiplier = environment.wind_factor(
+            game.wind, game.roof, weight=config.w_wind,
+            threshold=config.wind_threshold,
+        )
+
+    return env_multiplier, wind_multiplier
+
+
 def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, stat_col: str,
                             is_home: bool, as_of=None, config: NFLProjectionConfig = DEFAULT_CONFIG):
     recent = _fetch_recent(db, player_id, config.recent_games, as_of)
@@ -498,7 +709,22 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     )
     projected = max(0.0, projected * defense_multiplier)
 
+    # --- Game environment -------------------------------------------------
+    #
+    # Applied after the defence adjustment and multiplicatively, for the same
+    # reason: it scales the level rather than shifting it, and a team facing a
+    # weak defence in a shootout should get both effects.
+    #
+    # Identity unless a weight is configured AND the game carries a posted
+    # line, so this is inert on any fixture the book hasn't priced and on any
+    # config that hasn't opted in.
+    env_multiplier, wind_multiplier = _environment_multipliers(
+        db, player_id, opponent_team_id, is_home, stat_col, as_of, config
+    )
+    projected = max(0.0, projected * env_multiplier * wind_multiplier)
+
     sd = dispersion(recent_values, fallback_mean=projected) * config.sd_inflation
+    sd = cv_corrected_sd(sd, projected, config)
 
     home_values = [get(s) for s in recent if s.game and s.game.home_team_abbr == team_for(s)]
     away_values = [get(s) for s in recent if s.game and s.game.away_team_abbr == team_for(s)]

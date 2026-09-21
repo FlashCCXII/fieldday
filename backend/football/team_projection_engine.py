@@ -1,7 +1,7 @@
 # Core logic for calculating NFL team projections
 
 import statistics
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import desc, or_
 
 from football.models import NFLTeam, NFLGame, NFLTeamGameStats
@@ -37,10 +37,49 @@ def _team_defense_multiplier(db: Session, opponent_team_id: int, stat_col: str) 
     )
 
 def get_nfl_team_projection_points_only(db: Session, team_id: int, opponent_team_id: int, is_home: bool = True):
-    """Helper function to get team points projection without recursion for betting props"""
+    """
+    Team points projection, without re-entering get_nfl_team_projection.
+
+    Memoised per session. COMBINED_SCORE, SPREAD and MONEYLINE each need both
+    teams' scores, and TEAM_POINTS needs the opponent's - so a summary request
+    asks for the same four numbers eight times over. The underlying data can't
+    change inside one request, so recomputing is pure waste.
+
+    Keyed on the session's identity: a cache that outlived the request would
+    serve yesterday's numbers after a seed, and the seeder runs weekly.
+    """
+    cache = getattr(db, "_points_only_cache", None)
+    if cache is None:
+        cache = {}
+        try:
+            db._points_only_cache = cache
+        except AttributeError:
+            # A session object that won't take attributes - skip caching
+            # rather than fail.
+            cache = None
+    key = (team_id, opponent_team_id, bool(is_home))
+    if cache is not None and key in cache:
+        return cache[key]
+
+    result = _compute_nfl_points_only(db, team_id, opponent_team_id, is_home)
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
+def _compute_nfl_points_only(db: Session, team_id: int, opponent_team_id: int, is_home: bool = True):
     base_query = db.query(NFLTeamGameStats).filter(NFLTeamGameStats.team_id == team_id)
 
-    recent_games = base_query.join(NFLGame).order_by(desc(NFLGame.game_date)).limit(10).all()
+    # joinedload, because the home/away split below reads `s.game.*` on every
+    # row. Without it SQLAlchemy lazy-loads each game one at a time - ten extra
+    # round trips per call, on a call the summary endpoint makes repeatedly.
+    recent_games = (
+        base_query.join(NFLGame)
+        .options(joinedload(NFLTeamGameStats.game))
+        .order_by(desc(NFLGame.game_date))
+        .limit(10)
+        .all()
+    )
     if not recent_games:
         return NFLTeamProjectionResponse(
             projected_stat=0.0,
@@ -210,7 +249,16 @@ def get_nfl_team_projection(db: Session, team_id: int, opponent_team_id: int, pr
 
     base_query = db.query(NFLTeamGameStats).filter(NFLTeamGameStats.team_id == team_id)
 
-    recent_games = base_query.join(NFLGame).order_by(desc(NFLGame.game_date)).limit(10).all()
+    # joinedload, because the home/away split below reads `s.game.*` on every
+    # row. Without it SQLAlchemy lazy-loads each game one at a time - ten extra
+    # round trips per call, on a call the summary endpoint makes repeatedly.
+    recent_games = (
+        base_query.join(NFLGame)
+        .options(joinedload(NFLTeamGameStats.game))
+        .order_by(desc(NFLGame.game_date))
+        .limit(10)
+        .all()
+    )
     if not recent_games:
         return {"error": f"No recent game data for team {team_id}"}
 
@@ -261,15 +309,34 @@ def get_nfl_team_projection(db: Session, team_id: int, opponent_team_id: int, pr
     stdev = statistics.stdev(recent_values) if len(recent_values) > 1 else 0
     lower, upper = max(0, projected - stdev), projected + stdev
 
-    # Get opponent projected score for team points
+    # Get opponent projected score for team points.
+    #
+    # Via points_only, NOT by re-entering this function. Calling
+    # get_nfl_team_projection(opponent, team, "TEAM_POINTS") made A ask B for
+    # its points, which asked A for its points, which asked B... - infinite
+    # mutual recursion that only stopped when Python hit its recursion limit
+    # around 278 levels down. The bare `except:` below then swallowed the
+    # RecursionError, so it never surfaced as anything but slowness.
+    #
+    # Measured cost: TEAM_POINTS alone issued 3,894 queries out of the 4,123
+    # a full team summary took. Against Render's Postgres, at roughly 40ms a
+    # round trip, that is about two and a half minutes for one screen.
+    #
+    # points_only exists precisely for this - the COMBINED_SCORE / SPREAD /
+    # MONEYLINE branch above already uses it, with a comment saying "avoid
+    # recursion". This path just never got the same treatment.
     opponent_projected_score = None
     if prop_type.upper() == "TEAM_POINTS":
         try:
-            opponent_points_proj = get_nfl_team_projection(db, opponent_team_id, team_id, "TEAM_POINTS", not is_home)
-            if hasattr(opponent_points_proj, 'projected_stat'):
+            opponent_points_proj = get_nfl_team_projection_points_only(
+                db, opponent_team_id, team_id, not is_home
+            )
+            if hasattr(opponent_points_proj, "projected_stat"):
                 opponent_projected_score = opponent_points_proj.projected_stat
-        except:
-            pass
+        except Exception as exc:
+            # Narrowed from a bare `except:`, which caught the RecursionError
+            # above and turned a hard failure into a silent slow one.
+            print(f"  (opponent points projection failed: {type(exc).__name__}: {exc})")
 
     # Calculate likelihood if line and direction are provided
     likelihood = None

@@ -30,7 +30,8 @@ import { useTrackBets } from "../hooks/useBets.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { cn } from "../utils/cn.js";
 
-function RosterColumn({ title, subtitle, players, showAll, selectionsByPlayer, onOpenPlayer }) {
+function RosterColumn({ title, subtitle, players, showAll, selectionsByPlayer,
+                       onOpenPlayer, onOpenTeam, teamSelectionCount }) {
   // `is_primary` is decided server-side because the rule differs by sport -
   // top N per position group in the NFL, top of the rotation by minutes in the
   // NBA. Both lists come down in one response, so the toggle is instant and
@@ -40,12 +41,36 @@ function RosterColumn({ title, subtitle, players, showAll, selectionsByPlayer, o
 
   return (
     <Card className="overflow-hidden">
-      <div className="border-b border-line px-4 py-3">
-        <h2 className="text-sm font-semibold text-content">{title}</h2>
-        <p className="text-xs text-subtle">
-          {subtitle}
-          {hidden > 0 ? ` · ${hidden} more hidden` : ""}
-        </p>
+      <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="truncate text-sm font-semibold text-content">{title}</h2>
+          <p className="text-xs text-subtle">
+            {subtitle}
+            {hidden > 0 ? ` · ${hidden} more hidden` : ""}
+          </p>
+        </div>
+        {/* Team markets live here rather than on a separate screen. The API
+            has always returned team_props for the matchup; nothing rendered
+            them, so projecting a team meant going to the Projections page and
+            re-entering both teams by hand - the exact step this flow removes
+            for players. */}
+        {onOpenTeam ? (
+          <button
+            type="button"
+            onClick={onOpenTeam}
+            className={cn(
+              "shrink-0 rounded-md border border-line px-2.5 py-1.5 text-2xs font-semibold",
+              "uppercase tracking-wider text-subtle transition-colors",
+              "hover:border-line-strong hover:bg-elevated hover:text-content",
+              "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            )}
+          >
+            Team props
+            {teamSelectionCount ? (
+              <span className="ml-1 text-accent">({teamSelectionCount})</span>
+            ) : null}
+          </button>
+        ) : null}
       </div>
 
       {visible.length ? (
@@ -84,7 +109,9 @@ export default function MatchupPage() {
   // this component and silently threw the user's selections away.
   const slip = useBetSlip();
   const [showAll, setShowAll] = useState(false);
-  const [activePlayer, setActivePlayer] = useState(null);
+  // One overlay, two kinds of subject. `activeSubject` carries the mode with
+  // it so the panel never has to guess from the shape of the object.
+  const [activeSubject, setActiveSubject] = useState(null);
   const [submitError, setSubmitError] = useState(null);
   const [confirmation, setConfirmation] = useState(null);
 
@@ -103,7 +130,7 @@ export default function MatchupPage() {
     const player = [...data.home_players, ...data.away_players].find(
       (p) => String(p.id) === String(wanted)
     );
-    if (player) setActivePlayer(player);
+    if (player) setActiveSubject({ mode: "player", subject: player });
     const next = new URLSearchParams(searchParams);
     next.delete("player");
     next.delete("prop");
@@ -116,6 +143,9 @@ export default function MatchupPage() {
     const map = new Map();
     for (const s of slip.list) {
       if (s.league !== league || String(s.gameId) !== String(gameId)) continue;
+      // Team rows have their own counter on the column header; counting them
+      // here would light up whichever player happens to share the id.
+      if (s.kind === "team") continue;
       const key = String(s.subjectId);
       if (!map.has(key)) map.set(key, new Set());
       map.get(key).add(s.prop);
@@ -123,7 +153,31 @@ export default function MatchupPage() {
     return map;
   }, [slip.list, league, gameId]);
 
-  const handleAdd = ({ player, prop, projected, line, direction, opponentTeamId }) => {
+  const teamSelectionCounts = useMemo(() => {
+    const counts = new Map();
+    for (const s of slip.list) {
+      if (s.league !== league || String(s.gameId) !== String(gameId)) continue;
+      if (s.kind !== "team") continue;
+      counts.set(String(s.subjectId), (counts.get(String(s.subjectId)) || 0) + 1);
+    }
+    return counts;
+  }, [slip.list, league, gameId]);
+
+  // A team is a projection subject exactly like a player: it has an id, a
+  // name, and a side of the fixture. Built here from the matchup rather than
+  // fetched, because the schedule already carries everything needed.
+  const teamSubject = (isHome) =>
+    matchup
+      ? {
+          id: isHome ? matchup.home_team_id : matchup.away_team_id,
+          name: isHome ? matchup.home_team_name : matchup.away_team_name,
+          team_id: isHome ? matchup.home_team_id : matchup.away_team_id,
+          team_abbr: isHome ? matchup.home_team_abbr : matchup.away_team_abbr,
+          is_home: isHome,
+        }
+      : null;
+
+  const handleAdd = ({ player, mode = "player", prop, projected, line, direction, opponentTeamId }) => {
     setSubmitError(null);
     slip.add({
       // Everything needed to submit, price and navigate back to this pick
@@ -134,6 +188,9 @@ export default function MatchupPage() {
       matchupLabel: matchup
         ? `${matchup.away_team_name} at ${matchup.home_team_name}`
         : null,
+      // `kind` decides which id field the bet payload uses on submit. Without
+      // it a team prop would be posted as a player id and rejected.
+      kind: mode,
       subjectId: player.id,
       subjectName: player.name,
       teamId: player.team_id,
@@ -158,9 +215,21 @@ export default function MatchupPage() {
       direction: s.direction,
       is_home: s.isHome,
       opponent_team_id: s.opponentTeamId,
+      // A team bet carries a TEAM id, not a player id. The two are separate
+      // columns on `bets` and the API rejects a payload naming neither.
       ...(s.league === "nba"
-        ? { basketball_player_id: Number(s.subjectId), basketball_game_id: Number(s.gameId) }
-        : { nfl_player_id: String(s.subjectId), nfl_game_id: Number(s.gameId) }),
+        ? {
+            basketball_game_id: Number(s.gameId),
+            ...(s.kind === "team"
+              ? { basketball_team_id: Number(s.subjectId) }
+              : { basketball_player_id: Number(s.subjectId) }),
+          }
+        : {
+            nfl_game_id: Number(s.gameId),
+            ...(s.kind === "team"
+              ? { nfl_team_id: Number(s.subjectId) }
+              : { nfl_player_id: String(s.subjectId) }),
+          }),
     }));
 
     try {
@@ -228,8 +297,8 @@ export default function MatchupPage() {
             {matchup.away_team_name} at {matchup.home_team_name}
           </h1>
           <p className="mt-1 text-xs text-subtle">
-            Tap a player for their full projection. Home and away come from the
-            schedule.
+            Tap a player for their full projection, or “Team props” for team
+            markets. Home and away come from the schedule.
           </p>
         </CardBody>
       </Card>
@@ -274,7 +343,11 @@ export default function MatchupPage() {
           players={data.away_players}
           showAll={showAll}
           selectionsByPlayer={selectionsByPlayer}
-          onOpenPlayer={setActivePlayer}
+          onOpenPlayer={(p) => setActiveSubject({ mode: "player", subject: p })}
+          onOpenTeam={() =>
+            setActiveSubject({ mode: "team", subject: teamSubject(false) })
+          }
+          teamSelectionCount={teamSelectionCounts.get(String(matchup.away_team_id))}
         />
         <RosterColumn
           title={matchup.home_team_name || matchup.home_team_abbr}
@@ -282,7 +355,11 @@ export default function MatchupPage() {
           players={data.home_players}
           showAll={showAll}
           selectionsByPlayer={selectionsByPlayer}
-          onOpenPlayer={setActivePlayer}
+          onOpenPlayer={(p) => setActiveSubject({ mode: "player", subject: p })}
+          onOpenTeam={() =>
+            setActiveSubject({ mode: "team", subject: teamSubject(true) })
+          }
+          teamSelectionCount={teamSelectionCounts.get(String(matchup.home_team_id))}
         />
       </div>
 
@@ -315,20 +392,25 @@ export default function MatchupPage() {
             [...data.home_players, ...data.away_players].find(
               (p) => String(p.id) === String(selection.subjectId)
             ) ?? null;
-          if (player) setActivePlayer(player);
+          if (player) setActiveSubject({ mode: "player", subject: player });
         }}
       />
 
       {/* Rendered last so it layers over everything. Selections live in the
           slip context, so dismissing this leaves them exactly as they were. */}
       <PlayerProjectionPanel
-        open={Boolean(activePlayer)}
-        onClose={() => setActivePlayer(null)}
-        player={activePlayer}
+        open={Boolean(activeSubject?.subject)}
+        onClose={() => setActiveSubject(null)}
+        subject={activeSubject?.subject ?? null}
+        mode={activeSubject?.mode ?? "player"}
         matchup={matchup}
         league={league}
         gameId={gameId}
-        propKeys={data.player_props}
+        // Team markets come from a different list on the same response - it
+        // was already being returned and simply never rendered.
+        propKeys={
+          activeSubject?.mode === "team" ? data.team_props : data.player_props
+        }
         selections={slip.selections}
         onAdd={handleAdd}
         onRemove={slip.remove}

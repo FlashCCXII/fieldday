@@ -41,7 +41,41 @@ class NFLGame(Base):
     away_team_abbr = Column(String, ForeignKey("nfl_teams.team_abbr"))
     home_score = Column(Integer)
     away_score = Column(Integer)
-    
+
+    # --- Game environment, from the nflverse schedule ---------------------
+    #
+    # These describe the game BEFORE it is played, which is what makes them
+    # usable as model inputs. Everything else the engine reads is a box score
+    # - a record of what already happened - so this is the first input that
+    # says anything about the game in front of it.
+    #
+    # LEAKAGE WARNING. The source file also carries a `total` column, which is
+    # the FINAL combined score, not the posted line. Seeding that into
+    # `total_line` would let the model see the result it is predicting and
+    # produce a backtest that looks extraordinary and means nothing. Only
+    # `total_line` and `spread_line` are read; see _environment_columns.
+    #
+    # spread_line is from the HOME team's perspective in nflverse, negative
+    # when the home team is favoured. Stored exactly as given and converted at
+    # the point of use, so there is one place to check the sign.
+    spread_line = Column(Float)
+    total_line = Column(Float)
+    home_moneyline = Column(Integer)
+    away_moneyline = Column(Integer)
+
+    # Conditions. `roof` is one of outdoors/dome/closed/open; a dome makes
+    # temp and wind meaningless rather than zero, which is why they stay NULL
+    # rather than being defaulted.
+    roof = Column(String)
+    surface = Column(String)
+    temp = Column(Float)
+    wind = Column(Float)
+
+    # Days since each side's previous game. A Thursday game on four days'
+    # rest is a different proposition from a Sunday on seven.
+    home_rest = Column(Integer)
+    away_rest = Column(Integer)
+
     # Relationships
     player_stats = relationship("NFLPlayerGameStats", back_populates="game")
     team_stats = relationship("NFLTeamGameStats", back_populates="game")

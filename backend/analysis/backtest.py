@@ -37,6 +37,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+from analysis.error_concentration import (  # noqa: E402
+    concentration_verdict,
+    error_concentration,
+)
 from database.db_updater import SessionLocal, engine  # noqa: E402
 from database.schema_migrations import run_migrations  # noqa: E402
 from basketball.models import Game, PlayerGameStats  # noqa: E402
@@ -386,10 +390,37 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
                 above = sum(1 for v in z if v > thresh) / len(z)
                 tails[thresh] = (below, above)
 
+            # ERROR CONCENTRATION - is the MAE driven by a few blown-up games,
+            # or is it spread evenly across ordinary ones?
+            #
+            # This is the question "the model is accurate except on outlier
+            # games" actually asks, and neither MAE nor the tail table answers
+            # it directly. MAE is an average, so it cannot say whether it is
+            # made of many small errors or a few enormous ones; the tail table
+            # counts extreme residuals but says nothing about how much of the
+            # total error they own.
+            #
+            # Measured in real units (yards, receptions) rather than z,
+            # because the claim is about real accuracy. The benchmark is a
+            # plain normal, where by construction there is NO outlier problem:
+            # its worst 5% own ~15% of total error, worst 10% ~26%, worst 25%
+            # ~51%. A genuinely outlier-driven process (tight core, rare
+            # blowups) runs closer to 32% / 42% / 63%.
+            #
+            # Near the normal's numbers means the errors are ordinarily
+            # spread, and there is no outlier subpopulation to go and model -
+            # the error is the irreducible week-to-week variance of the sport.
+            # Well above them means there IS a distinct failure mode worth
+            # hunting, and the games in it can be pulled out and inspected.
+            # Lives in analysis/error_concentration.py, not inline here, so it
+            # can be unit-tested without a database. See that module.
+            concentration = error_concentration(errors)
+
             residuals = {"n": len(z), "mean": z_mean, "sd": z_sd,
                          "skew": m3, "kurtosis": m4, "by_size": by_size, "by_cv": by_cv,
                          "max_abs_z": extreme,
                          "kurt_from_max": (extreme ** 4) / len(z),
+                         "concentration": concentration,
                          "tails": tails}
 
     total_n = sum(d["n"] for d in calibration.values())
@@ -495,6 +526,18 @@ def print_residuals(result):
             print("    ::warning:: one sample drives most of the kurtosis - "
                   "check it isn't a near-zero projection before concluding "
                   "the tails are fat.")
+
+    if r.get("concentration"):
+        print("    error concentration - who owns the MAE:")
+        print(f"      {'worst':>10}{'share of error':>16}{'a normal':>11}"
+              f"{'MAE without them':>19}")
+        for pct in sorted(r["concentration"]):
+            c = r["concentration"][pct]
+            print(f"      {pct * 100:>9.0f}%{c['share']:>15.0f}%"
+                  f"{c['normal']:>10.0f}%{c['mae_without']:>18.2f}")
+        verdict = concentration_verdict(r["concentration"])
+        if verdict:
+            print(f"      ^ {verdict}")
 
     if r.get("tails"):
         print("    tail mass, each side separately (kurtosis cannot see this):")
@@ -653,12 +696,67 @@ NFL_SWEEP = [
     ("sd inflation 1.50", NFLProjectionConfig(sd_inflation=1.50)),
 ]
 
+# The game-environment layer, ISOLATED.
+#
+# Control is the live config, so "no environment" IS today's model and every
+# row below changes exactly one thing. Same discipline as NFL_CV_SWEEP, and
+# for the same reason: scored against the full NFL_SWEEP baseline the
+# bootstrap would be answering a question about decay and weights too.
+NFL_ENVIRONMENT_SWEEP = [
+    ("no environment (current default)", NFLProjectionConfig()),
+    # Implied team total only, at increasing weight. 1.0 is the full points
+    # ratio - almost certainly too strong, since some of a high total's points
+    # come from field position rather than extra volume.
+    ("implied total 0.25", NFLProjectionConfig(w_environment=0.25)),
+    ("implied total 0.50", NFLProjectionConfig(w_environment=0.50)),
+    ("implied total 0.75", NFLProjectionConfig(w_environment=0.75)),
+    ("implied total 1.00", NFLProjectionConfig(w_environment=1.00)),
+    # Wind only, to see whether it stands up on its own. It touches far fewer
+    # games than the implied total, so a real effect could be swamped when
+    # the two are measured together.
+    ("wind only 1.00", NFLProjectionConfig(w_wind=1.00)),
+    # Both.
+    ("implied 0.50 + wind", NFLProjectionConfig(w_environment=0.50, w_wind=1.0)),
+    ("implied 0.75 + wind", NFLProjectionConfig(w_environment=0.75, w_wind=1.0)),
+]
+
+
+# The cv-dependent sd correction, ISOLATED.
+#
+# Kept as its own list so `--cv-sweep` compares it against the current default
+# and nothing else. Mixed into NFL_SWEEP it would be scored against a baseline
+# that also differs in half_life, w_opponent and sd_inflation, and the paired
+# bootstrap would be answering a different question than the one asked.
+#
+# The control is the live config, so "no correction" here IS today's model.
+# Everything below changes exactly one thing relative to it.
+NFL_CV_SWEEP = [
+    ("no correction (current default)", NFLProjectionConfig()),
+    # Level only - a flat multiplier on top of sd_inflation. This is the
+    # "sd is simply too big" hypothesis: sd(z) was 0.805 overall.
+    ("level 0.90", NFLProjectionConfig(cv_level=0.90)),
+    ("level 0.80", NFLProjectionConfig(cv_level=0.80)),
+    # Slope only - pull high-cv players' sd down harder than low-cv ones.
+    # This is the "volatile players are the over-estimated ones" hypothesis:
+    # sd(z) was 0.91 steady against 0.74 volatile.
+    ("slope 0.25", NFLProjectionConfig(cv_slope=0.25)),
+    ("slope 0.50", NFLProjectionConfig(cv_slope=0.50)),
+    # Both, which is what the measured table actually asks for - every group
+    # needs to come down, volatile further.
+    ("level 0.90 + slope 0.25", NFLProjectionConfig(cv_level=0.90, cv_slope=0.25)),
+    ("level 0.90 + slope 0.50", NFLProjectionConfig(cv_level=0.90, cv_slope=0.50)),
+    ("level 0.80 + slope 0.25", NFLProjectionConfig(cv_level=0.80, cv_slope=0.25)),
+    ("level 0.80 + slope 0.50", NFLProjectionConfig(cv_level=0.80, cv_slope=0.50)),
+]
+
 LEAGUES = {
     "nba": dict(stats=VALID_STATS, sweep=SWEEP, role_sweep=ROLE_SWEEP_NBA,
                 defense_sweep=DEFENSE_SWEEP_NBA, default=ProjectionConfig(),
                 project=project_player_stat, default_stat="pts"),
     "nfl": dict(stats=NFL_VALID_PLAYER_STATS, sweep=NFL_SWEEP, role_sweep=ROLE_SWEEP_NFL,
-                defense_sweep=DEFENSE_SWEEP_NFL, default=NFLProjectionConfig(),
+                defense_sweep=DEFENSE_SWEEP_NFL, cv_sweep=NFL_CV_SWEEP,
+                environment_sweep=NFL_ENVIRONMENT_SWEEP,
+                default=NFLProjectionConfig(),
                 project=project_nfl_player_stat, default_stat="RECEIVING_YARDS"),
 }
 
@@ -675,6 +773,17 @@ def main():
                              "full population - every game has an opponent.")
     parser.add_argument("--role-sweep", action="store_true",
                         help="Sweep the player-movement / role-change parameters.")
+    parser.add_argument("--environment-sweep", action="store_true",
+                        dest="environment_sweep",
+                        help="Isolate the game-environment layer (implied team "
+                             "total, wind) against the CURRENT default. Needs a "
+                             "reseed first - the columns arrive empty.")
+    parser.add_argument("--cv-sweep", action="store_true", dest="cv_sweep",
+                        help="Isolate the cv-dependent sd correction against "
+                             "the CURRENT default, changing nothing else. The "
+                             "full --sweep compares against an old baseline "
+                             "that also differs in decay and weights, which "
+                             "answers a different question.")
     parser.add_argument("--empirical", action="store_true",
                         help="Price with the fitted residual curve from "
                              "data/residual_fits.json instead of the Gamma. "
@@ -747,7 +856,17 @@ def main():
             stat_col = league["stats"][stat_key]
             print(f"\n=== {stat_key.upper()} ===")
 
-            if args.defense_sweep:
+            if args.environment_sweep:
+                configs = league.get("environment_sweep")
+                if not configs:
+                    print("  (no environment sweep defined for this league)")
+                    continue
+            elif args.cv_sweep:
+                configs = league.get("cv_sweep")
+                if not configs:
+                    print("  (no cv sweep defined for this league)")
+                    continue
+            elif args.defense_sweep:
                 configs = league["defense_sweep"]
             elif args.role_sweep:
                 configs = league["role_sweep"]
@@ -786,11 +905,33 @@ def main():
 
             if len(results) > 1:
                 maes = {round(r["mae"], 4) for r in results}
+                cal_errors = {round(r["cal_error"], 4) for r in results
+                              if r.get("cal_error") is not None}
                 if len(maes) == 1:
-                    print("\n  ** Every config produced an IDENTICAL MAE. The parameter "
-                          "being swept is not reaching the projection at all - check "
-                          "for a column that is NULL or a factor stuck at 1.0, rather "
-                          "than concluding the adjustment doesn't help. **")
+                    # Identical MAE is a RED FLAG for most sweeps and the
+                    # EXPECTED result for some. The difference is whether the
+                    # parameter touches the projection or only its spread.
+                    #
+                    # The defence sweep once returned byte-identical MAE for
+                    # every value because the columns it read were NULL - that
+                    # is what this warning is for. But a sweep over sd
+                    # parameters cannot move MAE by construction: MAE is
+                    # |projected - actual| and those parameters leave
+                    # `projected` untouched. Firing here sent me looking for a
+                    # NULL column that didn't exist.
+                    #
+                    # calErr moving proves the parameter IS reaching the model.
+                    if len(cal_errors) > 1:
+                        print("\n  (Identical MAE across configs is expected here - "
+                              "these parameters change the SD, not the projection. "
+                              "calErr varies, so they are reaching the model; judge "
+                              "them on calibration.)")
+                    else:
+                        print("\n  ** Every config produced an IDENTICAL MAE *and* an "
+                              "identical calErr. The parameter being swept is not "
+                              "reaching the model at all - check for a column that is "
+                              "NULL or a factor stuck at 1.0, rather than concluding "
+                              "the adjustment doesn't help. **")
 
                 base = results[0]
                 print(f"\n  Paired bootstrap vs '{base['label']}' "

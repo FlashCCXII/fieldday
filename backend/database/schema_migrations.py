@@ -28,6 +28,20 @@ ADDITIVE_COLUMNS = [
     # NULL means "placed before the two sports agreed on a spread sign", and
     # the resolver refuses to auto-settle those. See Bet.line_basis.
     ("bets", "line_basis", "VARCHAR"),
+    # Game environment from the nflverse schedule. Added here as well as in the
+    # models so the API boots against a database seeded before they existed -
+    # otherwise every game query fails with UndefinedColumn until a reseed.
+    # They arrive EMPTY; only a reseed fills them.
+    ("nfl_games", "spread_line", "DOUBLE PRECISION"),
+    ("nfl_games", "total_line", "DOUBLE PRECISION"),
+    ("nfl_games", "home_moneyline", "INTEGER"),
+    ("nfl_games", "away_moneyline", "INTEGER"),
+    ("nfl_games", "roof", "VARCHAR"),
+    ("nfl_games", "surface", "VARCHAR"),
+    ("nfl_games", "temp", "DOUBLE PRECISION"),
+    ("nfl_games", "wind", "DOUBLE PRECISION"),
+    ("nfl_games", "home_rest", "INTEGER"),
+    ("nfl_games", "away_rest", "INTEGER"),
     # Kicking and target markets. Added here as well as in the seeder so the
     # API can boot against a database seeded before they existed - otherwise
     # every player query fails with UndefinedColumn until a reseed runs.
@@ -103,25 +117,38 @@ def run_migrations(engine) -> None:
     a warning rather than stopping the app from booting, because the most likely
     cause is a database that is briefly unreachable, not a broken schema.
     """
+    # PER-STATEMENT error handling, not one try around the lot.
+    #
+    # With a single wrapper, the FIRST failure aborted everything after it. A
+    # seeder run against a database with no `bets` table would fail on the
+    # first ALTER and silently skip every nfl_games column behind it - and the
+    # symptom lands far away, as `column "spread_line" does not exist` during
+    # an insert, long after the step that was supposed to add it "succeeded".
+    #
+    # Each statement is independent and guarded by IF NOT EXISTS, so there is
+    # no reason for one to stop the next.
+    failures = []
     try:
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-            for table, column, coltype in ADDITIVE_COLUMNS:
-                conn.execute(
-                    text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {coltype}")
-                )
+            statements = [
+                *(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c} {ct}"
+                  for t, c, ct in ADDITIVE_COLUMNS),
+                *(f"ALTER TABLE {t} DROP CONSTRAINT IF EXISTS {c}"
+                  for t, c in DROP_CONSTRAINTS),
+                *INDEXES,
+                # IF NOT EXISTS on ADD VALUE needs Postgres 12+; both Render
+                # and the local docker-compose image are well past that.
+                *(f"ALTER TYPE {t} ADD VALUE IF NOT EXISTS '{v}'"
+                  for t, v in ENUM_VALUES),
+            ]
+            for statement in statements:
+                try:
+                    conn.execute(text(statement))
+                except Exception as exc:  # noqa: BLE001
+                    failures.append((statement, exc))
 
-            for table, constraint in DROP_CONSTRAINTS:
-                conn.execute(
-                    text(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {constraint}")
-                )
-
-            for statement in INDEXES:
-                conn.execute(text(statement))
-
-            # These can fail on a database that already contains duplicates
-            # from before they existed. Report it rather than aborting the rest
-            # of the migration - and say what to do about it, since incremental
-            # seeding stays off until it's resolved.
+            # Separated because this one has a specific, actionable cause: a
+            # database carrying duplicates from before the constraint existed.
             for statement in UNIQUE_INDEXES:
                 try:
                     conn.execute(text(statement))
@@ -130,14 +157,16 @@ def run_migrations(engine) -> None:
                     print("    There are probably duplicate (player, game) rows "
                           "from before this constraint existed.")
                     print("    A full reseed (--full) clears them.")
-
-            for type_name, value in ENUM_VALUES:
-                # IF NOT EXISTS on ADD VALUE needs Postgres 12+; both Render and
-                # the local docker-compose image are well past that.
-                conn.execute(
-                    text(f"ALTER TYPE {type_name} ADD VALUE IF NOT EXISTS '{value}'")
-                )
-
-        print("✅ Schema migrations applied")
     except Exception as e:  # noqa: BLE001 - startup must not be fatal here
-        print(f"⚠️  Schema migration step skipped: {e}")
+        print(f"⚠️  Schema migration step skipped entirely: {e}")
+        return
+
+    if failures:
+        # Named individually. A count alone would not have told me which
+        # column was missing when the insert failed three hundred lines later.
+        print(f"⚠️  {len(failures)} schema statement(s) failed:")
+        for statement, exc in failures[:10]:
+            print(f"    {statement}")
+            print(f"      -> {type(exc).__name__}: {exc}")
+    else:
+        print("✅ Schema migrations applied")

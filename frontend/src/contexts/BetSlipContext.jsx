@@ -41,8 +41,12 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const BetSlipContext = createContext(null);
 
-export function selectionKey({ league, gameId, subjectId, prop }) {
-  return `${league}:${gameId}:${subjectId}::${prop}`;
+export function selectionKey({ league, gameId, subjectId, prop, kind = "player" }) {
+  // `kind` is in the key because a team and a player can share an id. NBA
+  // player ids and team ids are both plain integers from different sequences,
+  // so "PTS on subject 12" is ambiguous without it - one selection would
+  // silently overwrite the other.
+  return `${league}:${gameId}:${kind}:${subjectId}::${prop}`;
 }
 
 /**

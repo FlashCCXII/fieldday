@@ -17,6 +17,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from database.base import Base
 from database.upsert import upsert_dataframe
+from database.schema_migrations import run_migrations
 from football.models import NFLTeam, NFLPlayer, NFLGame, NFLPlayerGameStats, NFLTeamGameStats
 
 # --- Configuration ---
@@ -93,26 +94,31 @@ def ensure_schema():
     so a crash halfway through leaves an empty database.
     """
     print("Ensuring NFL tables exist...")
+    # create_all FIRST: it builds any missing table complete with every column
+    # on the model. Running the ALTERs before that would try to alter tables
+    # that don't exist yet and report a page of failures on a fresh database.
     Base.metadata.create_all(bind=engine, tables=[
-        NFLTeam.__table__, NFLPlayer.__table__, NFLGame.__table__, 
+        NFLTeam.__table__, NFLPlayer.__table__, NFLGame.__table__,
         NFLPlayerGameStats.__table__, NFLTeamGameStats.__table__
     ])
+    # Then the single source of truth for additive changes, which is what
+    # reconciles a table that ALREADY existed - create_all never alters one.
+    # The API runs this on boot and the backtest runs it too; the seeder did
+    # not, so a column added to schema_migrations reached every path except
+    # the one that writes the data.
+    run_migrations(engine)
     with engine.connect() as connection:
         with connection.begin():
-            # Lightweight schema reconciliation. There's no migration tool in
-            # this project, and Base.metadata.create_all() only creates missing
-            # TABLES - it never adds a column to a table that already exists.
-            # Without this, every new column means a manual ALTER before the
-            # seed will run, and the failure surfaces as an opaque
-            # "column does not exist" error mid-insert.
+            # Seeder-specific DDL only. Everything else comes from
+            # run_migrations() above - this list used to DUPLICATE it, which
+            # meant every new column had to be added in two places, and adding
+            # it in one was silent. The environment columns went into
+            # schema_migrations and not here; the seed then failed on an
+            # insert with `column "spread_line" does not exist`, hundreds of
+            # lines after the step that was meant to create it.
             for column_ddl in (
                 "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS team_abbr VARCHAR",
                 "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS offense_snaps DOUBLE PRECISION",
-                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS targets INTEGER",
-                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS field_goals_made INTEGER",
-                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS field_goals_attempted INTEGER",
-                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS extra_points_made INTEGER",
-                "ALTER TABLE nfl_player_game_stats ADD COLUMN IF NOT EXISTS extra_points_attempted INTEGER",
                 "CREATE INDEX IF NOT EXISTS ix_nfl_player_game_stats_team_abbr "
                 "ON nfl_player_game_stats (team_abbr)",
             ):
@@ -516,6 +522,68 @@ def deterministic_game_ids(games_df):
     return ids
 
 
+# Game-environment columns from the nflverse schedule, mapped to our own.
+#
+# These are the first model inputs that describe a game BEFORE it is played.
+# Everything else the engine reads is a box score - a record of what already
+# happened - which is why adding them is a different kind of change from
+# reweighting history.
+NFL_ENVIRONMENT_COLUMNS = {
+    "spread_line": "spread_line",
+    "total_line": "total_line",
+    "home_moneyline": "home_moneyline",
+    "away_moneyline": "away_moneyline",
+    "roof": "roof",
+    "surface": "surface",
+    "temp": "temp",
+    "wind": "wind",
+    "home_rest": "home_rest",
+    "away_rest": "away_rest",
+}
+
+# Columns that must NEVER be seeded, because they are outcomes.
+#
+# The schedule file carries `total` (the FINAL combined score) sitting right
+# next to `total_line` (the posted line), and `result` next to `spread_line`.
+# Seeding an outcome as if it were a pre-game input hands the model the answer
+# it is being asked to predict, and the backtest would come back looking
+# spectacular while the live app performed exactly as badly as before.
+#
+# This is a hard block rather than a comment because the two names differ by
+# five characters and the failure is silent.
+NFL_LEAKING_COLUMNS = {"total", "result", "overtime", "home_score", "away_score"}
+
+
+def _environment_columns(schedules_df):
+    """
+    Which environment columns this schedule actually provides.
+
+    Tolerant of absence: nflverse has changed column names before, and a
+    missing `wind` should cost one feature rather than failing the seed. What
+    it is NOT tolerant of is an outcome column reaching the environment set.
+    """
+    available = []
+    for source in NFL_ENVIRONMENT_COLUMNS:
+        if source in NFL_LEAKING_COLUMNS:
+            raise ValueError(
+                f"'{source}' is an OUTCOME, not a pre-game input - seeding it "
+                "would leak the result into the projection. See "
+                "NFL_LEAKING_COLUMNS."
+            )
+        if source in schedules_df.columns:
+            available.append(source)
+
+    missing = [c for c in NFL_ENVIRONMENT_COLUMNS if c not in available]
+    if missing:
+        print(f"  (schedule has no {', '.join(missing)} - those features are off)")
+    if available:
+        populated = {c: int(schedules_df[c].notna().sum()) for c in available}
+        print(f"  environment columns: "
+              + ", ".join(f"{c} {n}/{len(schedules_df)}"
+                          for c, n in populated.items()))
+    return available
+
+
 def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=False, upsert=False):
     """Helper function to process and load all game, player, and team stat dataframes."""
     # An empty SCHEDULE means there is nothing to load at all. An empty WEEKLY
@@ -528,7 +596,11 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
         return
 
     print("Loading games...")
-    games_df = schedules_df[['game_id', 'season', 'week', 'gameday', 'home_team', 'away_team', 'home_score', 'away_score']].drop_duplicates(subset=['game_id'])
+    base_cols = ['game_id', 'season', 'week', 'gameday', 'home_team', 'away_team',
+                 'home_score', 'away_score']
+
+    env_cols = _environment_columns(schedules_df)
+    games_df = schedules_df[base_cols + env_cols].drop_duplicates(subset=['game_id'])
     games_df.rename(columns={'game_id': 'game_id_str', 'gameday': 'game_date', 'home_team': 'home_team_abbr', 'away_team': 'away_team_abbr'}, inplace=True)
     games_df['home_team_abbr'] = games_df['home_team_abbr'].replace(TEAM_ABBR_MAP)
     games_df['away_team_abbr'] = games_df['away_team_abbr'].replace(TEAM_ABBR_MAP)
@@ -536,7 +608,11 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
     games_df['id'] = deterministic_game_ids(games_df)
 
     game_id_map = pd.Series(games_df.id.values, index=games_df.game_id_str).to_dict()
-    games_to_load = games_df[['id', 'game_id_str', 'season', 'week', 'game_date', 'home_team_abbr', 'away_team_abbr', 'home_score', 'away_score']]
+    games_to_load = games_df[
+        ['id', 'game_id_str', 'season', 'week', 'game_date',
+         'home_team_abbr', 'away_team_abbr', 'home_score', 'away_score']
+        + env_cols
+    ]
     _write(games_to_load, 'nfl_games', ['id'], upsert)
     if weekly_df.empty:
         print(f"Loaded {len(games_to_load)} games (fixtures only - no stats released yet).")

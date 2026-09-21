@@ -10,6 +10,13 @@ python tests/test_bet_api.py            # end-to-end: schedule, roster, bets, se
 python tests/test_projection_endpoints.py  # summaries return numbers, not nulls
 python tests/test_role_weighting.py     # player movement / role change
 python tests/test_defense_factor.py     # opposing-defence adjustment
+python tests/test_error_concentration.py   # is the MAE outliers, or ordinary misses?
+```
+
+Or all of them:
+
+```bash
+for f in tests/test_*.py; do python "$f" || echo "FAILED $f"; done
 ```
 
 Both run against **in-memory / temp SQLite**, not your real database. They set
@@ -80,6 +87,30 @@ Note the fixtures use `date.today()` as their anchor. The league-average query
 is bounded to games before `as_of`, so fixtures dated in the future are
 invisible to it and every multiplier silently returns 1.0 — which is how the
 first version of this test "passed" the guards while proving nothing.
+
+**`test_error_concentration.py`**
+
+- The diagnostic that answers "is the model accurate except on outlier games?"
+  — a question MAE cannot answer (it's an average), the tail table cannot
+  answer (it counts extreme residuals without weighing them), and kurtosis
+  cannot answer (symmetric, and dominated by one sample).
+- `NORMAL_SHARES` — the benchmark the whole diagnostic is read against —
+  verified against a simulated standard normal rather than by repeating the
+  algebra, so a derivation error can't pass by agreeing with itself. It caught
+  one immediately: the worst-25% constant was written as 50.8 and is 51.60.
+- That an outlier-driven mixture separates from a normal by ~18 points, well
+  clear of the 8-point threshold, so the verdict line means something at the
+  few-hundred-row sample size a real market has.
+- Scale invariance (receiving yards and receptions read against one
+  benchmark), sign-independence (it's magnitude, not bias), and that removing
+  the largest errors lowers the MAE — an inverted sort would corrupt the
+  headline numbers while still looking plausible.
+
+The arithmetic lives in `analysis/error_concentration.py` rather than inline
+in `backtest.py`, because `backtest.py` builds a database engine at import —
+so anything inside it can only be "tested" by re-implementing it in the test,
+which tests the copy. This project has already lost a day to that exact shape:
+a seeder change verified by grep passed all 417 tests while being broken.
 
 ## Adding to CI
 
