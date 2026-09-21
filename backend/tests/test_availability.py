@@ -195,6 +195,46 @@ check("passing is untouched through the engine too",
 
 
 # ---------------------------------------------------------------------------
+# 2b. The SHIPPED default, and the filter surviving it
+# ---------------------------------------------------------------------------
+# w_availability ships at 0.0 because the multiplier failed its walk-forward
+# test (fit 2022-23 gave 0.867; test 2024-25 gave 0.958 with a CI including
+# 1.0). The filter is NOT a model parameter and must keep working anyway.
+#
+# This is the assertion that matters most in this file. Both the status
+# lookup and the multiplier were originally behind `if config.w_availability`,
+# so setting the weight to zero would have silently returned False from
+# is_unavailable for every ruled-out player - and Top Picks would have gone
+# back to recommending them with nothing in the output saying why.
+print("2b. shipped default")
+
+check("w_availability ships at 0.0 - the multiplier is OFF",
+      NFLProjectionConfig().w_availability, 0.0)
+
+set_status("Questionable")
+shipped = project_nfl_player_stat(s, "p1", 2, "receiving_yards", True, None,
+                                  NFLProjectionConfig())
+check("so a Questionable projection is unchanged",
+      shipped["projected"], baseline)
+check("...but the status is still reported for the UI",
+      shipped["availability_status"], "Questionable")
+
+set_status("Out")
+shipped_out = project_nfl_player_stat(s, "p1", 2, "receiving_yards", True,
+                                      None, NFLProjectionConfig())
+truthy("AND is_unavailable still fires at the shipped weight",
+       shipped_out["is_unavailable"])
+check("with the projection left alone", shipped_out["projected"], baseline)
+
+# Explicitly at zero, not just at the default, so this keeps holding if the
+# default ever changes.
+zero = project_nfl_player_stat(s, "p1", 2, "receiving_yards", True, None,
+                               NFLProjectionConfig(w_availability=0.0))
+truthy("the filter is independent of the weight, at w=0 exactly",
+       zero["is_unavailable"])
+
+
+# ---------------------------------------------------------------------------
 # 3. Backtest leakage
 # ---------------------------------------------------------------------------
 # The trap: a status modified AFTER kickoff may describe what happened in the
@@ -259,15 +299,25 @@ comp = project_nfl_composite_stat(s, "p1", 2, "RUSH_REC_YARDS", True, None,
 truthy("composite reports is_unavailable", comp["is_unavailable"])
 check("composite reports the status", comp["availability_status"], "Out")
 
+# The weight is passed EXPLICITLY here, because the shipped default is 0.0.
+# This is testing the propagation mechanism, not the shipped state - if the
+# out-of-sample evidence ever turns around, this is what has to still work.
+on = NFLProjectionConfig(w_availability=1.0)
 set_status("Questionable")
-comp_q = project_nfl_composite_stat(s, "p1", 2, "RUSH_REC_YARDS", True, None,
-                                    NFLProjectionConfig())
+comp_q = project_nfl_composite_stat(s, "p1", 2, "RUSH_REC_YARDS", True, None, on)
 set_status(None)
-comp_base = project_nfl_composite_stat(s, "p1", 2, "RUSH_REC_YARDS", True, None,
-                                       NFLProjectionConfig())
+comp_base = project_nfl_composite_stat(s, "p1", 2, "RUSH_REC_YARDS", True, None, on)
 # Both components are adjusted, so the sum carries the factor exactly once.
 close("composite inherits the factor through its components",
       comp_q["projected"] / comp_base["projected"], QUESTIONABLE_FACTOR, 1e-9)
+
+# And at the shipped weight the composite must be untouched while still
+# carrying the flag - the same separation as the single-stat path.
+set_status("Out")
+comp_shipped = project_nfl_composite_stat(s, "p1", 2, "RUSH_REC_YARDS", True,
+                                          None, NFLProjectionConfig())
+truthy("composite reports is_unavailable at the shipped weight too",
+       comp_shipped["is_unavailable"])
 
 
 # ---------------------------------------------------------------------------

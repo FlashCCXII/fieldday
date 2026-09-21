@@ -374,22 +374,44 @@ class NFLProjectionConfig:
     # Kept rather than deleted because the plumbing is correct and tested, and
     # because the null result is worth preserving - the next person to think
     # "surely Vegas totals would help" can read this instead of rebuilding it.
-    # --- availability (see core/availability.py) --------------------------
+    # --- availability multiplier (see core/availability.py) ---------------
     #
-    # SHIPPED ON, unlike every other new term in this class, because it is the
-    # first one whose effect was measured BEFORE it was built rather than
-    # discovered to be noise afterwards: Questionable players who still played
-    # produced at 0.907 +/- 0.026 of their own season mean (3.56 sigma,
-    # n=1033, receiving and rushing agreeing to within 0.004).
+    # MEASURED AND NOT SHIPPED. Left at 0.0, the identity.
     #
-    # 0.0 is exactly the identity, so the sweep baseline is bit-identical to
-    # not having the feature. 1.0 applies the measured factor in full.
+    # This was the one that looked different. The effect was measured BEFORE
+    # the feature was built - Questionable players who still played produced
+    # at 0.907 +/- 0.026 of their own season mean, 3.56 sigma, n=1033, with
+    # receiving and rushing agreeing to within 0.004. Two independent samples
+    # landing on the same number is exactly the evidence the previous six
+    # changes never had.
     #
-    # Do NOT judge this one by pooled MAE. Designations cover 4.1% of rows, so
-    # even a perfect adjustment moves pooled MAE by ~0.011 yards, nine times
-    # below the changes already dismissed as noise. It is validated on the
-    # flagged subset, out of sample - `--availability-validate`.
-    w_availability: float = 1.0
+    # It did not survive a walk-forward split (analysis/validate_availability.py):
+    #
+    #     fit  2022-23   0.867 +/- 0.034   [0.801, 0.934]   3.91 sigma
+    #     test 2024-25   0.958 +/- 0.041   [0.878, 1.038]   1.02 sigma
+    #
+    # The test CI includes 1.0, so the effect cannot be demonstrated out of
+    # sample, and the fitted 0.867 falls outside it. Recombining the periods
+    # returns 0.904 - i.e. the original 3.56 sigma was one half of the sample
+    # carrying the other, which pooling cannot show you.
+    #
+    # The two periods differ by only 1.71 sigma, so they are NOT proven
+    # different; the honest statement is that 2024-25 alone cannot establish
+    # the effect, not that the effect is absent. The criterion was set before
+    # the data was seen and it was not met, so this stays off.
+    #
+    # One result did survive, and is recorded because it is the obvious place
+    # to restart: base-weighted bias on flagged rows improved either way
+    # (receiving +2.77 -> -0.82, rushing +4.43 -> +0.38), which means the
+    # suppression is concentrated in HIGH-BASELINE players while the unweighted
+    # ratio averages them with low-baseline ones. A factor that scales with
+    # projection size might be real where a flat one is not. That is a new
+    # hypothesis from post-hoc data and needs its own out-of-sample test, not
+    # a config change.
+    #
+    # NOTE this weight does NOT gate the Out/Doubtful filter, which is not a
+    # model parameter and stays on - see _availability_status.
+    w_availability: float = 0.0
     w_environment: float = 0.0
     environment_clip_low: float = 0.85
     environment_clip_high: float = 1.20
@@ -822,16 +844,24 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     # by some factor would be pretending to know what a player who will not
     # play is going to produce. Availability is a filter, applied by the
     # caller via availability.is_unavailable(), not a multiplier.
-    availability_status = None
-    availability_multiplier = 1.0
-    if config.w_availability:
-        availability_status = _availability_status(
-            db, player_id, opponent_team_id, team_for(recent[0]), as_of
-        )
-        availability_multiplier = availability.availability_factor(
-            availability_status, stat_col.upper(), weight=config.w_availability
-        )
-        projected = max(0.0, projected * availability_multiplier)
+    # The STATUS lookup is unconditional; only the MULTIPLIER is weighted.
+    #
+    # These were originally both behind `if config.w_availability`, which was
+    # wrong and would have quietly broken the filter the moment the weight
+    # went to zero: `is_unavailable` would have come back False for every
+    # ruled-out player, and Top Picks would have started recommending them
+    # again with nothing in the output saying why.
+    #
+    # Whether a player is Out is a FACT about the fixture. Whether to scale a
+    # projection by 0.907 is a MODEL PARAMETER. Only the second is something a
+    # sweep gets to turn off.
+    availability_status = _availability_status(
+        db, player_id, opponent_team_id, team_for(recent[0]), as_of
+    )
+    availability_multiplier = availability.availability_factor(
+        availability_status, stat_col.upper(), weight=config.w_availability
+    )
+    projected = max(0.0, projected * availability_multiplier)
 
     sd = dispersion(recent_values, fallback_mean=projected) * config.sd_inflation
     sd = cv_corrected_sd(sd, projected, config)

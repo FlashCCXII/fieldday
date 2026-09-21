@@ -1,6 +1,30 @@
 """
 Turning an injury designation into a projection adjustment.
 
+STATUS: the FILTER ships, the MULTIPLIER does not.
+
+    is_unavailable()      IN USE. Out/Doubtful players are excluded from Top
+                          Picks and flagged in the UI. Not a statistical
+                          inference - across 2022-2025, 4,572 `Out`
+                          designations produced ZERO box-score lines.
+
+    availability_factor() MEASURED AND NOT SHIPPED. w_availability is 0.0,
+                          the identity. It failed its out-of-sample test:
+
+                              fit  2022-23   0.867 [0.801, 0.934]
+                              test 2024-25   0.958 [0.878, 1.038]
+
+                          The test CI includes 1.0. The pooled 3.56 sigma
+                          below was one half of the sample carrying the
+                          other. Kept here, wired and tested, because the
+                          mechanism is sound and one post-hoc result (see
+                          the end of this docstring) suggests where to look
+                          next.
+
+The rest of this file documents the original measurement, which is still the
+best description of what was found - it just did not replicate.
+
+
 MEASURED BEFORE BUILT
 
 This is the first model input in six attempts that survived its own probe, and
@@ -45,6 +69,25 @@ moves that by 8-10 points near the line:
 That is the difference between a bet worth making and one that is not. So the
 validation is out-of-sample stability of the RATIO on flagged rows (fit on
 2022-23, test on 2024-25) plus bias on the flagged subset - not pooled MAE.
+
+
+WHAT THE OUT-OF-SAMPLE TEST LEFT BEHIND
+
+One result did survive the split, and it is the reason this code stays wired
+rather than being deleted. Bias on flagged rows improved in BOTH test seasons
+when corrected by 0.907:
+
+    receiving   +2.77  ->  -0.82 yards
+    rushing     +4.43  ->  +0.38 yards
+
+That bias is base-weighted while the ratio above is not, so the two can only
+disagree if the suppression is concentrated in HIGH-BASELINE players - a WR1
+averaging 90 yards losing more than a WR4 averaging 20. A factor that scales
+with projection size could be real where a flat one is not.
+
+That is a hypothesis generated from data already looked at, which is exactly
+how the last six false positives started. It needs its own pre-registered
+out-of-sample test before any weight moves off zero.
 
 
 PASSING IS DELIBERATELY EXCLUDED
