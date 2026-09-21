@@ -38,6 +38,22 @@ class NFLPlayerAnalysis(BaseModel):
     away_avg: float
     games_in_pool: int
 
+    # --- availability -----------------------------------------------------
+    #
+    # These MUST be declared here to reach the caller. Pydantic drops unknown
+    # keys silently, so the engine can set them, the tests can assert on the
+    # engine's dict, and the API can still serve None for every player - with
+    # nothing anywhere reporting a problem. That is how `yards_allowed` stayed
+    # empty on every row for months.
+    #
+    # Optional with None defaults because the NBA path and any cached response
+    # predating this field legitimately have no value. None means "no
+    # designation on the report", which is the normal case and is NOT the same
+    # as confirmed healthy.
+    availability_status: Optional[str] = None
+    availability_multiplier: Optional[float] = None
+    is_unavailable: Optional[bool] = False
+
 
 class NFLPlayerProjectionResponse(BaseModel):
     projected_stat: float

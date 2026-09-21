@@ -134,6 +134,45 @@ def main() -> int:
                               "Expected before books post lines; a problem if "
                               "it persists into game week.")
 
+                # --- Injury report ---------------------------------------
+                #
+                # Same signature failure as the environment columns: a table
+                # that exists and is empty, with the feature silently inert
+                # and nothing saying so. This one is worse, because the
+                # availability filter FAILS OPEN - no injury rows means every
+                # player reads as available, and Top Picks will happily
+                # recommend a bet on someone who has been ruled out.
+                try:
+                    total = conn.execute(text(
+                        "SELECT COUNT(*) FROM nfl_injuries")).scalar()
+                    designated = conn.execute(text(
+                        "SELECT COUNT(*) FROM nfl_injuries "
+                        "WHERE report_status IS NOT NULL")).scalar()
+                    current = conn.execute(text(
+                        "SELECT COUNT(*) FROM nfl_injuries i "
+                        "WHERE i.season = (SELECT MAX(season) FROM nfl_games "
+                        "                  WHERE game_date <= :today)"
+                    ), {"today": today}).scalar()
+                except Exception as e:
+                    print(f"  injuries      ERROR {type(e).__name__} - table "
+                          "missing; run the app once to apply migrations")
+                    print("::warning::no injury table - the availability "
+                          "filter is inert and ruled-out players will be "
+                          "projected and recommended")
+                    total = designated = current = 0
+
+                if total:
+                    print(f"  injuries      {total:>8,}  "
+                          f"({designated:,} with a designation, "
+                          f"{current:,} this season)")
+                if not total:
+                    print("::warning::nfl_injuries is empty - the availability "
+                          "filter fails OPEN, so ruled-out players will be "
+                          "projected normally and can reach Top Picks")
+                elif not current:
+                    print("::warning::no injury rows for the current season - "
+                          "availability data is stale")
+
     print("\n" + ("FAILED - see the errors above" if failed else "All checks passed"))
     return 1 if failed else 0
 

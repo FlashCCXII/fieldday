@@ -26,6 +26,7 @@ import { cn } from "../../utils/cn.js";
 import { formatStatValue } from "../../utils/format.js";
 import { useProjectionSummary, useProjectionDetail } from "../../hooks/useProjections.js";
 import { selectionKey } from "../../contexts/BetSlipContext.jsx";
+import AvailabilityNotice from "../data/AvailabilityNotice";
 
 const DEBOUNCE_MS = 400;
 
@@ -281,6 +282,12 @@ export default function PlayerProjectionPanel({
               </p>
             ) : detailData ? (
               <>
+                <AvailabilityNotice
+                  status={detailData.analysis?.availability_status}
+                  multiplier={detailData.analysis?.availability_multiplier}
+                  className="mb-3"
+                />
+
                 <OverUnderCall
                   projected={detailData.projected_stat}
                   line={line}

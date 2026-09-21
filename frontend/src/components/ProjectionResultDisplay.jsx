@@ -12,6 +12,7 @@ import HitRateMeter from "./data/HitRateMeter.jsx";
 import BreakdownRow from "./data/BreakdownRow.jsx";
 import { cn } from "../utils/cn.js";
 import { formatNumber, formatSignedLine, formatStatValue } from "../utils/format.js";
+import AvailabilityNotice from "./data/AvailabilityNotice";
 
 const STAT_LABELS = {
   team: {
@@ -209,6 +210,12 @@ export default function ProjectionResultDisplay({
               />
             ) : detailData ? (
               <>
+                <AvailabilityNotice
+                  status={detailData.analysis?.availability_status}
+                  multiplier={detailData.analysis?.availability_multiplier}
+                  className="mb-3"
+                />
+
                 {selectedProp === "MONEYLINE" ? (
                   <div>
                     <p className="text-2xs font-semibold uppercase tracking-wider text-subtle">

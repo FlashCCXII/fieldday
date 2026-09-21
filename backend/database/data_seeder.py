@@ -148,8 +148,9 @@ def truncate_tables():
     with engine.connect() as connection:
         with connection.begin():
             connection.execute(text(
-                "TRUNCATE TABLE nfl_team_game_stats, nfl_player_game_stats, "
-                "nfl_games, nfl_players, nfl_teams RESTART IDENTITY CASCADE;"
+                "TRUNCATE TABLE nfl_injuries, nfl_team_game_stats, "
+                "nfl_player_game_stats, nfl_games, nfl_players, nfl_teams "
+                "RESTART IDENTITY CASCADE;"
             ))
     print("NFL tables are clean.")
 
@@ -584,6 +585,137 @@ def _environment_columns(schedules_df):
     return available
 
 
+# Injury-report columns, mapped from the nflverse feed to our own.
+#
+# Verified against the real feed (analysis/probe_injuries.py, 2022-2025:
+# 23,564 rows x 17 columns) rather than guessed - the last time a column list
+# here was assumed, the seed failed on a name that did not exist.
+NFL_INJURY_COLUMNS = {
+    "gsis_id": "player_id",
+    "season": "season",
+    "week": "week",
+    "team": "team_abbr",
+    "position": "position",
+    "report_status": "report_status",
+    "practice_status": "practice_status",
+    "report_primary_injury": "report_primary_injury",
+    "date_modified": "date_modified",
+}
+
+
+def _injury_as_of_safe(injuries_df, games_df):
+    """
+    Mark rows a BACKTEST may use, and rows it may not.
+
+    The trap: `date_modified` can post-date kickoff. A status updated after
+    the game - "left with a hamstring injury" - describes the outcome, not the
+    pre-game expectation. Feeding those to a backtest would let the model see
+    which players got hurt DURING the games it is predicting, and the result
+    would look excellent and mean nothing. This project has already had one
+    column of exactly that shape (`total`, the final combined score, sitting
+    next to `total_line`, the posted line).
+
+    Conservative on purpose:
+      * modified strictly before kickoff  -> safe
+      * modified at or after kickoff      -> NOT safe
+      * modified unknown (25.8% of rows)  -> NOT safe
+
+    Treating NULL as safe would be the convenient choice and would quietly
+    readmit the whole risk on a quarter of the data. The live app does not use
+    this flag at all - a report read before an unplayed game is pre-game by
+    definition - so the cost of being strict here is borne only by the
+    backtest, which is exactly where the strictness is wanted.
+    """
+    import pandas as pd
+
+    if "date_modified" not in injuries_df.columns:
+        # No timestamp at all: nothing can be shown to pre-date kickoff.
+        print("  (no date_modified column - every injury row marked "
+              "backtest-unsafe)")
+        return pd.Series(False, index=injuries_df.index)
+
+    kickoff = (games_df[["season", "week", "gameday"]]
+               .dropna()
+               .drop_duplicates(subset=["season", "week"])
+               .assign(gameday=lambda d: pd.to_datetime(d["gameday"], utc=True))
+               .set_index(["season", "week"])["gameday"])
+
+    keys = list(zip(injuries_df["season"], injuries_df["week"]))
+    kicks = pd.Series([kickoff.get(k) for k in keys], index=injuries_df.index)
+    modified = pd.to_datetime(injuries_df["date_modified"], utc=True,
+                              errors="coerce")
+
+    safe = modified.notna() & kicks.notna() & (modified < kicks)
+
+    n = len(injuries_df)
+    print(f"  backtest-safe injury rows: {int(safe.sum()):,}/{n:,} "
+          f"({safe.mean() * 100:.1f}%) - the rest have no timestamp or were "
+          "modified at/after kickoff")
+    return safe
+
+
+def load_injuries(years, games_df, upsert=False):
+    """
+    Seed the weekly injury report.
+
+    Tolerant of total absence: the feed has been unavailable before, and a
+    missing injury report should cost one feature rather than failing the
+    whole seed. It is NOT tolerant of a missing join key, because a feed we
+    cannot attach to players is worse than no feed - it looks present and
+    does nothing.
+    """
+    print(f"\nLoading NFL injury reports for {years}...")
+    try:
+        injuries = nfl.import_injuries(list(years))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ⚠️  injury feed unavailable ({type(e).__name__}: {e})")
+        print("     Availability adjustments will be inert until this loads.")
+        return 0
+
+    if injuries is None or injuries.empty:
+        print("  ⚠️  injury feed returned no rows.")
+        return 0
+
+    missing_key = [c for c in ("gsis_id", "season", "week")
+                   if c not in injuries.columns]
+    if missing_key:
+        print(f"  ⚠️  injury feed is missing {missing_key} - cannot join it to "
+              "players or games. Skipping rather than seeding dead rows.")
+        return 0
+
+    available = {src: dst for src, dst in NFL_INJURY_COLUMNS.items()
+                 if src in injuries.columns}
+    absent = [c for c in NFL_INJURY_COLUMNS if c not in available]
+    if absent:
+        print(f"  (feed has no {', '.join(absent)} - those fields stay NULL)")
+
+    df = injuries[list(available)].rename(columns=available)
+
+    # One row per (player, season, week). The feed can carry several
+    # updates for the same player-week; the LAST is the final pre-game word,
+    # which is the one a projection should see.
+    if "date_modified" in df.columns:
+        df = df.sort_values("date_modified", na_position="first")
+    df = df.drop_duplicates(subset=["player_id", "season", "week"], keep="last")
+
+    df["as_of_safe"] = _injury_as_of_safe(
+        injuries.loc[df.index], games_df).values
+
+    df = df.dropna(subset=["player_id", "season", "week"])
+    df["season"] = df["season"].astype(int)
+    df["week"] = df["week"].astype(int)
+
+    designations = df["report_status"].notna().sum() if "report_status" in df else 0
+    print(f"  {len(df):,} player-weeks, {designations:,} carrying a designation")
+
+    if upsert:
+        upsert_dataframe(engine, "nfl_injuries", df,
+                         conflict_columns=["player_id", "season", "week"])
+    else:
+        df.to_sql("nfl_injuries", engine, if_exists="append", index=False)
+    return len(df)
+
+
 def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=False, upsert=False):
     """Helper function to process and load all game, player, and team stat dataframes."""
     # An empty SCHEDULE means there is nothing to load at all. An empty WEEKLY
@@ -1009,6 +1141,9 @@ def _seed_football_full(all_years):
         schedule = load_full_schedule()
         for season in sorted(modern_years):
             load_modern_season(season, schedule, teams_df)
+        # The feed only goes back so far; ask for the modern window only.
+        load_injuries(modern_years,
+                      schedule[schedule["season"].isin(modern_years)])
 
     reconcile_player_teams()
     _report_state()
@@ -1036,6 +1171,16 @@ def _seed_football_incremental():
     schedule = load_full_schedule()
     load_modern_season.last_error = None
     loaded = load_modern_season(NFL_CURRENT_SEASON, schedule, teams_df, upsert=True)
+
+    # Injuries refresh with the season, so the weekly job keeps the
+    # availability data current without a separate manual pull. Upsert, not
+    # append: a player-week's designation changes through the week (Friday
+    # Questionable becomes Sunday Out) and the latest word must replace the
+    # earlier one rather than accumulate beside it.
+    load_injuries([NFL_CURRENT_SEASON],
+                  schedule[schedule["season"] == NFL_CURRENT_SEASON],
+                  upsert=True)
+
     if not loaded:
         reason = getattr(load_modern_season, "last_error", None)
         if reason:

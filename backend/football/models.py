@@ -3,12 +3,14 @@
 # This version is expanded to include detailed player and team stats.
 
 from sqlalchemy import (
+    Boolean,
     Column,
-    Integer,
-    String,
+    Date,
+    DateTime,
     Float,
     ForeignKey,
-    Date,
+    Integer,
+    String,
 )
 from sqlalchemy.orm import relationship
 from database.base import Base
@@ -158,4 +160,63 @@ class NFLTeamGameStats(Base):
     # Relationships
     game = relationship("NFLGame", back_populates="team_stats")
     team = relationship("NFLTeam")
+
+
+class NFLInjury(Base):
+    """
+    The weekly injury report, from nflverse `import_injuries`.
+
+    WHY THIS IS DIFFERENT FROM EVERY OTHER TABLE HERE
+
+    Every other input the engine reads is a box score - a record of what
+    already happened. The schedule's spread and weather were the first
+    exception; this is the second, and the more useful one, because it is the
+    only source that says a player will NOT be on the field.
+
+    Measured before building (analysis/probe_injuries.py, 2022-2025):
+
+        Questionable, and still played:   0.907 +/- 0.026  (3.56 sigma)
+                                          i.e. 9.3% below the player's own
+                                          season mean, combining receiving
+                                          (n=772) and rushing (n=261)
+        Out:                              4,572 rows, ZERO recorded a stat
+
+    The `Out` line is the one that matters most and needed no model at all.
+    Without this table the app cannot know a player is ruled out, so it
+    projects him normally and will happily recommend a bet on someone who
+    will not take the field.
+
+    LEAKAGE
+
+    `date_modified` is NULL on 25.8% of rows and, where present, can post-date
+    kickoff - a status updated to reflect what happened in the game ("left
+    with a hamstring injury") is an outcome, not a pre-game input. For the
+    live app this is moot: a report read before an unplayed game is pre-game
+    by definition. For any BACKTEST it is not, so `as_of_safe` below is what
+    the backtest must filter on, and it is deliberately conservative.
+    """
+    __tablename__ = "nfl_injuries"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    # gsis_id. Not an FK: the feed lists players who never record a stat and
+    # so may not exist in nfl_players, and an FK here would also re-expose the
+    # TRUNCATE ... CASCADE hazard that once wiped the user's bet history.
+    player_id = Column(String, index=True)
+    season = Column(Integer, index=True)
+    week = Column(Integer, index=True)
+    team_abbr = Column(String, index=True)
+    position = Column(String)
+
+    # 'Out' | 'Doubtful' | 'Questionable' | None. NULL on 53% of rows, which
+    # means "on the report but carrying no game-status designation" - not
+    # "healthy", and not the same as having no row at all.
+    report_status = Column(String, index=True)
+    practice_status = Column(String)
+    report_primary_injury = Column(String)
+    date_modified = Column(DateTime(timezone=True))
+
+    # Whether this row may be used by a backtest as of the game's kickoff.
+    # Computed at seed time, when the game date is in hand, rather than
+    # re-derived at every query - see _injury_as_of_safe in the seeder.
+    as_of_safe = Column(Boolean, default=True, index=True)
 

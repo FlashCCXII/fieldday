@@ -1002,6 +1002,25 @@ def get_top_picks(
                 if projected is None or recent is None or upper is None:
                     continue
 
+                # A player ruled Out or Doubtful never reaches this list.
+                #
+                # Measured across 2022-2025: 4,572 `Out` designations produced
+                # ZERO box-score lines. The projection for one of these is
+                # built entirely from games he played while healthy, so it is
+                # not a wrong number so much as an answer to a question nobody
+                # asked - and recommending a bet on it is the most visible way
+                # this app can be wrong.
+                #
+                # Checked here rather than inside the engine because this is
+                # an availability decision, not a projection one. The engine
+                # reports the status; what to do about it belongs to the
+                # surface showing it. Questionable players are NOT filtered -
+                # their projection already carries the measured 0.907 factor,
+                # and a pick strong enough to survive that haircut is a pick
+                # worth making.
+                if projection_field(proj, "analysis", "is_unavailable"):
+                    continue
+
                 # upper_bound is projected + sd, so this recovers sd without
                 # the engines having to expose it.
                 sd = upper - projected

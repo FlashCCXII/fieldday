@@ -16,7 +16,13 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, or_
 
-from football.models import NFLPlayer, NFLGame, NFLPlayerGameStats, NFLTeam
+from football.models import (
+    NFLGame,
+    NFLInjury,
+    NFLPlayer,
+    NFLPlayerGameStats,
+    NFLTeam,
+)
 from football.schemas import NFLPlayerProjectionResponse, NFLPlayerAnalysis
 from core.projection_math import (
     as_likelihood,
@@ -31,7 +37,7 @@ from core.projection_math import (
     usage_weights,
     weighted_mean,
 )
-from core import defense, environment
+from core import availability, defense, environment
 
 # --- Player Valid Stats ---
 NFL_VALID_PLAYER_STATS = {
@@ -368,6 +374,22 @@ class NFLProjectionConfig:
     # Kept rather than deleted because the plumbing is correct and tested, and
     # because the null result is worth preserving - the next person to think
     # "surely Vegas totals would help" can read this instead of rebuilding it.
+    # --- availability (see core/availability.py) --------------------------
+    #
+    # SHIPPED ON, unlike every other new term in this class, because it is the
+    # first one whose effect was measured BEFORE it was built rather than
+    # discovered to be noise afterwards: Questionable players who still played
+    # produced at 0.907 +/- 0.026 of their own season mean (3.56 sigma,
+    # n=1033, receiving and rushing agreeing to within 0.004).
+    #
+    # 0.0 is exactly the identity, so the sweep baseline is bit-identical to
+    # not having the feature. 1.0 applies the measured factor in full.
+    #
+    # Do NOT judge this one by pooled MAE. Designations cover 4.1% of rows, so
+    # even a perfect adjustment moves pooled MAE by ~0.011 yards, nine times
+    # below the changes already dismissed as noise. It is validated on the
+    # flagged subset, out of sample - `--availability-validate`.
+    w_availability: float = 1.0
     w_environment: float = 0.0
     environment_clip_low: float = 0.85
     environment_clip_high: float = 1.20
@@ -612,6 +634,64 @@ def _environment_multipliers(db: Session, player_id: str, opponent_team_id: int,
     return env_multiplier, wind_multiplier
 
 
+def _availability_status(db: Session, player_id: str, opponent_team_id: int,
+                         team_abbr: str, as_of):
+    """
+    The player's pre-game designation for the fixture being projected, or None.
+
+    Finding the fixture
+    -------------------
+    By the OPPONENT's game on that date, not by the player's own team. A team
+    plays at most one game per date, so (opponent, date) identifies the fixture
+    uniquely, and it sidesteps a bug that `_environment_multipliers` still has:
+    that function resolves the fixture through the player's CURRENT team, which
+    is the wrong team for anyone who has since moved, silently returning the
+    identity for exactly the players whose situation changed most.
+
+    `team_abbr` is used only to disambiguate, and is the team on the player's
+    most recent stat row rather than his current roster entry.
+
+    Backtest safety
+    ---------------
+    When `as_of` is set we are backtesting, and only rows the seeder marked
+    `as_of_safe` are readable - those whose report timestamp strictly predates
+    kickoff. A status modified after kickoff may describe what happened IN the
+    game, and reading it would leak the outcome into the prediction.
+
+    In live use `as_of` is None, the game has not been played, and every row is
+    pre-game by definition, so the flag is not applied.
+    """
+    opponent_abbr = db.query(NFLTeam.team_abbr).filter(
+        NFLTeam.id == opponent_team_id).scalar()
+    if not opponent_abbr:
+        return None
+
+    query = db.query(NFLGame).filter(
+        or_(NFLGame.home_team_abbr == opponent_abbr,
+            NFLGame.away_team_abbr == opponent_abbr)
+    )
+    if team_abbr:
+        query = query.filter(or_(NFLGame.home_team_abbr == team_abbr,
+                                 NFLGame.away_team_abbr == team_abbr))
+    if as_of is not None:
+        game = query.filter(NFLGame.game_date == as_of).first()
+    else:
+        game = (query.filter(NFLGame.home_score.is_(None))
+                .order_by(NFLGame.game_date).first())
+    if game is None or game.season is None or game.week is None:
+        return None
+
+    row = db.query(NFLInjury).filter(
+        NFLInjury.player_id == player_id,
+        NFLInjury.season == game.season,
+        NFLInjury.week == game.week,
+    )
+    if as_of is not None:
+        row = row.filter(NFLInjury.as_of_safe.is_(True))
+    row = row.first()
+    return row.report_status if row else None
+
+
 def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, stat_col: str,
                             is_home: bool, as_of=None, config: NFLProjectionConfig = DEFAULT_CONFIG):
     recent = _fetch_recent(db, player_id, config.recent_games, as_of)
@@ -723,6 +803,36 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     )
     projected = max(0.0, projected * env_multiplier * wind_multiplier)
 
+    # --- Availability -----------------------------------------------------
+    #
+    # The only input here that says anything about whether the player will be
+    # on the field. Measured before it was built (see core/availability.py):
+    # Questionable players who still played produced at 0.907 +/- 0.026 of
+    # their own season mean, 3.56 sigma, combining receiving and rushing.
+    #
+    # Deliberately NOT validated by pooled MAE. Designations touch 4.1% of
+    # rows, so a perfect adjustment moves pooled MAE by ~0.011 yards - nine
+    # times smaller than changes already dismissed as noise. It is validated
+    # on the flagged subset out-of-sample instead. What it changes is bet
+    # selection: a 9.3% inflated mean shifts P(over) near the line by 8-10
+    # points, which is the difference between a bet worth making and one
+    # that is not.
+    #
+    # `Out` and `Doubtful` are NOT handled here. Suppressing their projection
+    # by some factor would be pretending to know what a player who will not
+    # play is going to produce. Availability is a filter, applied by the
+    # caller via availability.is_unavailable(), not a multiplier.
+    availability_status = None
+    availability_multiplier = 1.0
+    if config.w_availability:
+        availability_status = _availability_status(
+            db, player_id, opponent_team_id, team_for(recent[0]), as_of
+        )
+        availability_multiplier = availability.availability_factor(
+            availability_status, stat_col.upper(), weight=config.w_availability
+        )
+        projected = max(0.0, projected * availability_multiplier)
+
     sd = dispersion(recent_values, fallback_mean=projected) * config.sd_inflation
     sd = cv_corrected_sd(sd, projected, config)
 
@@ -755,6 +865,13 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         # same as a league-average defence, and conflating the two is how a
         # whole parameter sweep came back identical across every setting.
         "defense_samples": defense_samples,
+        # Surfaced so the UI can show a badge and Top Picks can filter, rather
+        # than the number simply being lower with no stated reason. None means
+        # no designation on the report - which is the normal case and is NOT
+        # the same as "confirmed healthy".
+        "availability_status": availability_status,
+        "availability_multiplier": round(availability_multiplier, 3),
+        "is_unavailable": availability.is_unavailable(availability_status),
     }
 
 
@@ -883,6 +1000,15 @@ def project_nfl_composite_stat(db: Session, player_id: str, opponent_team_id: in
     games_in_pool = None
     home_avg = away_avg = 0.0
     vs_opponent = "N/A"
+    # Availability is a property of the PLAYER, so it is identical across
+    # every component and taken from whichever one reports first. It has to be
+    # carried out of here explicitly: each component already has the 0.907
+    # factor applied to its own mean, but `is_unavailable` would otherwise be
+    # absent from the composite's result dict - and Top Picks filters on that
+    # flag, so a ruled-out player would be dropped from RECEIVING_YARDS while
+    # still surfacing on RUSH_REC_YARDS.
+    availability_status = None
+    is_unavailable = False
 
     for stat_col, weight in weights.items():
         part = project_nfl_player_stat(
@@ -904,6 +1030,9 @@ def project_nfl_composite_stat(db: Session, player_id: str, opponent_team_id: in
             games_in_pool = part["games_in_pool"]
             home_avg, away_avg = part["home_avg"], part["away_avg"]
             vs_opponent = part["vs_opponent_avg"]
+        if availability_status is None:
+            availability_status = part.get("availability_status")
+            is_unavailable = part.get("is_unavailable", False)
 
     if not terms:
         return None
@@ -923,6 +1052,8 @@ def project_nfl_composite_stat(db: Session, player_id: str, opponent_team_id: in
         "home_avg": home_avg,
         "away_avg": away_avg,
         "games_in_pool": games_in_pool or 0,
+        "availability_status": availability_status,
+        "is_unavailable": is_unavailable,
     }
 
 
@@ -1125,5 +1256,10 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
             home_avg=result["home_avg"],
             away_avg=result["away_avg"],
             games_in_pool=result["games_in_pool"],
+            # .get(), not [], because composite and rate projections build
+            # their own result dicts and do not all carry these keys.
+            availability_status=result.get("availability_status"),
+            availability_multiplier=result.get("availability_multiplier"),
+            is_unavailable=result.get("is_unavailable", False),
         ),
     )

@@ -63,6 +63,11 @@ ADDITIVE_COLUMNS = [
 # A unique INDEX rather than a table constraint, because CREATE UNIQUE INDEX
 # supports IF NOT EXISTS and ADD CONSTRAINT does not.
 UNIQUE_INDEXES = [
+    # One designation per player-week. The feed carries several updates for
+    # the same player-week as the week progresses, and the seeder keeps the
+    # last; this is what lets it upsert rather than accumulate duplicates.
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_nfl_injuries "
+    "ON nfl_injuries (player_id, season, week)",
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_nfl_player_game_stats "
     "ON nfl_player_game_stats (player_id, game_id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_nfl_team_game_stats "
@@ -74,6 +79,9 @@ UNIQUE_INDEXES = [
 ]
 
 INDEXES = [
+    # The lookup every projection does: this player, this week.
+    "CREATE INDEX IF NOT EXISTS ix_nfl_injuries_lookup "
+    "ON nfl_injuries (season, week, player_id)",
     "CREATE INDEX IF NOT EXISTS ix_bets_user_status ON bets (user_id, status)",
     "CREATE INDEX IF NOT EXISTS ix_seed_runs_started ON seed_runs (started_at DESC)",
     "CREATE INDEX IF NOT EXISTS ix_bets_basketball_game_id ON bets (basketball_game_id)",
