@@ -119,6 +119,26 @@ so anything inside it can only be "tested" by re-implementing it in the test,
 which tests the copy. This project has already lost a day to that exact shape:
 a seeder change verified by grep passed all 417 tests while being broken.
 
+**`test_probe_injuries.py`**
+
+- Guards `analysis/probe_injuries.py`, which answers "is there a raw effect in
+  the injury feed?" *before* any adjustment gets built. After six consecutive
+  model changes measured as noise, that go/no-go call is load-bearing — so the
+  instrument making it needs its own test.
+- **Two-sided by design.** The fixture plants both a genuinely suppressed
+  group (production at 55% of the player's own mean) and an untouched one, in
+  equal sizes, and asserts the probe returns `REAL` for the first and `noise`
+  for the second. A one-sided test would pass on a probe that says "no signal"
+  to everything — which is the dangerous failure here, because it agrees with
+  the prior and would be believed.
+- That the measured ratio *recovers the planted factor* (~0.55), not merely
+  that it sits below 1 — a biased estimator would satisfy the weaker claim.
+- The coverage arithmetic in section C, since that percentage is the ceiling
+  on the whole feature and a loose join would inflate it into justifying a
+  build the real data doesn't support.
+
+No network: the feed is a synthetic DataFrame shaped like `import_injuries`.
+
 ## Adding to CI
 
 Run them in the same workflow as the weekly seed — a schema change that breaks
