@@ -18,7 +18,14 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from database.base import Base
 from database.upsert import upsert_dataframe
 from database.schema_migrations import run_migrations
-from football.models import NFLTeam, NFLPlayer, NFLGame, NFLPlayerGameStats, NFLTeamGameStats
+from football.models import (
+    NFLGame,
+    NFLInjury,
+    NFLPlayer,
+    NFLPlayerGameStats,
+    NFLTeam,
+    NFLTeamGameStats,
+)
 
 # --- Configuration ---
 # load_dotenv() is essential here, not optional. db_updater.py calls it, so
@@ -97,9 +104,16 @@ def ensure_schema():
     # create_all FIRST: it builds any missing table complete with every column
     # on the model. Running the ALTERs before that would try to alter tables
     # that don't exist yet and report a page of failures on a fresh database.
+    # EXPLICIT table list, which is why NFLInjury has to be named here. A new
+    # model is NOT picked up automatically: leave it off and the table is
+    # never created, every write to it fails, and - because truncate_tables()
+    # names it - the whole seed dies on UndefinedTable before fetching a
+    # single row. That is the third time a change has been split across two
+    # lists in this file and landed in only one.
     Base.metadata.create_all(bind=engine, tables=[
         NFLTeam.__table__, NFLPlayer.__table__, NFLGame.__table__,
-        NFLPlayerGameStats.__table__, NFLTeamGameStats.__table__
+        NFLPlayerGameStats.__table__, NFLTeamGameStats.__table__,
+        NFLInjury.__table__,
     ])
     # Then the single source of truth for additive changes, which is what
     # reconciles a table that ALREADY existed - create_all never alters one.

@@ -60,7 +60,7 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv()
 
-from sqlalchemy import select  # noqa: E402
+from sqlalchemy import inspect, select  # noqa: E402
 
 from core.availability import QUESTIONABLE_FACTOR  # noqa: E402
 from database.db_updater import SessionLocal  # noqa: E402
@@ -183,11 +183,22 @@ def main():
 
     session = SessionLocal()
     try:
-        n_inj = session.execute(
-            select(NFLInjury.id).limit(1)).first()
-        if not n_inj:
-            print("nfl_injuries is EMPTY. Seed it first:")
-            print("  python -m database.data_seeder --sport football")
+        # Check the table EXISTS before querying it. Querying a missing table
+        # raises UndefinedTable and buries the actionable instruction under
+        # thirty lines of SQLAlchemy traceback - which is precisely what this
+        # guard was written to prevent, and it failed at it the first time it
+        # ran because it only handled the empty case.
+        if not inspect(session.get_bind()).has_table("nfl_injuries"):
+            print("The nfl_injuries table does not exist yet.")
+            print("\nIt is created by the schema migration that runs at the")
+            print("start of a seed. Run:")
+            print("\n  python -m database.data_seeder --full\n")
+            return 1
+
+        if not session.execute(select(NFLInjury.id).limit(1)).first():
+            print("nfl_injuries exists but is EMPTY - the availability layer")
+            print("is inert and every player reads as available.")
+            print("\n  python -m database.data_seeder --full\n")
             return 1
 
         print(f"fit   seasons {args.fit}")

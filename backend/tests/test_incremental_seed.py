@@ -277,6 +277,60 @@ check("auto falls back to full when a season is missing",
       seeder.choose_mode("auto", expected), "full")
 
 
+# ---------------------------------------------------------------------------
+# Every table TRUNCATEd must also be CREATEd.
+# ---------------------------------------------------------------------------
+# A structural invariant, checked by reading the source rather than by running
+# a seed, because the failure it catches only appears on a database that does
+# not already have the table - which is never the developer's own.
+#
+# ensure_schema() passes an EXPLICIT table list to create_all, so a new model
+# is not picked up automatically. Add a model, wire it into truncate_tables(),
+# forget the create list, and: the table is never created, and the TRUNCATE
+# names a relation that does not exist, so `--full` dies on UndefinedTable
+# before fetching a single row. Every existing test still passes, because they
+# all run against a database where the table was created some other way.
+#
+# This is the third variant of the same bug in this file - the environment
+# columns went into schema_migrations and not the seeder's own DDL list, and
+# before that the DDL list duplicated schema_migrations outright. The pattern
+# is two lists that must agree and nothing checking that they do.
+def truthy(name, got):
+    (PASS if got else FAIL).append((name, got, "truthy"))
+
+
+print("\ntruncate/create agreement")
+
+import re  # noqa: E402
+import football.models  # noqa: E402
+
+source = open(os.path.join(BACKEND, "database", "data_seeder.py")).read()
+
+truncate_body = re.search(r"TRUNCATE TABLE(.*?)RESTART IDENTITY",
+                          source, re.S).group(1)
+truncated = {t.strip().strip('"') for t in
+             re.sub(r'["\s]+', " ", truncate_body).split(",") if t.strip()}
+
+create_body = re.search(r"create_all\(bind=engine, tables=\[(.*?)\]",
+                        source, re.S).group(1)
+created_models = set(re.findall(r"(\w+)\.__table__", create_body))
+created = {getattr(football.models, m).__tablename__ for m in created_models}
+
+print(f"   truncated: {len(truncated)}   created: {len(created)}")
+missing = truncated - created
+check("every TRUNCATEd table is in ensure_schema's create list",
+      sorted(missing), [])
+if missing:
+    print(f"   ^ {sorted(missing)} would be truncated but never created - "
+          "`--full` dies on UndefinedTable on any database lacking them")
+
+# The specific table this was added for, named so the invariant cannot be
+# satisfied by both lists being empty.
+truthy("nfl_injuries is created", "nfl_injuries" in created)
+truthy("nfl_injuries is truncated on a full rebuild",
+       "nfl_injuries" in truncated)
+
+
 print(f"\n{'='*60}")
 for name, got, want in FAIL:
     print(f"FAIL  {name}\n        got {got!r}, want {want!r}")
