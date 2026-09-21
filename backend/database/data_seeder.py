@@ -643,16 +643,31 @@ def _injury_as_of_safe(injuries_df, games_df):
     import pandas as pd
 
     if "date_modified" not in injuries_df.columns:
-        # No timestamp at all: nothing can be shown to pre-date kickoff.
-        print("  (no date_modified column - every injury row marked "
-              "backtest-unsafe)")
+        # No timestamp at all: nothing can be SHOWN to pre-date kickoff, so
+        # nothing is trusted. Said loudly because the consequence is not
+        # obvious - the app carries on working (live reads ignore this flag)
+        # while every backtest silently sees no injury data whatsoever.
+        print("  ⚠️  the feed has no date_modified column, so no row can be "
+              "proven pre-game.")
+        print("     Every row is marked backtest-unsafe: the app still uses "
+              "them, backtests will not.")
         return pd.Series(False, index=injuries_df.index)
 
-    kickoff = (games_df[["season", "week", "gameday"]]
+    # nflverse has used both names for the kickoff date across its releases.
+    date_col = next((c for c in ("gameday", "game_date", "gametime")
+                     if c in games_df.columns), None)
+    if date_col is None:
+        print("  ⚠️  the schedule has no kickoff-date column, so injury rows "
+              "cannot be checked against kickoff.")
+        print("     Every row is marked backtest-unsafe.")
+        return pd.Series(False, index=injuries_df.index)
+
+    kickoff = (games_df[["season", "week", date_col]]
                .dropna()
                .drop_duplicates(subset=["season", "week"])
-               .assign(gameday=lambda d: pd.to_datetime(d["gameday"], utc=True))
-               .set_index(["season", "week"])["gameday"])
+               .assign(**{date_col: lambda d: pd.to_datetime(
+                   d[date_col], utc=True, errors="coerce")})
+               .set_index(["season", "week"])[date_col])
 
     keys = list(zip(injuries_df["season"], injuries_df["week"]))
     kicks = pd.Series([kickoff.get(k) for k in keys], index=injuries_df.index)
@@ -703,17 +718,28 @@ def load_injuries(years, games_df, upsert=False):
     if absent:
         print(f"  (feed has no {', '.join(absent)} - those fields stay NULL)")
 
+    # RESET THE INDEX FIRST.
+    #
+    # import_injuries concatenates one parquet per season without
+    # ignore_index, so index labels repeat across seasons - 0, 1, 2 ... then
+    # 0, 1, 2 again. Any later `.loc[some_index]` therefore returns MORE rows
+    # than were asked for (6,501 requested came back as 7,367), and the
+    # mismatch surfaces far from its cause as a length error on an assignment.
+    injuries = injuries.reset_index(drop=True)
+
     df = injuries[list(available)].rename(columns=available)
 
-    # One row per (player, season, week). The feed can carry several
-    # updates for the same player-week; the LAST is the final pre-game word,
-    # which is the one a projection should see.
+    # Safety computed on the FULL frame, before deduplicating, so the two are
+    # aligned by construction rather than by a lookup that has to be correct.
+    df["as_of_safe"] = _injury_as_of_safe(injuries, games_df).values
+
+    # One row per (player, season, week). The feed carries several updates for
+    # the same player-week as the week progresses; the LAST is the final
+    # pre-game word, which is the one a projection should see. as_of_safe
+    # rides along with whichever row survives.
     if "date_modified" in df.columns:
         df = df.sort_values("date_modified", na_position="first")
     df = df.drop_duplicates(subset=["player_id", "season", "week"], keep="last")
-
-    df["as_of_safe"] = _injury_as_of_safe(
-        injuries.loc[df.index], games_df).values
 
     df = df.dropna(subset=["player_id", "season", "week"])
     df["season"] = df["season"].astype(int)
@@ -1150,14 +1176,30 @@ def _seed_football_full(all_years):
             teams_df,
         )
 
+    schedule = None
     if modern_years:
         print("\nFetching schedule and recent seasons...")
         schedule = load_full_schedule()
         for season in sorted(modern_years):
             load_modern_season(season, schedule, teams_df)
-        # The feed only goes back so far; ask for the modern window only.
-        load_injuries(modern_years,
-                      schedule[schedule["season"].isin(modern_years)])
+
+    # Injuries for EVERY season, not just the modern ones.
+    #
+    # The split above exists because the box-score feeds changed format; the
+    # injury feed did not, and covers the full window. Loading only the modern
+    # years was wrong in a way that hid itself: the app worked fine (it only
+    # ever reads the current week) while analysis/validate_availability.py had
+    # no history to fit on and would have reported "not enough data" as though
+    # that were a finding about the effect.
+    #
+    # It also matters for `date_modified`, which the 2026 file omits entirely.
+    # Fetching the seasons together means the column is present, so the older
+    # rows keep real timestamps and only the untimestamped ones are held back
+    # from backtests - rather than every row being marked unsafe because one
+    # season lacked the column.
+    if schedule is None:
+        schedule = load_full_schedule()
+    load_injuries(all_years, schedule[schedule["season"].isin(all_years)])
 
     reconcile_player_teams()
     _report_state()
