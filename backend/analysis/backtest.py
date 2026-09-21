@@ -414,7 +414,15 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
             # hunting, and the games in it can be pulled out and inspected.
             # Lives in analysis/error_concentration.py, not inline here, so it
             # can be unit-tested without a database. See that module.
-            concentration = error_concentration(errors)
+            #
+            # `m3` - the market's OWN observed skew - selects the null, and
+            # passing it is not optional. A right-skewed market concentrates
+            # more than a normal with nothing wrong with it, so benchmarking
+            # against a normal manufactures false positives: on real
+            # RECEIVING_YARDS residuals the normal null reads +3.3 ("slightly
+            # elevated") where the correctly-skewed null reads -1.4 ("on the
+            # null"). Same data, opposite conclusion.
+            concentration = error_concentration(errors, skew=m3)
 
             residuals = {"n": len(z), "mean": z_mean, "sd": z_sd,
                          "skew": m3, "kurtosis": m4, "by_size": by_size, "by_cv": by_cv,
@@ -528,13 +536,23 @@ def print_residuals(result):
                   "the tails are fat.")
 
     if r.get("concentration"):
+        # The null is chosen from THIS market's skew, not fixed at a normal.
+        # Named in the header because the same observed share means opposite
+        # things against the two nulls, and a reader who assumes "normal"
+        # would draw the wrong conclusion from a skewed market.
+        null_skew = r["concentration"][0.05].get("null_skew", 0.0)
+        null_name = (f"Gamma(skew {null_skew:.1f})" if null_skew >= 0.25
+                     else "symmetric")
         print("    error concentration - who owns the MAE:")
-        print(f"      {'worst':>10}{'share of error':>16}{'a normal':>11}"
-              f"{'MAE without them':>19}")
+        print(f"      {'worst':>10}{'share of error':>16}{null_name:>17}"
+              f"{'excess':>9}{'MAE without them':>19}")
         for pct in sorted(r["concentration"]):
             c = r["concentration"][pct]
-            print(f"      {pct * 100:>9.0f}%{c['share']:>15.0f}%"
-                  f"{c['normal']:>10.0f}%{c['mae_without']:>18.2f}")
+            excess = c["share"] - c["normal"]
+            # One decimal, not zero. The whole finding on RECEIVING_YARDS is a
+            # 1.4-point gap on the low side; rounded to integers it vanishes.
+            print(f"      {pct * 100:>9.0f}%{c['share']:>15.1f}%"
+                  f"{c['normal']:>16.1f}%{excess:>+9.1f}{c['mae_without']:>18.2f}")
         verdict = concentration_verdict(r["concentration"])
         if verdict:
             print(f"      ^ {verdict}")

@@ -94,10 +94,17 @@ first version of this test "passed" the guards while proving nothing.
   — a question MAE cannot answer (it's an average), the tail table cannot
   answer (it counts extreme residuals without weighing them), and kurtosis
   cannot answer (symmetric, and dominated by one sample).
-- `NORMAL_SHARES` — the benchmark the whole diagnostic is read against —
-  verified against a simulated standard normal rather than by repeating the
-  algebra, so a derivation error can't pass by agreeing with itself. It caught
-  one immediately: the worst-25% constant was written as 50.8 and is 51.60.
+- `SKEW_TABLE` — the benchmark the whole diagnostic is read against — verified
+  row by row against simulated Gammas of that skew, rather than by repeating
+  the algebra, so a derivation error can't pass by agreeing with itself. It
+  caught one immediately: the worst-25% constant was written as 50.8 and is
+  51.60.
+- That the null **rises with skew**, which is the property that stops the
+  diagnostic inventing failure modes. A right-skewed market concentrates more
+  than a normal with nothing wrong with it, so a fixed normal null reads real
+  RECEIVING_YARDS residuals as +3.3 ("elevated") where the correct null reads
+  −1.5 ("on the null"). Same data, opposite conclusions; the test pins both
+  numbers so the regression can't come back quietly.
 - That an outlier-driven mixture separates from a normal by ~18 points, well
   clear of the 8-point threshold, so the verdict line means something at the
   few-hundred-row sample size a real market has.
