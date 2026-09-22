@@ -302,7 +302,7 @@ db.query(NFLPlayer).filter(NFLPlayer.id == "wr1").update({"team_abbr": "LV"})
 db.commit()
 
 calm = project_nfl_player_stat(db, "wr1", 2, "receiving_yards", True,
-                               as_of=WINDY_DAY, config=NFLProjectionConfig())
+                               as_of=WINDY_DAY, config=NFLProjectionConfig(w_wind=0.0))
 gusty = project_nfl_player_stat(db, "wr1", 2, "receiving_yards", True,
                                 as_of=WINDY_DAY, config=NFLProjectionConfig(w_wind=1.0))
 check("traded player: both project", calm is not None and gusty is not None, True)

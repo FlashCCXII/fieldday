@@ -341,37 +341,48 @@ class NFLProjectionConfig:
 
     # --- Game environment (core/environment.py) ---------------------------
     #
-    # MEASURED AND NOT SHIPPED. Left at 0.0 - the identity.
+    # IMPLIED TOTALS: MEASURED, HARMFUL, NOT SHIPPED (w_environment = 0.0).
+    # WIND: MEASURED, SHIPPED (w_wind = 1.0).
     #
-    # Re-measured on the CORRECTED spread sign (22 Sept 2026). An earlier run
-    # used an inverted nflverse spread_line (positive = home favoured) and
-    # was invalid; its numbers are not kept.
+    # History: the first sweep had nflverse's spread sign inverted (positive
+    # spread_line = HOME favoured) and was invalid. The second, on the fixed
+    # sign, used newest-first sampling - `--games 800` is only ~60 games, the
+    # first weeks of 2026, which contain no outdoor game above 15 mph - so
+    # wind never fired and implied totals were measured on three weeks.
     #
-    # `--environment-sweep`, 800 games, walk-forward, paired bootstrap against
-    # the live config:
+    # Third run (22 Sept 2026), paired bootstrap vs the live config:
     #
-    #                    RECEIVING dMAE    P      RUSHING dMAE    P
-    #   implied 0.25          -0.008     0.57        -0.064     0.77
-    #   implied 0.50          -0.005     0.53        -0.052     0.61
-    #   implied 0.75          +0.056     0.38        +0.028     0.44
-    #   implied 1.00          +0.089     0.33        +0.120     0.35
+    #   --sample spread --games 2000     RECEIVING (n~1140)    RUSHING (n~620)
+    #                                    dMAE       P          dMAE       P
+    #     implied 0.25                   +0.037    0.25        +0.067    0.15
+    #     implied 0.50                   +0.152    0.06        +0.161    0.09
+    #     implied 0.75                   +0.311    0.01 *      +0.279    0.04 *
+    #     implied 1.00                   +0.439    0.00 *      +0.383    0.02 *
+    #     wind 1.00                      -0.019    0.98 *      (rushing not wind-scaled)
     #
-    # Still noise. With the sign fixed, low weights edge the right way and
-    # high weights edge the wrong way, but nothing is near P=0.9 and the
-    # effect sizes are hundredths of a yard against an MAE of 17-20. calErr
-    # moves around (receiving 3.19 -> 2.37 at 1.00, rushing 3.83 -> 5.01)
-    # without a consistent direction across markets.
+    #   --sample windy (outdoor, >15 mph), receiving n=414:
+    #     wind 1.00                      -0.350    1.00 *   bias +5.79 -> +4.85
     #
-    # WIND was byte-identical to the baseline, and the cause was the SAMPLE,
-    # not the model. `--games 800` in the default "recent" mode is ~60 games
-    # (about 40 stat rows each), i.e. the first weeks of 2026 plus the end of
-    # 2025. analysis/wind_coverage.py: 2026 has 0 outdoor games above 15 mph;
-    # 2021-25 have 71 between them. The wind term never fired.
+    # Implied totals now fail cleanly: worse in both markets, monotonic in the
+    # weight, significant from 0.75. The likeliest reason is double counting -
+    # a player's own recent output already reflects how good his offence is,
+    # so scaling it by the offence's implied total counts that twice (bias
+    # climbs with the weight, +1.94 -> +2.43). The untested variant that would
+    # avoid it: scale by the implied total RELATIVE TO the team's own average
+    # implied total over the same window, not relative to the league.
     #
-    # Measure it with `--sample windy` (only games where it can act) and
-    # re-check implied totals with `--sample spread` (all seasons). Also fixed
-    # on the way: the backtest found the fixture through the player's CURRENT
-    # team, which returned the identity for anyone traded since.
+    # Wind passes: parameters (15 mph, 0.8%/mph, floor 0.88) were set before
+    # any measurement, not fitted, so the windy sample is a genuine test. It
+    # helps where it acts and is invisible elsewhere (-0.02 overall, because
+    # only ~5% of games are windy). Caveats: player-games within one game are
+    # correlated, so the bootstrap P overstates certainty somewhat; and
+    # windy-game receiving is still over-projected (+4.85), so the effect may
+    # be stronger than 0.8%/mph - but raising it would be fitting, and needs a
+    # season split (fit 2021-23, test 2024-25), not a sweep on the same games.
+    #
+    # LIVE CAVEAT: the backtest reads game-time wind. For upcoming games the
+    # nflverse schedule may carry no wind until the game is played, in which
+    # case this is the identity in production until a forecast source exists.
     #
     # This was the change with the best mechanism - the first input describing
     # a game before it is played - and it joins shrinkage, recency decay,
@@ -423,10 +434,10 @@ class NFLProjectionConfig:
     w_environment: float = 0.0
     environment_clip_low: float = 0.85
     environment_clip_high: float = 1.20
-    # Wind suppression of passing. Separate weight because it applies to a
-    # different set of markets and could plausibly help while the implied-total
-    # term does nothing, or the reverse.
-    w_wind: float = 0.0
+    # Wind suppression of passing/receiving/kicking. SHIPPED (Sept 2026) -
+    # see the wind note in the environment comment above. Identity indoors,
+    # at or below the threshold, and whenever wind is NULL.
+    w_wind: float = 1.0
     wind_threshold: float = 15.0
 
     # --- Player movement / role change ------------------------------------
@@ -619,6 +630,42 @@ def _defense_multiplier(db: Session, opponent_team_id: int, stat_col: str, as_of
     return factor, len(allowed)
 
 
+@session_memo
+def _environment_game(db: Session, player_id: str, opponent_team_id: int,
+                      is_home: bool, as_of):
+    """The fixture being projected, or None. Memoized per request: a player
+    summary projects ~25 markets against the same game, and this used to be
+    looked up once per market."""
+    opponent_abbr = _team_abbr(db, opponent_team_id)
+    if not opponent_abbr:
+        return None
+
+    if as_of is not None:
+        # Backtest: the fixture is pinned by its date and the OPPONENT alone.
+        # A team plays once a day, so that is unique - and it doesn't depend
+        # on the player's current roster entry, which is wrong for anyone
+        # traded since and used to silently return the identity for them.
+        side = NFLGame.away_team_abbr if is_home else NFLGame.home_team_abbr
+        game = (db.query(NFLGame)
+                .filter(NFLGame.game_date == as_of, side == opponent_abbr)
+                .first())
+    else:
+        team_abbr = _player_team_abbr(db, player_id)
+        if not team_abbr:
+            return None
+        home_abbr = team_abbr if is_home else opponent_abbr
+        away_abbr = opponent_abbr if is_home else team_abbr
+        game = (
+            db.query(NFLGame)
+            .filter(NFLGame.home_team_abbr == home_abbr,
+                    NFLGame.away_team_abbr == away_abbr,
+                    NFLGame.home_score.is_(None))
+            .order_by(NFLGame.game_date)
+            .first()
+        )
+    return game
+
+
 def _environment_multipliers(db: Session, player_id: str, opponent_team_id: int,
                              is_home: bool, stat_col: str, as_of,
                              config: NFLProjectionConfig):
@@ -644,33 +691,7 @@ def _environment_multipliers(db: Session, player_id: str, opponent_team_id: int,
             or environment.scales_with_wind(stat_col)):
         return 1.0, 1.0
 
-    opponent_abbr = _team_abbr(db, opponent_team_id)
-    if not opponent_abbr:
-        return 1.0, 1.0
-
-    if as_of is not None:
-        # Backtest: the fixture is pinned by its date and the OPPONENT alone.
-        # A team plays once a day, so that is unique - and it doesn't depend
-        # on the player's current roster entry, which is wrong for anyone
-        # traded since and used to silently return the identity for them.
-        side = NFLGame.away_team_abbr if is_home else NFLGame.home_team_abbr
-        game = (db.query(NFLGame)
-                .filter(NFLGame.game_date == as_of, side == opponent_abbr)
-                .first())
-    else:
-        team_abbr = _player_team_abbr(db, player_id)
-        if not team_abbr:
-            return 1.0, 1.0
-        home_abbr = team_abbr if is_home else opponent_abbr
-        away_abbr = opponent_abbr if is_home else team_abbr
-        game = (
-            db.query(NFLGame)
-            .filter(NFLGame.home_team_abbr == home_abbr,
-                    NFLGame.away_team_abbr == away_abbr,
-                    NFLGame.home_score.is_(None))
-            .order_by(NFLGame.game_date)
-            .first()
-        )
+    game = _environment_game(db, player_id, opponent_team_id, is_home, as_of)
     if game is None:
         return 1.0, 1.0
 

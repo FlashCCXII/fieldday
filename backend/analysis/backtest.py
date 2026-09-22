@@ -757,21 +757,18 @@ NFL_SWEEP = [
 # for the same reason: scored against the full NFL_SWEEP baseline the
 # bootstrap would be answering a question about decay and weights too.
 NFL_ENVIRONMENT_SWEEP = [
-    ("no environment (current default)", NFLProjectionConfig()),
-    # Implied team total only, at increasing weight. 1.0 is the full points
-    # ratio - almost certainly too strong, since some of a high total's points
-    # come from field position rather than extra volume.
+    ("live config (wind on)", NFLProjectionConfig()),
+    # Implied team total, at increasing weight, on top of the live config.
+    # Measured HARMFUL on --sample spread (see the config comment); kept so
+    # a future variant (e.g. relative to the team's own usual total) has a
+    # baseline to beat.
     ("implied total 0.25", NFLProjectionConfig(w_environment=0.25)),
     ("implied total 0.50", NFLProjectionConfig(w_environment=0.50)),
     ("implied total 0.75", NFLProjectionConfig(w_environment=0.75)),
     ("implied total 1.00", NFLProjectionConfig(w_environment=1.00)),
-    # Wind only, to see whether it stands up on its own. It touches far fewer
-    # games than the implied total, so a real effect could be swamped when
-    # the two are measured together.
-    ("wind only 1.00", NFLProjectionConfig(w_wind=1.00)),
-    # Both.
-    ("implied 0.50 + wind", NFLProjectionConfig(w_environment=0.50, w_wind=1.0)),
-    ("implied 0.75 + wind", NFLProjectionConfig(w_environment=0.75, w_wind=1.0)),
+    # Wind switched back off - the pre-Sept-2026 model. Should come out WORSE
+    # than the live config on --sample windy.
+    ("without wind", NFLProjectionConfig(w_wind=0.0)),
 ]
 
 
