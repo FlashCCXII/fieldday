@@ -54,7 +54,12 @@ function PickRow({ pick, rank }) {
               {pick.player_name}
             </span>
             {pick.position ? (
-              <span className="shrink-0 text-2xs text-subtle">{pick.position}</span>
+              // "WR2", not "WR": the role is WHY this player made the list -
+              // only roles a sportsbook actually prices are eligible.
+              <span className="shrink-0 text-2xs text-subtle">
+                {pick.position}
+                {pick.depth_rank ?? ""}
+              </span>
             ) : null}
           </div>
           <p className="mt-0.5 truncate text-xs text-subtle">
@@ -116,8 +121,9 @@ export default function TopPicksPage({ league }) {
               connected yet, so these are not edges against a book.
             </p>
             <p>
-              Picks above 80% are withheld: backtesting shows the model is
-              unreliable there.
+              Only players and lines a sportsbook would plausibly list (starters
+              and main rotation, no tiny lines), one pick per player. Picks above
+              80% are withheld: backtesting shows the model is unreliable there.
             </p>
           </div>
         </CardBody>

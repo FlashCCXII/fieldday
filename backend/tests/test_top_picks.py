@@ -54,6 +54,12 @@ db.add_all([
     NFLPlayer(id="wr1", display_name="Steady Receiver", position="WR", team_abbr="KC"),
     NFLPlayer(id="wr2", display_name="Trending Receiver", position="WR", team_abbr="KC"),
     NFLPlayer(id="qb1", display_name="Starting QB", position="QB", team_abbr="DEN"),
+    # A second genuine disagreement on the other side of the ball. Before the
+    # one-pick-per-player rule the list reached two entries by listing the
+    # trending receiver twice (yards AND receptions) - the duplication testers
+    # complained about - so the fixture needs two distinct players to test the
+    # limit honestly.
+    NFLPlayer(id="wr3", display_name="Second Trender", position="WR", team_abbr="DEN"),
 ])
 
 # Ten played games of history, then the upcoming fixture with no score.
@@ -71,6 +77,9 @@ for i in range(10):
     db.add(NFLPlayerGameStats(player_id="wr2", game_id=gid, team_abbr="KC",
                               receptions=2 + i, receiving_yards=15.0 + i * 12,
                               targets=3 + i, offense_snaps=30 + i * 3))
+    db.add(NFLPlayerGameStats(player_id="wr3", game_id=gid, team_abbr="DEN",
+                              receptions=3 + i, receiving_yards=25.0 + i * 10,
+                              targets=4 + i, offense_snaps=40 + i * 2))
     db.add(NFLPlayerGameStats(player_id="qb1", game_id=gid, team_abbr="DEN",
                               pass_attempts=32, pass_completions=21,
                               passing_yards=250.0, passing_tds=2,

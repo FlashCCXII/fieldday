@@ -184,6 +184,10 @@ class TopPick(BaseModel):
     player_id: Union[int, str]
     player_name: str
     position: Optional[str] = None
+    # Rank within the position group by measured snaps (NFL) or minutes (NBA),
+    # so the UI can say "WR2" - which is also the reason the pick passed the
+    # "would a book list this?" filter. See core/top_picks.py.
+    depth_rank: Optional[int] = None
     team_abbr: Optional[str] = None
     is_home: bool
     opponent_team_id: Optional[int] = None
@@ -194,7 +198,7 @@ class TopPick(BaseModel):
     projected: float
     recent_avg: float
     # How far the projection sits from recent form, in sd units. This is what
-    # the list is ranked by - the model disagreeing with the naive read is the
+    # the list is ranked by, after one-pick-per-player and a per-game cap - the model disagreeing with the naive read is the
     # closest thing to an edge that exists without book prices.
     gap_sds: float
     probability: int

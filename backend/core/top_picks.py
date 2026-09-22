@@ -1,0 +1,153 @@
+"""
+Which Top Picks are worth showing.
+
+Pure functions with no database access, so the rules are testable on their own
+and can be re-tuned later without touching the request path.
+
+THE TWO COMPLAINTS THIS ANSWERS
+
+1. "The same player shows up several times." Receiving yards and receptions
+   for one receiver are nearly the same bet: when he has a big game both hit,
+   when he doesn't, neither does. Listing both makes the list look longer than
+   it is and double-counts one opinion. So there is ONE pick per player, the
+   strongest, and at most PER_GAME_CAP from any one game.
+
+2. "Some picks aren't even valid - the player wouldn't be listed on a
+   sportsbook." The roster's "primary" flag is a DISPLAY rule (QB2, RB3, WR4,
+   TE3 are all shown so people can find them) and was reused here, where the
+   question is different: would a book post this prop at all? Live, the list's
+   #2 pick was a 6.5-yard receiving line on a depth receiver, and no book posts
+   that.
+
+HOW "WOULD A BOOK LIST THIS?" IS APPROXIMATED
+
+There is no odds feed, so the honest answer is unknowable today. Books aren't
+arbitrary, though. Three things decide coverage, and all three can be measured:
+
+    role      depth rank within the position group, by measured snaps (NFL)
+              or minutes (NBA). Books cover QB1, the top two backs, the top
+              three receivers, the top tight end, and an NBA rotation's top
+              seven or so.
+    workload  a floor on snaps or minutes, so a nominal WR3 who plays 15 snaps
+              doesn't qualify on rank alone.
+    line      a floor on the line itself per market. Books don't post a
+              6.5-yard receiving prop; the smallest lines they tend to post sit
+              around the values below.
+
+When an odds feed lands, it replaces all three with the only definitive test:
+the book either lists the prop or it doesn't. These thresholds are a stand-in
+for that, kept in one place so they can be checked against real listings then.
+
+DIRECTION AND PROBABILITY MUST AGREE
+
+The recommended side used to be picked by `projected > line`, while the
+probability shown came from a skewed (Gamma) or discrete (Poisson) model. For
+a right-skewed market the mean sits above the median, so the two disagreed
+often enough for the live list to recommend an OVER the model itself rated at
+49% (Aaron Rodgers, passing TDs, over 0.5). The side is now the one the model
+favours, and the pick needs at least MIN_PROBABILITY on that side.
+"""
+
+from dataclasses import dataclass
+from typing import Iterable, List, Optional
+
+# --- Role: how deep into each position group a book goes ------------------
+NFL_BOOKABLE_DEPTH = {"QB": 1, "RB": 2, "WR": 3, "TE": 1}
+NBA_BOOKABLE_DEPTH = 7
+
+# --- Workload floors -------------------------------------------------------
+# NFL: offensive snaps per game over the player's own last appearances. A team
+# runs roughly 60-65 plays, so these are about a third of snaps for backs (who
+# split carries) and half for pass-catchers.
+NFL_MIN_SNAPS = {"QB": 0.0, "RB": 20.0, "WR": 30.0, "TE": 30.0}
+# NBA: minutes per game.
+NBA_MIN_MINUTES = 18.0
+
+# --- Line floors: the smallest line a book tends to post -----------------
+MIN_LINE = {
+    # NFL
+    "PASSING_YARDS": 149.5,
+    "PASSING_TDS": 0.5,
+    "RUSHING_YARDS": 19.5,
+    "RECEIVING_YARDS": 19.5,
+    "RECEPTIONS": 1.5,
+    # NBA
+    "PTS": 7.5,
+    "REB": 2.5,
+    "AST": 1.5,
+}
+
+# --- Selection --------------------------------------------------------------
+MIN_PROBABILITY = 52        # on the recommended side, in percent
+PER_PLAYER_CAP = 1          # one opinion per player
+PER_GAME_CAP = 4            # so one shootout can't fill the list
+
+
+def is_bookable_role(league: str, group: Optional[str], depth_rank: Optional[int],
+                     usage: Optional[float]) -> bool:
+    """
+    Whether a book would plausibly offer props on this player at all.
+
+    Checked BEFORE projecting, which is also most of the speed-up: a WR4 or
+    TE2 costs a full projection and could never be shown.
+    """
+    if depth_rank is None:
+        return False
+    if league == "nba":
+        return depth_rank <= NBA_BOOKABLE_DEPTH and (usage or 0) >= NBA_MIN_MINUTES
+    group = (group or "").upper()
+    if group not in NFL_BOOKABLE_DEPTH:
+        return False            # kickers, fullbacks, anything unmapped
+    if depth_rank > NFL_BOOKABLE_DEPTH[group]:
+        return False
+    return (usage or 0) >= NFL_MIN_SNAPS[group]
+
+
+def is_bookable_line(market: str, line: float) -> bool:
+    """Whether a book would post a line this small for this market."""
+    floor = MIN_LINE.get(market)
+    return line is not None and (floor is None or line >= floor)
+
+
+def favoured_side(p_over: float):
+    """
+    (direction, probability %) for the side the MODEL favours.
+
+    From the probability, never from `projected > line`. For a skewed market
+    those two can disagree, and the probability is the thing shown to the user.
+    """
+    pct = p_over * 100
+    return ("OVER", pct) if pct >= 50 else ("UNDER", 100 - pct)
+
+
+@dataclass
+class Candidate:
+    """What select() needs from a pick. The full TopPick rides along in `pick`."""
+    player_id: object
+    game_id: object
+    score: float          # ranking key, larger is stronger
+    probability: float
+    pick: object = None
+
+
+def select(candidates: Iterable[Candidate], limit: int,
+           per_player: int = PER_PLAYER_CAP, per_game: int = PER_GAME_CAP) -> List:
+    """
+    Strongest first, at most `per_player` per player and `per_game` per game.
+
+    Greedy over the sorted list, which is exactly right here: each player keeps
+    their single strongest pick, and a game only loses picks that are weaker
+    than the ones it already has.
+    """
+    ordered = sorted(candidates, key=lambda c: c.score, reverse=True)
+    by_player, by_game, out = {}, {}, []
+    for c in ordered:
+        pk, gk = str(c.player_id), str(c.game_id)
+        if by_player.get(pk, 0) >= per_player or by_game.get(gk, 0) >= per_game:
+            continue
+        by_player[pk] = by_player.get(pk, 0) + 1
+        by_game[gk] = by_game.get(gk, 0) + 1
+        out.append(c.pick if c.pick is not None else c)
+        if len(out) >= limit:
+            break
+    return out

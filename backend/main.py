@@ -49,7 +49,7 @@ from core.bet_resolution import (
     resolve_bet,
 )
 from core.projection_math import hit_probability
-from core import sport_registry
+from core import sport_registry, top_picks
 
 # Schemas
 from core.schemas import (
@@ -952,7 +952,7 @@ def get_top_picks(
     sport = _league_or_400(league)
     matchups = get_schedule(league=league, days=days, db=db)
     matchups = _current_slate(matchups, sport)
-    picks: List[TopPick] = []
+    candidates = []
 
     for matchup in matchups:
         # A finished game has nothing left to bet.
@@ -965,9 +965,21 @@ def get_top_picks(
             continue
 
         for player in [*roster.home_players, *roster.away_players]:
-            # Starters only. A fourth receiver's projection is mostly noise and
-            # would flood the list.
-            if not player.is_primary:
+            if sport == Sport.BASKETBALL:
+                group = None
+                markets = NBA_TOP_PICK_MARKETS
+            else:
+                group = NFL_POSITION_GROUP.get((player.position or "").upper(), "")
+                markets = TOP_PICK_MARKETS.get(group, [])
+
+            # Would a sportsbook list props on this player at all? Checked
+            # BEFORE projecting: it's the relevance rule, and it's also most of
+            # the speed-up, since a WR4 or TE2 costs a full projection and
+            # could never be shown. See core/top_picks.py.
+            if not markets or not top_picks.is_bookable_role(
+                league, group, getattr(player, "depth_rank", None),
+                getattr(player, "usage", None),
+            ):
                 continue
 
             opponent_id = (
@@ -975,12 +987,6 @@ def get_top_picks(
             )
             if opponent_id is None:
                 continue
-
-            if sport == Sport.BASKETBALL:
-                markets = NBA_TOP_PICK_MARKETS
-            else:
-                group = NFL_POSITION_GROUP.get((player.position or "").upper(), "")
-                markets = TOP_PICK_MARKETS.get(group, [])
 
             for prop in markets:
                 try:
@@ -1001,22 +1007,13 @@ def get_top_picks(
                 if projected is None or recent is None or upper is None:
                     continue
 
-                # A player ruled Out or Doubtful never reaches this list.
-                #
-                # Measured across 2022-2025: 4,572 `Out` designations produced
-                # ZERO box-score lines. The projection for one of these is
-                # built entirely from games he played while healthy, so it is
-                # not a wrong number so much as an answer to a question nobody
-                # asked - and recommending a bet on it is the most visible way
-                # this app can be wrong.
-                #
-                # Checked here rather than inside the engine because this is
-                # an availability decision, not a projection one. The engine
-                # reports the status; what to do about it belongs to the
-                # surface showing it. Questionable players are NOT filtered -
-                # their projection already carries the measured 0.907 factor,
-                # and a pick strong enough to survive that haircut is a pick
-                # worth making.
+                # A player ruled Out or Doubtful never reaches this list:
+                # across 2022-2025, 4,572 `Out` designations produced zero
+                # box-score lines. Checked here rather than in the engine
+                # because it is an availability decision, not a projection one.
+                # Questionable players stay eligible (the flat 0.907 haircut
+                # failed its out-of-sample test and is off - see
+                # NFLProjectionConfig.w_availability).
                 if projection_field(proj, "analysis", "is_unavailable"):
                     continue
 
@@ -1027,22 +1024,31 @@ def get_top_picks(
                     continue
 
                 line = _half_point(recent)
-                if line <= 0:
+                if not top_picks.is_bookable_line(prop, line):
                     continue
 
                 gap_sds = (projected - line) / sd
                 if abs(gap_sds) < TOP_PICK_MIN_GAP_SDS:
                     continue
 
-                direction = "OVER" if projected > line else "UNDER"
-                probability = round(
-                    hit_probability(projected, sd, line, direction,
-                                    market=prop) * 100
+                # The side comes from the PROBABILITY, not `projected > line`.
+                # For a skewed market those disagree, and the old rule put an
+                # OVER the model rated 49% on the live list.
+                direction, probability = top_picks.favoured_side(
+                    hit_probability(projected, sd, line, "OVER", market=prop)
                 )
+                probability = round(probability)
+                # And drop the pick if the projection points the other way:
+                # "projected 58 vs line 60, OVER" reads as a contradiction,
+                # and it only happens when the pick is near a coin flip.
+                if (direction == "OVER") != (projected > line):
+                    continue
+                if probability < top_picks.MIN_PROBABILITY:
+                    continue
                 if probability > TOP_PICK_MAX_PROBABILITY:
                     continue
 
-                picks.append(TopPick(
+                pick = TopPick(
                     league=league,
                     game_id=matchup.game_id,
                     game_date=matchup.game_date,
@@ -1051,6 +1057,7 @@ def get_top_picks(
                     player_id=player.id,
                     player_name=player.name,
                     position=player.position,
+                    depth_rank=getattr(player, "depth_rank", None),
                     team_abbr=player.team_abbr,
                     is_home=player.is_home,
                     opponent_team_id=opponent_id,
@@ -1061,10 +1068,16 @@ def get_top_picks(
                     recent_avg=round(recent, 1),
                     gap_sds=round(gap_sds, 2),
                     probability=probability,
+                )
+                candidates.append(top_picks.Candidate(
+                    player_id=player.id, game_id=matchup.game_id,
+                    score=abs(gap_sds), probability=probability, pick=pick,
                 ))
 
-    picks.sort(key=lambda p: abs(p.gap_sds), reverse=True)
-    return picks[:limit]
+    # One pick per player (his strongest) and a cap per game. Receiving yards
+    # and receptions for one receiver are nearly the same bet, so listing both
+    # double-counted a single opinion.
+    return top_picks.select(candidates, limit)
 
 
 @app.get("/nfl/data-status")
