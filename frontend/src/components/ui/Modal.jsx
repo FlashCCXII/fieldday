@@ -11,7 +11,7 @@ import { cn } from "../../utils/cn.js";
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea, input:not([type="hidden"]), select, [tabindex]:not([tabindex="-1"])';
 
-export default function Modal({ open, onClose, title, description, children, className }) {
+export default function Modal({ open, onClose, title, description, children, className, bodyClassName = "p-5", leading = null }) {
   const panelRef = useRef(null);
   const previouslyFocused = useRef(null);
 
@@ -84,9 +84,12 @@ export default function Modal({ open, onClose, title, description, children, cla
         )}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold tracking-tight text-content">{title}</h2>
-            {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+          <div className="flex min-w-0 items-center gap-3">
+            {leading}
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-semibold tracking-tight text-content">{title}</h2>
+              {description ? <p className="mt-0.5 truncate text-sm text-muted">{description}</p> : null}
+            </div>
           </div>
           <button
             type="button"
@@ -98,7 +101,7 @@ export default function Modal({ open, onClose, title, description, children, cla
           </button>
         </div>
         {/* Scrolls on its own so the header and close button stay reachable. */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+        <div className={cn("min-h-0 flex-1 overflow-y-auto", bodyClassName)}>{children}</div>
       </div>
     </div>
   );

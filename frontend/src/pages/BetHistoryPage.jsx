@@ -4,19 +4,18 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, ClipboardList, RefreshCw } from "lucide-react";
 
 import Card, { CardBody } from "../components/ui/Card.jsx";
-import Badge from "../components/ui/Badge.jsx";
+import PageHeader from "../components/layout/PageHeader.jsx";
+import PlayerAvatar from "../components/data/PlayerAvatar.jsx";
+import TeamBadge from "../components/data/TeamBadge.jsx";
+import StatusBadge from "../components/data/StatusBadge.jsx";
+import DirectionTag from "../components/data/DirectionTag.jsx";
+import SportIcon from "../components/brand/SportIcon.jsx";
+import { marketLabel, statIcon } from "../design/icons.js";
+import { formatDay } from "../utils/games.js";
 import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import { useBets, useResolveBets, useUpdateBetStatus } from "../hooks/useBets.js";
 import { cn } from "../utils/cn.js";
-
-const STATUS_TONE = {
-  WON: "positive",
-  LOST: "negative",
-  PUSH: "neutral",
-  PENDING: "warning",
-  VOID: "neutral",
-};
 
 const FILTERS = [
   { id: "all", label: "All" },
@@ -43,41 +42,47 @@ function BetRow({ bet }) {
     setOverriding(false);
   };
 
+  const StatIcon = statIcon(bet.prop_type);
   return (
-    <li className="border-t border-line px-5 py-3.5 first:border-t-0">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <p className="truncate text-sm font-medium text-content">
-              {bet.player_name || bet.team_name || "Unknown"}
-            </p>
-            {/* The sport is shown explicitly: team names alone used to be the
-                only cue, and they were being resolved from the wrong league. */}
-            <Badge tone="neutral">{bet.sport === "BASKETBALL" ? "NBA" : "NFL"}</Badge>
+    <li className="border-t border-line px-4 py-3.5 first:border-t-0 sm:px-5">
+      <div className="flex items-start gap-3">
+        {bet.player_name ? (
+          <PlayerAvatar name={bet.player_name} headshotUrl={bet.headshot_url}
+                        teamColor={bet.team_brand?.color} size="md" />
+        ) : (
+          <TeamBadge brand={bet.team_brand} abbr={bet.team_brand?.abbr} size="md" />
+        )}
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <p className="type-title truncate">{bet.player_name || bet.team_name || "Unknown"}</p>
+            {/* The sport as a glyph: team names alone used to be the only cue,
+                and they were being resolved from the wrong league. */}
+            <SportIcon league={bet.sport} size={14} className="shrink-0 text-subtle" />
           </div>
-
-          <p className="tnum mt-0.5 text-sm text-muted">
-            {bet.prop_type.replace(/_/g, " ")}{" "}
-            <span className={bet.direction === "OVER" ? "text-positive" : "text-negative"}>
-              {bet.direction === "OVER" ? "Over" : "Under"} {bet.line}
-            </span>
-            {bet.actual_value != null ? (
-              <span className="text-content"> → {bet.actual_value}</span>
-            ) : null}
+          <p className="mt-0.5 flex items-center gap-1 text-sm text-muted">
+            <StatIcon className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden="true" />
+            <span className="truncate">{marketLabel(bet.prop_type)}</span>
           </p>
-
-          <p className="mt-0.5 truncate text-xs text-subtle">
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <DirectionTag direction={bet.direction} line={bet.line} />
+            {bet.actual_value != null ? (
+              <span className="tnum text-sm text-content">
+                <span className="text-subtle">→</span> {bet.actual_value}
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-1.5 truncate text-xs text-subtle">
             {bet.is_home ? "vs" : "@"} {bet.opponent_name || "—"}
-            {bet.game_date ? ` · ${bet.game_date}` : ""}
+            {bet.game_date ? ` · ${formatDay(bet.game_date, true)}` : ""}
             {bet.settled_by === "manual" ? " · set manually" : ""}
             {/* Say when the game was MATCHED rather than chosen, so a wrong
                 match is noticeable and can be overridden below. */}
             {bet.game_link_source?.startsWith("inferred") ? " · game matched automatically" : ""}
           </p>
           {/* What the model said WHEN THE BET WAS PLACED, stored server-side
-              at the time. Not recomputed: the model has changed since some of
-              these bets, and today's number would be a different model's
-              opinion. Absent on bets placed before snapshots existed. */}
+              at the time. Not recomputed: today's number would be a different
+              model's opinion. Absent on bets from before snapshots existed. */}
           {bet.model_p_hit != null ? (
             <p className="tnum mt-0.5 text-2xs text-muted">
               Model at the time: {Math.round(bet.model_p_hit)}%
@@ -87,7 +92,7 @@ function BetRow({ bet }) {
         </div>
 
         <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <Badge tone={STATUS_TONE[bet.status] || "neutral"}>{bet.status}</Badge>
+          <StatusBadge status={bet.status} />
           <button
             type="button"
             onClick={() => setOverriding((v) => !v)}
@@ -156,11 +161,9 @@ function Record({ bets }) {
 
   return (
     <div className="tnum flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-      <span className="text-content">
-        <span className="font-semibold">{won}</span>
-        <span className="text-subtle">-</span>
-        <span className="font-semibold">{lost}</span>
-        {push ? <span className="text-subtle">-{push}</span> : null}
+      <span className="type-stat-lg text-content">
+        {won}–{lost}
+        {push ? <span className="text-subtle">–{push}</span> : null}
       </span>
       {hitRate != null ? <span className="text-muted">{hitRate}% hit rate</span> : null}
       {pending ? <span className="text-subtle">{pending} pending</span> : null}
@@ -260,6 +263,7 @@ export default function BetHistoryPage() {
 
   return (
     <div className="space-y-3">
+      <PageHeader title="Bet history" subtitle="Every prop you've tracked. Bets settle on their own the morning after each game." className="mb-3" />
       <Card>
         <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
           <Record bets={bets} />

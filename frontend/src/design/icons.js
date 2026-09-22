@@ -1,0 +1,120 @@
+// src/design/icons.js
+//
+// The app's icon vocabulary, in one place. docs/DESIGN-SYSTEM.md, "Icons".
+//
+// Set: Lucide (already a dependency), outline style, 2px stroke. Sport glyphs
+// that Lucide lacks are drawn to the same grid in components/brand/SportIcon.
+// Rule of thumb: an icon REPLACES a label only where it reads faster (nav,
+// status, direction); stat icons ACCOMPANY their label, because "Receiving
+// yards" is not something an icon can say on its own.
+
+import {
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
+  Ban,
+  CalendarDays,
+  ChartColumn,
+  CircleCheck,
+  CircleDot,
+  CircleMinus,
+  CircleX,
+  ClipboardList,
+  Clock3,
+  Crosshair,
+  Flag,
+  Footprints,
+  Goal,
+  Hand,
+  Handshake,
+  House,
+  MoveRight,
+  Percent,
+  Repeat,
+  RotateCcw,
+  Send,
+  Settings,
+  Shield,
+  ShieldX,
+  Sigma,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Trophy,
+} from "lucide-react";
+
+// --- Navigation -------------------------------------------------------------
+export const NAV = [
+  { to: "/", label: "Home", icon: House },
+  { to: "/games", label: "Games", icon: CalendarDays },
+  { to: "/picks", label: "Picks", icon: TrendingUp },
+  { to: "/history", label: "History", icon: ClipboardList, protected: true },
+];
+export const SETTINGS_NAV = { to: "/settings", label: "Settings", icon: Settings, protected: true };
+
+// --- Bet status ---------------------------------------------------------------
+// Outcome colours (positive/negative) are ALWAYS paired with an icon, so won
+// and lost never depend on telling green from red.
+export const STATUS = {
+  PENDING: { label: "Pending", icon: Clock3, tone: "neutral" },
+  WON: { label: "Won", icon: CircleCheck, tone: "positive" },
+  LOST: { label: "Lost", icon: CircleX, tone: "negative" },
+  PUSH: { label: "Push", icon: CircleMinus, tone: "neutral" },
+  VOID: { label: "Void", icon: Ban, tone: "neutral" },
+};
+
+// --- Direction ----------------------------------------------------------------
+export const DIRECTION = {
+  OVER: { label: "Over", short: "O", icon: ArrowUp },
+  UNDER: { label: "Under", short: "U", icon: ArrowDown },
+};
+
+// Direction colour classes, shared by every component that shows a side.
+export const DIRECTION_CLASSES = {
+  OVER: { text: "text-over", soft: "bg-over/12 text-over", solid: "bg-over text-canvas", border: "border-over/40" },
+  UNDER: { text: "text-under", soft: "bg-under/12 text-under", solid: "bg-under text-canvas", border: "border-under/40" },
+};
+
+// --- Stat categories ------------------------------------------------------------
+// Keyed by the market ids the API uses. Groups share an icon on purpose:
+// every receiving market is a hand, every rushing market is footprints, so the
+// icon tells you the CATEGORY and the label tells you the market.
+const STAT_ICONS = {
+  // NFL passing
+  PASSING_YARDS: Send, PASSING_TDS: Send, PASS_ATTEMPTS: Send, PASS_COMPLETIONS: Send,
+  COMPLETION_PCT: Percent, LONGEST_PASS: MoveRight, INTERCEPTIONS: ShieldX,
+  // NFL rushing
+  RUSHING_YARDS: Footprints, RUSHING_ATTEMPTS: Footprints, RUSHING_TDS: Footprints,
+  LONGEST_RUSH: MoveRight,
+  // NFL receiving
+  RECEIVING_YARDS: Hand, RECEPTIONS: Hand, TARGETS: Crosshair, RECEIVING_TDS: Hand,
+  LONGEST_RECEPTION: MoveRight,
+  // NFL composites and scoring
+  RUSH_REC_YARDS: Footprints, PASS_RUSH_YARDS: Send, ANYTIME_TD: Flag,
+  FANTASY_HALF_PPR: Sparkles, FUMBLES_LOST: RotateCcw,
+  // Kicking
+  FIELD_GOALS_MADE: Goal, FIELD_GOALS_ATTEMPTED: Goal, EXTRA_POINTS_MADE: Goal,
+  KICKING_POINTS: Goal,
+  // NBA
+  PTS: CircleDot, REB: Repeat, AST: Handshake, STL: Hand, BLK: Shield, TOV: RotateCcw,
+  "3PM": Target, "3PA": Target, FGM: Target, FGA: Target, FTM: Target, FTA: Target,
+  PRA: Sigma,
+  // Team markets
+  MONEYLINE: Trophy, SPREAD: ArrowLeftRight, COMBINED_SCORE: Sigma, TEAM_POINTS: CircleDot,
+};
+
+export function statIcon(prop) {
+  return STAT_ICONS[(prop || "").toUpperCase()] || ChartColumn;
+}
+
+/** "RECEIVING_YARDS" -> "Receiving yards". Sentence case, per the type rules. */
+export function marketLabel(prop) {
+  const s = String(prop || "").replace(/_/g, " ").toLowerCase();
+  const special = { "anytime td": "Anytime TD", "fantasy half ppr": "Fantasy (½ PPR)",
+                    "rush rec yards": "Rush + rec yards", "pass rush yards": "Pass + rush yards",
+                    "3pm": "3-pointers made", "3pa": "3-pointers attempted", pts: "Points",
+                    reb: "Rebounds", ast: "Assists", stl: "Steals", blk: "Blocks",
+                    tov: "Turnovers", pra: "Pts + reb + ast" };
+  if (special[s]) return special[s];
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

@@ -2,10 +2,11 @@
 import React from "react";
 import { LogOut } from "lucide-react";
 
+import PageHeader from "../components/layout/PageHeader.jsx";
 import Card, { CardBody, CardHeader } from "../components/ui/Card.jsx";
 import Button from "../components/ui/Button.jsx";
 import ThemeToggle from "../components/ThemeToggle.jsx";
-import { cn } from "../utils/cn.js";
+import LeagueSwitch from "../components/layout/LeagueSwitch.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useTheme } from "../contexts/ThemeContext.jsx";
 
@@ -33,6 +34,7 @@ export default function SettingsPage({ league, setLeague }) {
 
   return (
     <div className="space-y-4">
+      <PageHeader title="Settings" className="mb-2" />
       <Card>
         <CardHeader title="Appearance" />
         <div className="mt-2">
@@ -46,31 +48,7 @@ export default function SettingsPage({ league, setLeague }) {
           <Row
             title="Default league"
             description="Which league loads when you open Field Day."
-            control={
-              <div
-                role="radiogroup"
-                aria-label="Default league"
-                className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
-              >
-                {["nba", "nfl"].map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={league === id}
-                    onClick={() => setLeague(id)}
-                    className={cn(
-                      "rounded-md px-3 py-1.5 text-sm font-medium uppercase transition-colors",
-                      league === id
-                        ? "bg-accent text-accent-fg"
-                        : "text-muted hover:bg-elevated hover:text-content"
-                    )}
-                  >
-                    {id}
-                  </button>
-                ))}
-              </div>
-            }
+            control={<LeagueSwitch league={league} setLeague={setLeague} className="w-40" />}
           />
         </div>
       </Card>

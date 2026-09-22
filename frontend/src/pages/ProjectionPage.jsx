@@ -14,6 +14,7 @@ import { AlertCircle, Home, Plane } from "lucide-react";
 
 import Combobox from "../components/ui/Combobox.jsx";
 import Button from "../components/ui/Button.jsx";
+import PageHeader from "../components/layout/PageHeader.jsx";
 import Card, { CardBody } from "../components/ui/Card.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import ProjectionResultDisplay from "../components/ProjectionResultDisplay.jsx";
@@ -149,9 +150,9 @@ export default function ProjectionPage({ league }) {
   const handleTrackBet = async () => {
     if (!selectedProp || !line) return;
 
-    // A bet built from a matchup carries the game id, so it can settle itself
-    // later. One built manually can't - there's no fixture to check against -
-    // and stays manual-only on the history screen.
+    // A bet built from a matchup carries the game id. One built manually
+    // doesn't, and the server matches it to the next meeting of the two sides
+    // (backend/core/bet_linking.py) so it can still settle itself.
     const gameLink =
       fromMatchup && matchup
         ? league === "nba"
@@ -205,6 +206,7 @@ export default function ProjectionPage({ league }) {
 
   return (
     <div className="space-y-4">
+      <PageHeader title="Find a projection" subtitle="Any player or team against any opponent - for players outside this week's games, or a hypothetical matchup." className="mb-2" />
       <Card>
         <CardBody className="space-y-5">
           {/* Player / Team mode */}

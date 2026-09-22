@@ -1,0 +1,67 @@
+// src/hooks/useSubmitSlip.js
+//
+// Turn the slip into tracked bets. Moved out of MatchupPage when the slip
+// became global (docs/AUDIT-2026-09.md, G3): the payload builder lived in the
+// page, so a slip was only submittable from a matchup screen, even though it
+// could hold picks from anywhere.
+
+import { useState } from "react";
+import { useBetSlip } from "../contexts/BetSlipContext.jsx";
+import { useTrackBets } from "./useBets.js";
+
+/** One slip selection -> one /bets payload. Exported for tests and reuse. */
+export function toBetPayload(s) {
+  const isNba = s.league === "nba";
+  const isTeam = s.kind === "team";
+  return {
+    sport: isNba ? "BASKETBALL" : "FOOTBALL",
+    prop_type: s.prop,
+    line: Number(s.line),
+    direction: s.direction,
+    is_home: s.isHome,
+    opponent_team_id: s.opponentTeamId,
+    // A team bet carries a TEAM id, not a player id: they're separate columns
+    // on `bets`, and the API rejects a payload naming neither.
+    ...(isNba
+      ? {
+          basketball_game_id: Number(s.gameId),
+          ...(isTeam ? { basketball_team_id: Number(s.subjectId) } : { basketball_player_id: Number(s.subjectId) }),
+        }
+      : {
+          nfl_game_id: Number(s.gameId),
+          ...(isTeam ? { nfl_team_id: Number(s.subjectId) } : { nfl_player_id: String(s.subjectId) }),
+        }),
+  };
+}
+
+export function useSubmitSlip() {
+  const slip = useBetSlip();
+  const track = useTrackBets();
+  const [error, setError] = useState(null);
+  const [confirmation, setConfirmation] = useState(null);
+
+  const incomplete = slip.list.filter((s) => s.line === "" || Number.isNaN(Number(s.line)));
+
+  const submit = async () => {
+    setError(null);
+    setConfirmation(null);
+    try {
+      const created = await track.mutateAsync(slip.list.map(toBetPayload));
+      slip.clear();
+      setConfirmation(`Tracked ${created.length} ${created.length === 1 ? "bet" : "bets"}.`);
+      return created;
+    } catch (err) {
+      setError(err.message || "Couldn't track these bets.");
+      return null;
+    }
+  };
+
+  return {
+    submit,
+    submitting: track.isPending,
+    error,
+    confirmation,
+    dismissConfirmation: () => setConfirmation(null),
+    incomplete,
+  };
+}

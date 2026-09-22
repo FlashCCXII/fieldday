@@ -18,47 +18,32 @@ import { ArrowDown, ArrowUp, Minus } from "lucide-react";
 
 import { cn } from "../../utils/cn.js";
 
-function Side({ label, probability, Icon, selected, favoured, tone }) {
+// Direction colours (teal over, orange under), NOT outcome green/red: an
+// under isn't "bad", and colouring it red said so before the model had spoken.
+// See docs/DESIGN-SYSTEM.md, "Colour".
+const TONE = {
+  OVER: { border: "border-over", bg: "bg-over/12", text: "text-over" },
+  UNDER: { border: "border-under", bg: "bg-under/12", text: "text-under" },
+};
+
+function Side({ label, probability, Icon, selected, favoured, side }) {
+  const t = TONE[side];
   return (
     <div
       className={cn(
         "flex-1 rounded-lg border px-3.5 py-3 transition-colors",
-        selected
-          ? tone === "positive"
-            ? "border-positive bg-positive/12"
-            : "border-negative bg-negative/12"
-          : "border-line bg-canvas"
+        selected ? cn(t.border, t.bg) : "border-line bg-canvas"
       )}
     >
       <div className="flex items-center gap-1.5">
-        <Icon
-          className={cn(
-            "h-3.5 w-3.5 shrink-0",
-            tone === "positive" ? "text-positive" : "text-negative"
-          )}
-          aria-hidden="true"
-        />
-        <span
-          className={cn(
-            "text-2xs font-semibold uppercase tracking-wider",
-            selected ? "text-content" : "text-subtle"
-          )}
-        >
+        <Icon className={cn("h-3.5 w-3.5 shrink-0", t.text)} aria-hidden="true" />
+        <span className={cn("text-2xs font-semibold uppercase tracking-wider", selected ? "text-content" : "text-subtle")}>
           {label}
         </span>
-        {selected ? (
-          <span className="ml-auto text-2xs font-medium text-muted">selected</span>
-        ) : null}
+        {selected ? <span className="ml-auto text-2xs font-medium text-muted">selected</span> : null}
       </div>
 
-      <p
-        className={cn(
-          "tnum mt-1.5 text-2xl leading-none tracking-tight",
-          selected ? "font-semibold" : "font-normal",
-          tone === "positive" ? "text-positive" : "text-negative",
-          !selected && "opacity-70"
-        )}
-      >
+      <p className={cn("type-stat-lg mt-1.5", t.text, !selected && "opacity-70")}>
         {probability == null ? "—" : `${Math.round(probability)}%`}
       </p>
 
@@ -136,7 +121,7 @@ export default function OverUnderCall({ projected, line, pOver, selected }) {
           label={`Over ${numericLine}`}
           probability={pOver}
           Icon={ArrowUp}
-          tone="positive"
+          side="OVER"
           selected={selected === "OVER"}
           favoured={favoured === "OVER"}
         />
@@ -144,7 +129,7 @@ export default function OverUnderCall({ projected, line, pOver, selected }) {
           label={`Under ${numericLine}`}
           probability={pUnder}
           Icon={ArrowDown}
-          tone="negative"
+          side="UNDER"
           selected={selected === "UNDER"}
           favoured={favoured === "UNDER"}
         />

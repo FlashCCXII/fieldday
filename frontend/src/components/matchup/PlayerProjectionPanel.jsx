@@ -22,11 +22,14 @@ import StatTile from "../data/StatTile.jsx";
 import RangeBar from "../data/RangeBar.jsx";
 import BreakdownRow from "../data/BreakdownRow.jsx";
 import OverUnderCall from "../data/OverUnderCall.jsx";
-import { cn } from "../../utils/cn.js";
 import { formatStatValue } from "../../utils/format.js";
 import { useProjectionSummary, useProjectionDetail } from "../../hooks/useProjections.js";
 import { selectionKey } from "../../contexts/BetSlipContext.jsx";
 import AvailabilityNotice from "../data/AvailabilityNotice";
+import PlayerAvatar from "../data/PlayerAvatar.jsx";
+import TeamBadge from "../data/TeamBadge.jsx";
+import { DirectionToggle } from "../data/DirectionTag.jsx";
+import { DIRECTION, marketLabel } from "../../design/icons.js";
 
 const DEBOUNCE_MS = 400;
 
@@ -148,8 +151,10 @@ export default function PlayerProjectionPanel({
     setSelectedProp(prop);
     const projected = summary.data?.[prop];
     // Pre-fill from the projection: the common case is nudging a posted line
-    // by half a point, not typing a number from scratch.
-    setLine(toHalfPoint(projected));
+    // by half a point, not typing a number from scratch. Anytime TD is a
+    // yes/no market whose book line is always 0.5 ("scores at least once");
+    // its projection is an expected COUNT, which isn't a line at all.
+    setLine(prop === "ANYTIME_TD" ? "0.5" : toHalfPoint(projected));
   };
 
   const handleAdd = () => {
@@ -169,6 +174,13 @@ export default function PlayerProjectionPanel({
     <Modal
       open={open}
       onClose={onClose}
+      leading={
+        isTeam ? (
+          <TeamBadge brand={player.brand} abbr={player.team_abbr} size="md" />
+        ) : (
+          <PlayerAvatar name={player.name} headshotUrl={player.headshot_url} teamColor={player.team_color} size="md" />
+        )
+      }
       title={player.name}
       description={
         (isTeam
@@ -222,9 +234,7 @@ export default function PlayerProjectionPanel({
         {selectedProp ? (
           <div className="animate-fade-in space-y-5 border-t border-line pt-5">
             <div className="flex items-baseline justify-between gap-3">
-              <h3 className="text-sm font-semibold text-content">
-                {selectedProp.replace(/_/g, " ")}
-              </h3>
+              <h3 className="type-section">{marketLabel(selectedProp)}</h3>
               {detail.isFetching ? (
                 <span className="text-xs text-subtle">Updating…</span>
               ) : null}
@@ -248,29 +258,7 @@ export default function PlayerProjectionPanel({
                   placeholder="Line"
                   className="tnum h-10 w-28 rounded-lg border border-line bg-canvas px-3 text-sm text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 />
-                <div
-                  role="radiogroup"
-                  aria-label="Bet direction"
-                  className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
-                >
-                  {["OVER", "UNDER"].map((dir) => (
-                    <button
-                      key={dir}
-                      type="button"
-                      role="radio"
-                      aria-checked={direction === dir}
-                      onClick={() => setDirection(dir)}
-                      className={cn(
-                        "rounded-md px-4 text-sm font-medium capitalize transition-colors",
-                        direction === dir
-                          ? "bg-accent text-accent-fg"
-                          : "text-muted hover:bg-elevated hover:text-content"
-                      )}
-                    >
-                      {dir.toLowerCase()}
-                    </button>
-                  ))}
-                </div>
+                <DirectionToggle value={direction} onChange={setDirection} />
               </div>
             </div>
 
@@ -340,7 +328,7 @@ export default function PlayerProjectionPanel({
                     disabled={numericLine == null}
                     onClick={handleAdd}
                   >
-                    Add {direction.toLowerCase()} {numericLine ?? "—"} to slip
+                    Add {DIRECTION[direction].label.toLowerCase()} {numericLine ?? "—"} to slip
                   </Button>
                 )}
               </>

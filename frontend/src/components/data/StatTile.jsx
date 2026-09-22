@@ -6,8 +6,12 @@
 import React from "react";
 import { cn } from "../../utils/cn.js";
 import { formatStatValue } from "../../utils/format.js";
+import { statIcon } from "../../design/icons.js";
 
 export default function StatTile({ statKey, label, value, selected, onSelect }) {
+  // The icon names the CATEGORY (every receiving market is a hand), the label
+  // names the market. docs/DESIGN-SYSTEM.md, "Icons".
+  const Icon = statIcon(statKey);
   return (
     <button
       type="button"
@@ -28,13 +32,14 @@ export default function StatTile({ statKey, label, value, selected, onSelect }) 
     >
       <span
         className={cn(
-          "block text-2xs font-semibold uppercase leading-tight tracking-wider",
+          "flex items-center gap-1 text-2xs font-semibold uppercase leading-tight tracking-wider",
           selected ? "text-accent-text" : "text-subtle"
         )}
       >
+        <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
         {label}
       </span>
-      <span className="tnum mt-1.5 block text-xl font-semibold leading-none tracking-tight text-content">
+      <span className="type-stat-md mt-1.5 block text-content">
         {formatStatValue(statKey, value)}
       </span>
     </button>

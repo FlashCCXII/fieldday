@@ -1,0 +1,64 @@
+// src/components/data/PickCard.jsx
+//
+// One Top Pick as a card: who, which market, the side and line, and how sure
+// the model is. Used by Home (horizontal strip / grid) and Picks (grid), so a
+// pick looks the same wherever it appears.
+
+import React from "react";
+import { Link } from "react-router-dom";
+
+import PlayerAvatar from "./PlayerAvatar.jsx";
+import ProbabilityBar from "./ProbabilityBar.jsx";
+import { DIRECTION, DIRECTION_CLASSES, marketLabel, statIcon } from "../../design/icons.js";
+import { cn } from "../../utils/cn.js";
+
+export default function PickCard({ pick, className }) {
+  const dir = DIRECTION[pick.direction] || DIRECTION.OVER;
+  const DirIcon = dir.icon;
+  const StatIcon = statIcon(pick.prop);
+  const role = pick.position ? `${pick.position}${pick.depth_rank ?? ""}` : null;
+
+  return (
+    <Link
+      to={`/matchups/${pick.league}/${pick.game_id}?player=${encodeURIComponent(pick.player_id)}&prop=${encodeURIComponent(pick.prop)}`}
+      className={cn(
+        "group flex flex-col rounded-card border border-line bg-surface p-4 transition-colors",
+        "hover:border-line-strong hover:bg-elevated",
+        "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+        className
+      )}
+    >
+      <div className="flex items-center gap-3">
+        <PlayerAvatar name={pick.player_name} headshotUrl={pick.headshot_url} teamColor={pick.team_color} size="md" />
+        <div className="min-w-0">
+          <p className="type-title truncate group-hover:text-accent-text">{pick.player_name}</p>
+          <p className="type-meta truncate">
+            {[role, pick.matchup].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      </div>
+
+      <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
+        <StatIcon className="h-3.5 w-3.5 text-subtle" aria-hidden="true" />
+        {marketLabel(pick.prop)}
+      </p>
+
+      <div className="mt-1 flex items-end justify-between gap-3">
+        <span className={cn("inline-flex items-center gap-1", DIRECTION_CLASSES[pick.direction]?.text)}>
+          <DirIcon className="h-4 w-4" aria-hidden="true" />
+          <span className="font-display text-stat-md font-bold uppercase">{dir.label}</span>
+          <span className="type-stat-md">{pick.line}</span>
+        </span>
+        <span className="type-stat-md text-content">
+          {pick.probability}
+          <span className="text-sm text-subtle">%</span>
+        </span>
+      </div>
+
+      <ProbabilityBar value={pick.probability} direction={pick.direction} className="mt-2.5" />
+      <p className="tnum mt-2 text-2xs text-subtle">
+        Projects {pick.projected} vs {pick.recent_avg} recent
+      </p>
+    </Link>
+  );
+}

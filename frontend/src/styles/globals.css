@@ -1,17 +1,40 @@
 /* src/styles/globals.css
  *
- * Design tokens for Field Day.
+ * Field Day design tokens. Documented in docs/DESIGN-SYSTEM.md; rendered live
+ * at /design.
+ *
+ * Direction: "Pep rally" - magenta brand on warm, magenta-tinted neutrals
+ * ("ink"). Magenta was chosen because no major sportsbook or DFS app owns it
+ * (DraftKings green, FanDuel blue, PrizePicks purple, Underdog yellow).
+ *
+ * THREE COLOUR JOBS, KEPT APART
+ *
+ *   brand      accent / accent-*       navigation, selection, primary action.
+ *                                      Never carries data meaning.
+ *   direction  over / under            which SIDE of a line. Teal and orange:
+ *                                      neither reads as good or bad, and the
+ *                                      pair survives red-green colour
+ *                                      blindness.
+ *   outcome    positive / negative     what HAPPENED - won, lost, boom, bust.
+ *                                      Always paired with an icon, never
+ *                                      colour alone.
+ *
+ * The old scheme coloured OVER green and UNDER red, which told the user "under
+ * is bad" before the model had said anything, and made a winning under look
+ * like a loss.
  *
  * Values are space-separated RGB triplets so Tailwind alpha modifiers work
- * (see tailwind.config.js). Components should only ever reference the semantic
- * names - bg-surface, text-muted, border-line - never raw palette classes like
- * bg-gray-800. That indirection is what makes light/dark a single source of
- * truth instead of a per-component concern.
+ * (bg-over/15). Components only ever use the semantic names.
  *
- * Neutral ramp is Zinc (slightly warmer than Gray, less blue cast).
+ * Contrast: every text token below clears WCAG AA (4.5:1) on canvas and
+ * surface in its own mode. White on `accent` clears 4.5:1 in both modes, which
+ * is why the button fill is darker than the logo's `brand-bright`.
  */
 
 @import "@fontsource-variable/inter";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
+@import "@fontsource/barlow-condensed/700-italic.css";
 
 @tailwind base;
 @tailwind components;
@@ -19,51 +42,58 @@
 
 @layer base {
   :root {
-    /* Light mode */
+    /* --- Ink (neutrals, faintly magenta so the greys belong to the brand) - */
     --fd-canvas: 255 255 255;
-    --fd-surface: 250 250 250;
-    --fd-elevated: 244 244 245;
+    --fd-surface: 252 248 250;
+    --fd-elevated: 245 238 242;
+    --fd-line: 235 221 228;
+    --fd-line-strong: 220 200 210;
+    --fd-content: 29 21 25;
+    --fd-muted: 91 72 82;
+    --fd-subtle: 122 101 112;
 
-    --fd-line: 228 228 231;
-    --fd-line-strong: 212 212 216;
-
-    --fd-content: 24 24 27;
-    --fd-muted: 82 82 91;
-    --fd-subtle: 113 113 122;
-
-    /* Brand fill (white text sits on this) and a darker variant for when the
-       accent is used as text, which needs 4.5:1 against the page. */
-    --fd-accent: 109 94 248;
-    --fd-accent-hover: 91 75 232;
-    --fd-accent-text: 91 75 232;
+    /* --- Brand ----------------------------------------------------------- */
+    --fd-accent: 214 26 102;       /* #D61A66 - fills; white text 5.0:1 */
+    --fd-accent-hover: 184 16 79;  /* #B8104F */
+    --fd-accent-text: 184 16 79;   /* #B8104F - brand as text, 6.5:1 */
     --fd-accent-fg: 255 255 255;
+    --fd-brand-bright: 255 61 139; /* #FF3D8B - logo and large marks only */
+    --fd-blush: 255 227 238;       /* #FFE3EE - the logo's second pennant */
 
-    /* Darker weights in light mode to hold >=4.5:1 on white */
-    --fd-positive: 21 128 61;
-    --fd-negative: 220 38 38;
-    --fd-warning: 180 83 9;
+    /* --- Direction ------------------------------------------------------- */
+    --fd-over: 15 118 110;         /* #0F766E */
+    --fd-under: 194 65 12;         /* #C2410C */
+
+    /* --- Outcome --------------------------------------------------------- */
+    /* One step darker than Tailwind's 700s so they still clear 4.5:1 on the
+       tinted `elevated` surface, not just on white. */
+    --fd-positive: 21 112 53;      /* #157035 */
+    --fd-negative: 196 30 30;      /* #C41E1E */
+    --fd-warning: 158 70 8;        /* #9E4608 */
 
     color-scheme: light;
   }
 
   .dark {
-    --fd-canvas: 9 9 11;
-    --fd-surface: 24 24 27;
-    --fd-elevated: 31 31 35;
+    --fd-canvas: 14 11 13;         /* #0E0B0D */
+    --fd-surface: 24 18 22;        /* #181216 */
+    --fd-elevated: 33 25 30;
+    --fd-line: 51 38 45;
+    --fd-line-strong: 74 57 66;
+    --fd-content: 251 244 247;
+    --fd-muted: 205 185 195;
+    --fd-subtle: 161 140 151;
 
-    --fd-line: 39 39 42;
-    --fd-line-strong: 63 63 70;
-
-    --fd-content: 250 250 250;
-    --fd-muted: 161 161 170;
-    --fd-subtle: 143 143 153;
-
-    --fd-accent: 109 94 248;
-    --fd-accent-hover: 124 109 242;
-    --fd-accent-text: 155 140 250;
+    --fd-accent: 224 34 111;       /* #E0226F - white text 4.55:1 */
+    --fd-accent-hover: 201 26 98;
+    --fd-accent-text: 255 92 157;  /* #FF5C9D - 6.8:1 on canvas */
     --fd-accent-fg: 255 255 255;
+    --fd-brand-bright: 255 61 139;
+    --fd-blush: 255 227 238;
 
-    /* Lighter weights in dark mode for the same reason */
+    --fd-over: 45 212 191;         /* #2DD4BF */
+    --fd-under: 251 146 60;        /* #FB923C */
+
     --fd-positive: 74 222 128;
     --fd-negative: 248 113 113;
     --fd-warning: 251 191 36;
@@ -77,18 +107,16 @@
   }
 
   body {
-    @apply bg-canvas text-content font-sans antialiased;
+    @apply bg-canvas text-content font-sans text-sm antialiased;
   }
 
-  /* Every number in the app aligns on a fixed advance width, so debounced
-     projection updates don't cause the layout to jitter. */
+  /* Every number aligns on a fixed advance width, so debounced projection
+     updates don't make the layout jitter. */
   .tnum {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum";
   }
 
-  /* Single global focus treatment. Previously there was none, which left
-     keyboard focus nearly invisible against dark surfaces. */
   :focus-visible {
     @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-canvas;
   }
@@ -105,7 +133,49 @@
   }
 }
 
+/* --- Type roles ------------------------------------------------------------
+ *
+ * The scale lives in tailwind.config.js (fontSize); these name the handful of
+ * COMBINATIONS the app actually uses, so a heading is "type-section" everywhere
+ * rather than a font, size, weight and tracking re-picked per screen.
+ *
+ *   type-hero      page hero ("WEEK 3")                Barlow 700, uppercase
+ *   type-section   section header ("TOP PICKS")        Barlow 700, uppercase
+ *   type-stat-*    the numbers people bet on           Barlow 700, tabular
+ *   type-title     card / row titles (player names)    Inter 600
+ *   type-body      running UI text                     Inter 400
+ *   type-meta      secondary facts ("WR1 · ATL @ GB")  Inter 500, subtle
+ *   type-overline  tiny labels above values            Inter 600, uppercase
+ */
 @layer components {
+  .type-hero {
+    @apply font-display text-display-lg uppercase tracking-wide text-content sm:text-display-xl;
+  }
+  .type-section {
+    @apply font-display text-display-sm uppercase tracking-wider text-content;
+  }
+  .type-stat-xl {
+    @apply font-display text-stat-xl tnum;
+  }
+  .type-stat-lg {
+    @apply font-display text-stat-lg tnum;
+  }
+  .type-stat-md {
+    @apply font-display text-stat-md tnum;
+  }
+  .type-title {
+    @apply text-[0.9375rem] font-semibold leading-snug text-content;
+  }
+  .type-body {
+    @apply text-sm leading-relaxed text-muted;
+  }
+  .type-meta {
+    @apply text-xs font-medium text-subtle;
+  }
+  .type-overline {
+    @apply text-2xs font-semibold uppercase tracking-wider text-subtle;
+  }
+
   .skeleton {
     @apply relative overflow-hidden bg-elevated rounded-md;
   }
@@ -119,5 +189,16 @@
       rgb(var(--fd-line) / 0.55) 50%,
       rgb(var(--fd-line) / 0) 100%
     );
+  }
+
+  /* Room for the mobile tab bar and slip bar, so the last row of any screen
+     isn't hidden underneath them. */
+  .pb-safe-nav {
+    padding-bottom: calc(8.5rem + env(safe-area-inset-bottom));
+  }
+  @media (min-width: 1024px) {
+    .pb-safe-nav {
+      padding-bottom: 2rem;
+    }
   }
 }

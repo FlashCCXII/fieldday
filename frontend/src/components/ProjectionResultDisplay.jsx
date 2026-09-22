@@ -10,9 +10,9 @@ import StatTile from "./data/StatTile.jsx";
 import RangeBar from "./data/RangeBar.jsx";
 import HitRateMeter from "./data/HitRateMeter.jsx";
 import BreakdownRow from "./data/BreakdownRow.jsx";
-import { cn } from "../utils/cn.js";
 import { formatNumber, formatSignedLine, formatStatValue } from "../utils/format.js";
 import AvailabilityNotice from "./data/AvailabilityNotice";
+import { DirectionToggle } from "./data/DirectionTag.jsx";
 
 const STAT_LABELS = {
   team: {
@@ -153,9 +153,7 @@ export default function ProjectionResultDisplay({
     <div className="space-y-5">
       <Card>
         <CardBody>
-          <p className="mb-3 text-2xs font-semibold uppercase tracking-wider text-subtle">
-            Projection summary — select a stat for detail
-          </p>
+          <p className="type-overline mb-3">Projection summary — select a stat for detail</p>
           <div
             className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
             role="group"
@@ -183,9 +181,7 @@ export default function ProjectionResultDisplay({
         <Card className="animate-fade-in">
           <CardBody className="space-y-6">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-base font-semibold tracking-tight text-content">
-                {labels[selectedProp]}
-              </h2>
+              <h2 className="type-section">{labels[selectedProp]}</h2>
               {detailQuery.isFetching ? (
                 <span className="text-xs text-subtle">Updating…</span>
               ) : null}
@@ -236,7 +232,7 @@ export default function ProjectionResultDisplay({
                 )}
 
                 {detailData.likelihood ? (
-                  <HitRateMeter likelihood={detailData.likelihood} lineLabel={lineLabel} />
+                  <HitRateMeter likelihood={detailData.likelihood} lineLabel={lineLabel} direction={betDirection} />
                 ) : null}
 
                 <div>
@@ -305,29 +301,7 @@ export default function ProjectionResultDisplay({
                             : undefined
                         }
                       />
-                      <div
-                        role="radiogroup"
-                        aria-label="Bet direction"
-                        className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
-                      >
-                        {["OVER", "UNDER"].map((dir) => (
-                          <button
-                            key={dir}
-                            type="button"
-                            role="radio"
-                            aria-checked={betDirection === dir}
-                            onClick={() => setBetDirection(dir)}
-                            className={cn(
-                              "h-9 rounded-md px-4 text-sm font-medium capitalize transition-colors",
-                              betDirection === dir
-                                ? "bg-accent text-accent-fg"
-                                : "text-muted hover:bg-elevated hover:text-content"
-                            )}
-                          >
-                            {dir.toLowerCase()}
-                          </button>
-                        ))}
-                      </div>
+                      <DirectionToggle value={betDirection} onChange={setBetDirection} />
                     </div>
 
                     <Button
