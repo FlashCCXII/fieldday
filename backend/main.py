@@ -51,6 +51,7 @@ from core.bet_resolution import (
 from core.projection_math import hit_probability
 from core import sport_registry, top_picks
 from core.model_version import model_version
+from core.bet_linking import link_after_the_fact, link_at_placement
 
 # Schemas
 from core.schemas import (
@@ -264,7 +265,7 @@ def _build_bet(bet: BetCreate, user_id: int) -> Bet:
 # Fields only the server may set. A client could otherwise post a flattering
 # `model_p_hit` and have it stored as the model's view.
 _SERVER_OWNED_BET_FIELDS = {
-    "line_basis", "model_projection", "model_sd", "model_p_hit",
+    "line_basis", "game_link_source", "model_projection", "model_sd", "model_p_hit",
     "model_recent_avg", "model_version",
 }
 
@@ -324,6 +325,7 @@ def _snapshot_model(db: Session, bet: Bet) -> None:
 def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     _validate_bet_payload(bet)
     new_bet = _build_bet(bet, current_user.id)
+    link_at_placement(db, new_bet, datetime.utcnow())
     _snapshot_model(db, new_bet)
     db.add(new_bet)
     db.commit()
@@ -347,7 +349,12 @@ def track_bets_batch(
         _validate_bet_payload(bet)
 
     created = [_build_bet(bet, current_user.id) for bet in payload.bets]
+    now = datetime.utcnow()
     for new_bet in created:
+        # A bet with no game can't settle itself. Screens that know the game
+        # send it; for the rest (the Projections page), match the next
+        # unplayed meeting of the two sides. See core/bet_linking.py.
+        link_at_placement(db, new_bet, now)
         _snapshot_model(db, new_bet)
     db.add_all(created)
     db.commit()
@@ -388,7 +395,10 @@ def resolve_pending_bets(
 
     changed = []
     for bet in pending:
-        if apply_verdict(bet, resolve_bet(db, bet)):
+        # Bets tracked before placement-time linking have no game; match them
+        # from the day they were placed so they can settle too.
+        linked = link_after_the_fact(db, bet)
+        if apply_verdict(bet, resolve_bet(db, bet)) or linked:
             changed.append(bet)
 
     if changed:

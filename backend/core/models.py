@@ -129,6 +129,13 @@ class Bet(Base):
     # the source data instead of numbering rows in arrival order.
     basketball_game_id = Column(Integer, nullable=True, index=True)
     nfl_game_id = Column(Integer, nullable=True, index=True)
+    # How the game above was attached: "client" (the screen knew it),
+    # "inferred" (next unplayed meeting, matched at placement) or
+    # "inferred_late" (matched afterwards from the placement date). NULL on
+    # rows from before linking existed. See core/bet_linking.py. Surfaced so
+    # the history screen can say how a result was matched, and so an inferred
+    # match is never mistaken for one the user chose.
+    game_link_source = Column(String, nullable=True)
 
     # --- Settlement ---
     # The stat the player/team actually recorded, kept so the history screen can

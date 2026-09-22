@@ -50,6 +50,7 @@ def main() -> int:
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
+    from core.bet_linking import link_after_the_fact
     from core.bet_resolution import apply_verdict, auto_resolvable, resolve_bet
     from core.models import Bet, BetStatus
 
@@ -60,8 +61,14 @@ def main() -> int:
         pending = db.query(Bet).filter(Bet.status == BetStatus.PENDING).all()
         print(f"{len(pending)} pending bet(s) to check.")
 
-        settled, needs_manual = [], []
+        settled, needs_manual, linked = [], [], []
         for bet in pending:
+            # Bets tracked without a game (the Projections page, before
+            # placement-time linking existed) are matched to the next meeting
+            # of the two sides after they were placed - otherwise they could
+            # never settle. See backend/core/bet_linking.py.
+            if link_after_the_fact(db, bet):
+                linked.append(bet)
             verdict = resolve_bet(db, bet)
             if verdict.settled:
                 if not dry_run:
@@ -74,8 +81,14 @@ def main() -> int:
                 # someone to notice.
                 needs_manual.append(bet)
 
-        if settled and not dry_run:
+        if (settled or linked) and not dry_run:
             db.commit()
+        elif dry_run:
+            db.rollback()
+
+        for bet in linked:
+            game = bet.nfl_game_id or bet.basketball_game_id
+            print(f"  linked #{bet.id} {bet.prop_type} -> game {game} (inferred from placement date)")
 
         for bet, verdict in settled:
             print(f"  #{bet.id} {bet.prop_type} {bet.line:g} "

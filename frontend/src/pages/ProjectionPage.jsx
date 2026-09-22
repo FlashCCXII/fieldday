@@ -177,12 +177,18 @@ export default function ProjectionPage({ league }) {
     };
 
     try {
-      await trackBet.mutateAsync(payload);
+      const created = await trackBet.mutateAsync(payload);
+      // The SERVER decides whether the bet can settle itself: when no game id
+      // was sent, it matches the next unplayed meeting of the two sides
+      // (backend/core/bet_linking.py). So the answer comes from the response,
+      // not from whether this screen happened to know the game.
       setToast({
         tone: "positive",
-        message: gameLink.basketball_game_id || gameLink.nfl_game_id
-          ? "Bet tracked — it'll settle itself once the game finishes."
-          : "Bet tracked. No game linked, so you'll need to set the result yourself.",
+        message: created?.auto_resolvable
+          ? `Bet tracked — it'll settle itself after the game${
+              created.game_date ? ` on ${created.game_date}` : ""
+            }.`
+          : "Bet tracked. No upcoming game between these two sides was found, so you'll need to set the result yourself.",
       });
     } catch (err) {
       setToast({ tone: "negative", message: err.message || "Could not track bet." });

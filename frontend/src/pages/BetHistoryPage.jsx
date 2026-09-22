@@ -1,6 +1,6 @@
 // src/pages/BetHistoryPage.jsx
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, ClipboardList, RefreshCw } from "lucide-react";
 
 import Card, { CardBody } from "../components/ui/Card.jsx";
@@ -70,6 +70,9 @@ function BetRow({ bet }) {
             {bet.is_home ? "vs" : "@"} {bet.opponent_name || "—"}
             {bet.game_date ? ` · ${bet.game_date}` : ""}
             {bet.settled_by === "manual" ? " · set manually" : ""}
+            {/* Say when the game was MATCHED rather than chosen, so a wrong
+                match is noticeable and can be overridden below. */}
+            {bet.game_link_source?.startsWith("inferred") ? " · game matched automatically" : ""}
           </p>
           {/* What the model said WHEN THE BET WAS PLACED, stored server-side
               at the time. Not recomputed: the model has changed since some of
@@ -175,6 +178,25 @@ export default function BetHistoryPage() {
     () => (filter === "all" ? bets ?? [] : (bets ?? []).filter((b) => b.status === filter)),
     [bets, filter]
   );
+
+  // Settle on arrival, once per visit, when anything is pending. The daily
+  // refresh already sweeps every user's bets after the box scores land; this
+  // covers the gap between that sweep and opening the screen, and links older
+  // bets that were tracked without a game. Idempotent server-side, so a
+  // pointless call costs one request and changes nothing.
+  const autoResolved = useRef(false);
+  const hasPending = (bets ?? []).some((b) => b.status === "PENDING");
+  useEffect(() => {
+    if (autoResolved.current || !hasPending) return;
+    autoResolved.current = true;
+    resolve.mutate(undefined, {
+      onSuccess: (result) => {
+        if (result?.settled) {
+          setResolveMessage(`Settled ${result.settled} since your last visit.`);
+        }
+      },
+    });
+  }, [hasPending, resolve]);
 
   const handleResolve = async () => {
     setResolveMessage(null);

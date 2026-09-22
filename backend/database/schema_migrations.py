@@ -32,6 +32,7 @@ ADDITIVE_COLUMNS = [
     # stay NULL: there is no honest way to reconstruct what an older model
     # said, and a backfilled value would look like a snapshot while not being
     # one.
+    ("bets", "game_link_source", "VARCHAR"),
     ("bets", "model_projection", "DOUBLE PRECISION"),
     ("bets", "model_sd", "DOUBLE PRECISION"),
     ("bets", "model_p_hit", "DOUBLE PRECISION"),

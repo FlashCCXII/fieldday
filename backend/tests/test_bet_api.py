@@ -366,6 +366,21 @@ check("NBA projection WITH a line returns 200 (was a 500)", nba_detail.status_co
 check("...and carries a probability",
       isinstance((nba_detail.json().get("likelihood") or {}).get("percentage"), (int, float)), True)
 
+# A bet from the Projections page arrives with NO game id. It used to stay
+# unlinked - and so unsettleable - forever. It's now matched to the next
+# unplayed meeting of the two sides at placement.
+unlinked = {"bets": [{**payload["bets"][1]}]}
+unlinked["bets"][0].pop("nfl_game_id")
+ul = client.post("/bets/batch", json=unlinked).json()[0]
+check("a bet with no game id is linked at placement",
+      (ul["game_date"] is not None, ul["game_link_source"], ul["auto_resolvable"]),
+      (True, "inferred", True))
+check("a bet that named its game is marked client-linked",
+      created[1]["game_link_source"], "client")
+from core.models import Bet as _Bet  # noqa: E402
+db.query(_Bet).filter(_Bet.id == ul["id"]).delete()
+db.commit()
+
 # A projection failure must never block the bet itself.
 nohist = {"bets": [{"sport": "FOOTBALL", "prop_type": "RECEIVING_YARDS", "line": 10.5,
                     "direction": "OVER", "is_home": False, "opponent_team_id": 12,

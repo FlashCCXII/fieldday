@@ -82,6 +82,8 @@ class BetOut(BaseModel):
     model_projection: Optional[float] = None
     model_p_hit: Optional[float] = None
     model_version: Optional[str] = None
+    # "client" | "inferred" | "inferred_late" | None. See core/bet_linking.py.
+    game_link_source: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
