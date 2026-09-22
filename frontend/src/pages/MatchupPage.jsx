@@ -126,13 +126,30 @@ export default function MatchupPage() {
   // and a manual refresh doesn't pop it up again.
   useEffect(() => {
     const wanted = searchParams.get("player");
-    if (!wanted || !data) return;
-    const player = [...data.home_players, ...data.away_players].find(
-      (p) => String(p.id) === String(wanted)
-    );
-    if (player) setActiveSubject({ mode: "player", subject: player });
+    const wantedTeam = searchParams.get("team"); // "home" | "away"
+    if ((!wanted && !wantedTeam) || !data) return;
+    if (wantedTeam === "home" || wantedTeam === "away") {
+      const m = data.matchup;
+      const isHome = wantedTeam === "home";
+      setActiveSubject({
+        mode: "team",
+        subject: {
+          id: isHome ? m.home_team_id : m.away_team_id,
+          name: isHome ? m.home_team_name : m.away_team_name,
+          team_id: isHome ? m.home_team_id : m.away_team_id,
+          team_abbr: isHome ? m.home_team_abbr : m.away_team_abbr,
+          is_home: isHome,
+        },
+      });
+    } else {
+      const player = [...data.home_players, ...data.away_players].find(
+        (p) => String(p.id) === String(wanted)
+      );
+      if (player) setActiveSubject({ mode: "player", subject: player });
+    }
     const next = new URLSearchParams(searchParams);
     next.delete("player");
+    next.delete("team");
     next.delete("prop");
     setSearchParams(next, { replace: true });
   }, [data, searchParams, setSearchParams]);
@@ -388,6 +405,13 @@ export default function MatchupPage() {
         currentLeague={league}
         currentGameId={gameId}
         onOpenSelection={(selection) => {
+          // A team row reopens the TEAM overlay. Looking it up in the player
+          // list by id would open whichever player happens to share the
+          // number - or nothing.
+          if (selection.kind === "team") {
+            setActiveSubject({ mode: "team", subject: teamSubject(Boolean(selection.isHome)) });
+            return;
+          }
           const player =
             [...data.home_players, ...data.away_players].find(
               (p) => String(p.id) === String(selection.subjectId)

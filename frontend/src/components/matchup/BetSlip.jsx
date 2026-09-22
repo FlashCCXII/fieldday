@@ -70,7 +70,10 @@ function RowProbability({ selection }) {
 
   const detail = useProjectionDetail({
     league: selection.league,
-    mode: "player",
+    // Was hardcoded "player", so a TEAM row called the player endpoint with a
+    // team id and came back with an error or a number for someone else. The
+    // slip already records which kind each selection is.
+    mode: selection.kind === "team" ? "team" : "player",
     subject: { id: selection.subjectId },
     opponent: { id: selection.opponentTeamId },
     isHome: selection.isHome,
@@ -218,10 +221,17 @@ export default function BetSlip({
       onOpenSelection?.(selection);
       return;
     }
+    // Team rows say which SIDE, not an id: the destination page builds the
+    // team subject from the fixture, and a team id passed as ?player= would be
+    // looked up among players and open nothing (or someone else).
+    const subjectParam =
+      selection.kind === "team"
+        ? `team=${selection.isHome ? "home" : "away"}`
+        : `player=${encodeURIComponent(selection.subjectId)}`;
     navigate(
-      `/matchups/${selection.league}/${selection.gameId}?player=${encodeURIComponent(
-        selection.subjectId
-      )}&prop=${encodeURIComponent(selection.prop)}`
+      `/matchups/${selection.league}/${selection.gameId}?${subjectParam}&prop=${encodeURIComponent(
+        selection.prop
+      )}`
     );
   };
 
