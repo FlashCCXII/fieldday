@@ -73,16 +73,23 @@ app = FastAPI(
 )
 
 # CORS
+#
+# Production is SAME-ORIGIN: the Docker image serves the built frontend from
+# this app (see Dockerfile), so no browser origin needs to be allowed there.
+# These entries are for local development, where Vite serves the UI on :5173.
+#
+# Removed (Sept 2026 audit, 3.9): the old Vercel deployment's origin, which no
+# longer exists, and a regex admitting ANY *.vercel.app site - a site anyone
+# can deploy - with credentials allowed.
 origins = [
     "http://localhost",
     "http://localhost:5173",
-    "https://field-day-frontend.vercel.app",
+    "http://127.0.0.1:5173",
 ]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_origin_regex=r"https:\/\/.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

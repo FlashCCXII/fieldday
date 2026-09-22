@@ -1,0 +1,71 @@
+name: Tests
+
+# Runs every backend test script and builds the frontend, on every push and
+# pull request.
+#
+# Before this, ~640 assertions existed and none ran automatically - they ran
+# when someone remembered to. The Sept 2026 audit traced a run of production
+# bugs to exactly that gap (docs/AUDIT-2026-09.md, section 3.5).
+#
+# NOT YET: running the suite against Postgres. The tests use SQLite, and
+# several past bugs were Postgres-only (NaN -> integer out of range, ON
+# CONFLICT affecting a row twice, TRUNCATE ... CASCADE). That's the next step;
+# this workflow is the part that costs nothing and catches the rest.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # 3.11 for the same reason as the refresh job: nfl_data_py needs
+          # pandas<2, which has no wheels for 3.12+.
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - run: pip install -r requirements-dev.txt
+
+      - name: Run every test script
+        # The tests are plain scripts that exit non-zero on failure (see
+        # tests/README.md). Run them all and report every failure, rather than
+        # stopping at the first - a red build should list everything broken.
+        run: |
+          failed=0
+          for f in tests/test_*.py; do
+            echo "::group::$f"
+            if ! python "$f"; then
+              echo "::error file=backend/$f::$f failed"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $failed
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build

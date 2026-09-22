@@ -1,0 +1,7 @@
+# Test-only dependencies, on top of requirements.txt.
+#
+# FastAPI's TestClient needs httpx and doesn't declare it. It was installed on
+# whichever machine the tests happened to run on, and missing from everything
+# else - which would make the first CI run fail on an import, not on a test.
+-r requirements.txt
+httpx

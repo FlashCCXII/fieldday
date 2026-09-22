@@ -139,8 +139,14 @@ a seeder change verified by grep passed all 417 tests while being broken.
 
 No network: the feed is a synthetic DataFrame shaped like `import_injuries`.
 
-## Adding to CI
+## CI
 
-Run them in the same workflow as the weekly seed — a schema change that breaks
-bet settlement is exactly the kind of thing that otherwise surfaces weeks later
-as a wrong number on the history screen.
+`.github/workflows/tests.yml` runs every `tests/test_*.py` on each push and
+pull request, and builds the frontend. It reports every failing file rather
+than stopping at the first.
+
+Install `requirements-dev.txt`, not `requirements.txt`: FastAPI's TestClient
+needs `httpx`, which it doesn't declare.
+
+Still to do: run the suite against Postgres as well as SQLite. Several past
+production bugs were Postgres-only (see `docs/AUDIT-2026-09.md`, 3.5).
