@@ -4,7 +4,7 @@
 import json
 import sys
 import os
-from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, status, Query, Header
+from fastapi import FastAPI, Depends, HTTPException, status, Query, Header
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date, datetime, timedelta
@@ -23,7 +23,6 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 # Database
 from database.base import Base
 from database.db_updater import SessionLocal, engine
-from database import data_seeder
 from database.schema_migrations import run_migrations
 
 # Models
@@ -1205,95 +1204,18 @@ def get_nfl_projection_summary(
     return {"player_projection": player_proj, "team_projection": team_proj}
 
 # --- Database Seeding ---
-SEED_SECRET = os.getenv("SEED_SECRET", "changeme")
-seed_status = {"running": False, "last": None, "error": None, "results": None}
-
-VALID_SEED_SPORTS = ("football", "basketball")
-
-@app.post("/seed-database")
-def seed_database(
-    secret: str,
-    background_tasks: BackgroundTasks,
-    sport: Optional[str] = Query(
-        None,
-        description="Seed a single sport ('football' or 'basketball'). Omit to seed both.",
-    ),
-    mode: str = Query(
-        "auto",
-        description="'auto' (incremental when history exists), 'incremental', "
-                    "or 'full'. A full NFL rebuild needs ~2GB and will be "
-                    "OOM-killed on a small instance - prefer the GitHub "
-                    "Actions workflow for that.",
-    ),
-):
-    if mode not in ("auto", "incremental", "full"):
-        raise HTTPException(400, f"Invalid mode '{mode}'.")
-    if secret != SEED_SECRET:
-        raise HTTPException(status_code=403, detail="Invalid seed secret")
-    if seed_status["running"]:
-        return {"message": "Seeding already in progress"}
-
-    if sport is not None and sport not in VALID_SEED_SPORTS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid sport '{sport}'. Use one of: {', '.join(VALID_SEED_SPORTS)}",
-        )
-
-    sports = (sport,) if sport else VALID_SEED_SPORTS
-
-    def run_seed():
-        # Recorded in the database as well as in memory. `seed_status` is lost
-        # on every restart, and a free-tier instance spins down when idle - so
-        # an overnight failure was invisible by morning. The scheduled refresh
-        # in .github/workflows/weekly-refresh.yml depends on being able to tell
-        # afterwards whether a run worked.
-        log_db = SessionLocal()
-        runs = []
-        try:
-            for sport in sports:
-                run_row = SeedRun(sport=sport, status="running")
-                log_db.add(run_row)
-                runs.append((sport, run_row))
-            log_db.commit()
-        except Exception as e:
-            print(f"⚠️  Could not record seed run: {e}")
-            log_db.rollback()
-
-        try:
-            seed_status.update({"running": True, "error": None, "results": None})
-            results = data_seeder.seed_database(sports=sports, mode=mode)
-            counts = table_row_counts()
-            failed = [s for s, r in results.items() if r["status"] == "failed"]
-            seed_status.update({
-                "running": False,
-                "last": datetime.utcnow(),
-                "results": results,
-                "row_counts": counts,
-                # Only a total failure is an "error"; partial success is
-                # reported per-sport in `results`.
-                "error": f"Failed: {', '.join(failed)}" if failed else None,
-            })
-            for sport, row in runs:
-                outcome = results.get(sport, {})
-                row.status = "ok" if outcome.get("status") == "ok" else "failed"
-                row.error = outcome.get("error")
-                row.finished_at = func.now()
-                row.row_counts = json.dumps(counts.get(sport, {}))
-        except Exception as e:
-            seed_status.update({"running": False, "error": str(e)})
-            for _, row in runs:
-                row.status = "failed"
-                row.error = str(e)
-                row.finished_at = func.now()
-        finally:
-            try:
-                log_db.commit()
-            except Exception as e:
-                print(f"⚠️  Could not finalise seed run record: {e}")
-            log_db.close()
-
-    background_tasks.add_task(run_seed)
-    return {"message": f"Seeding started in background for: {', '.join(sports)}"}
+#
+# POST /seed-database was removed (Sept 2026 audit, 0.3). It let anyone holding
+# a query-string password - which defaulted to "changeme", and a real-looking
+# value of which was committed in DEPLOYMENT.md - TRUNCATE the NFL tables and
+# start a ~2GB rebuild on a 512MB instance: the 15 September outage, on demand.
+#
+# Seeding runs in .github/workflows/weekly-refresh.yml, on a runner with room
+# for it. For a manual run, use that workflow's "Run workflow" button, or run
+# `python -m database.data_seeder` locally against the production URL.
+#
+# The API no longer imports the seeder at all, which also keeps nfl_data_py and
+# the seeding code out of the web process's 512MB.
 
 
 def table_row_counts():
@@ -1338,7 +1260,9 @@ def get_seed_status(db: Session = Depends(get_db)):
         db.query(SeedRun).order_by(desc(SeedRun.started_at)).limit(10).all()
     )
     return {
-        **seed_status,
+        # Kept for .github/scripts/seed_verdict.py, which reads it. Nothing in
+        # the web process seeds any more, so it is always False here.
+        "running": False,
         "recent_runs": [
             {
                 "sport": r.sport,

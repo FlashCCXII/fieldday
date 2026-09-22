@@ -27,7 +27,7 @@ Set at **runtime** (backend):
 |---|---|---|
 | `DATABASE_URL` | yes | Postgres connection string. The app raises on startup if unset rather than falling back to a default. |
 | `FIREBASE_PROJECT_ID` | yes | e.g. `fieldday-sports` |
-| `SEED_SECRET` | yes | Guards `POST /seed-database`. Change it from `changeme`. |
+| ~~`SEED_SECRET`~~ | no | Obsolete. `POST /seed-database` was removed; delete the variable from the service. |
 | `PORT` | auto | Injected by the host; the container binds to it. |
 
 Set at **build time** (frontend, passed as `--build-arg`):
@@ -61,7 +61,6 @@ docker build \
 docker run --rm -p 8000:8000 \
   -e DATABASE_URL='postgresql://fieldday:fieldday@host.docker.internal:5433/fieldday' \
   -e FIREBASE_PROJECT_ID=fieldday-sports \
-  -e SEED_SECRET=0eaa574ddf77156d8b1bbebc9f05b8b6 \
   fieldday
 ```
 
@@ -121,13 +120,11 @@ to conflict ON. That's why `nfl_games.id` is derived from
 `(season, week, away, home)` rather than assigned in arrival order, and why the
 stats tables carry unique indexes on their natural keys.
 
-Or via the API, one sport at a time:
-
-```bash
-curl -X POST "https://<host>/seed-database?secret=$SEED_SECRET&sport=football"
-curl -X POST "https://<host>/seed-database?secret=$SEED_SECRET&sport=basketball"
-curl "https://<host>/seed-status"
-```
+There is no seeding endpoint on the API any more: `POST /seed-database` was
+removed because a public URL that truncates tables is a liability (see
+`docs/AUDIT-2026-09.md`, 0.3). To seed production by hand, use the weekly
+workflow's **Run workflow** button, or run the seeder locally with the
+production `DATABASE_URL`. `GET /seed-status` still reports recent runs.
 
 Both seeders print their connection target on startup — check it says the
 database you expect. They previously fell back to a localhost default when
@@ -195,9 +192,8 @@ Repository secrets required (Settings → Secrets and variables → Actions):
 | `DATABASE_URL` | the **External** Postgres URL, with `?sslmode=require`. The Internal URL only routes from inside Render's network. |
 | `APP_URL` | optional — `https://<service>.onrender.com`, used only for the final "does the app see it" check |
 
-`SEED_SECRET` is no longer needed by the workflow. Keep it set on the service:
-`POST /seed-database` still exists for manual use, but is only safe for
-basketball on the free tier.
+`SEED_SECRET` is obsolete: the endpoint it guarded has been removed. Delete the
+variable from the Render service.
 
 The workflow verifies the result by **reading the database directly**
 (`.github/scripts/verify_seed.py`) rather than trusting the seeder's exit code.
