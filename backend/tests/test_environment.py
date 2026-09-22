@@ -288,6 +288,38 @@ check("a failing statement is reported, not swallowed",
 check("and it never raises", True, True)
 
 
+# === 8. Wind in the backtest: traded players, and the windy sample ============
+print("--- wind in the backtest ---")
+WINDY_DAY = TODAY + timedelta(days=7)
+db.add(NFLGame(id=701, game_id_str="windy", season=2026, week=12,
+               game_date=WINDY_DAY, home_team_abbr="KC", away_team_abbr="DEN",
+               roof="outdoors", wind=27.0, home_score=10, away_score=6))
+db.add(NFLPlayerGameStats(player_id="wr1", game_id=701, team_abbr="KC",
+                          receptions=3, receiving_yards=31.0, targets=6,
+                          offense_snaps=50))
+# He has since been traded. The backtest must still find the KC game.
+db.query(NFLPlayer).filter(NFLPlayer.id == "wr1").update({"team_abbr": "LV"})
+db.commit()
+
+calm = project_nfl_player_stat(db, "wr1", 2, "receiving_yards", True,
+                               as_of=WINDY_DAY, config=NFLProjectionConfig())
+gusty = project_nfl_player_stat(db, "wr1", 2, "receiving_yards", True,
+                                as_of=WINDY_DAY, config=NFLProjectionConfig(w_wind=1.0))
+check("traded player: both project", calm is not None and gusty is not None, True)
+if calm and gusty:
+    # Used to be the identity: the fixture was looked up as LV v DEN.
+    check("traded player: 27 mph wind still lowers receiving",
+          gusty["projected"] < calm["projected"], True)
+
+windy = _backtest.collect_nfl_samples(db, 50, mode="windy")
+check("windy sample is only windy games",
+      bool(windy) and all(g.wind > _backtest.WINDY_MPH for _, g, _ in windy), True)
+a = [r[0].id for r in _backtest.collect_nfl_samples(db, 5, mode="spread", seed=3)]
+b = [r[0].id for r in _backtest.collect_nfl_samples(db, 5, mode="spread", seed=3)]
+check("spread sample is repeatable for a seed", a, b)
+recent = _backtest.collect_nfl_samples(db, 1, mode="recent")
+check("recent sample is newest first", recent[0][1].id if recent else None, 701)
+
 print(f"\n{'=' * 60}")
 for name, got, want in FAIL:
     print(f"FAIL  {name}\n        got {got!r}, want {want!r}")

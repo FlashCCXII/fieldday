@@ -362,13 +362,16 @@ class NFLProjectionConfig:
     # moves around (receiving 3.19 -> 2.37 at 1.00, rushing 3.83 -> 5.01)
     # without a consistent direction across markets.
     #
-    # WIND was byte-identical to the baseline in both runs. Wind only touches
-    # passing/receiving and kicking, so rushing being identical is expected;
-    # receiving being identical is not. The backtest's game lookup used the
-    # player's CURRENT team (wrong for anyone traded since) and now pins the
-    # fixture by date + opponent instead, but that can't explain every row.
-    # Run analysis/wind_coverage.py - the likelier cause is that `wind` is
-    # NULL or rarely above 15 mph in the seeded seasons.
+    # WIND was byte-identical to the baseline, and the cause was the SAMPLE,
+    # not the model. `--games 800` in the default "recent" mode is ~60 games
+    # (about 40 stat rows each), i.e. the first weeks of 2026 plus the end of
+    # 2025. analysis/wind_coverage.py: 2026 has 0 outdoor games above 15 mph;
+    # 2021-25 have 71 between them. The wind term never fired.
+    #
+    # Measure it with `--sample windy` (only games where it can act) and
+    # re-check implied totals with `--sample spread` (all seasons). Also fixed
+    # on the way: the backtest found the fixture through the player's CURRENT
+    # team, which returned the identity for anyone traded since.
     #
     # This was the change with the best mechanism - the first input describing
     # a game before it is played - and it joins shrinkage, recency decay,

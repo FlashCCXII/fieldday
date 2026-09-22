@@ -32,7 +32,7 @@ from collections import defaultdict
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -88,23 +88,59 @@ def prior_game_count(db, player_id, as_of):
     )
 
 
-def collect_nfl_samples(db, limit):
-    """
-    NFL player-games, newest first, paired with the opponent they faced.
+WINDY_MPH = 15.0
 
-    Home/away and opponent must be derived from the player's CURRENT team
-    abbreviation - NFLPlayerGameStats has no per-game team column. Games where
-    neither side matches (the player was elsewhere that season) are skipped
-    rather than guessed at.
+
+def collect_nfl_samples(db, limit, mode="recent", seed=0):
     """
-    rows = (
+    NFL player-games paired with the opponent they faced.
+
+    `mode` decides WHICH player-games:
+
+      recent  newest first (the original behaviour). NOTE what that means:
+              an NFL game has ~40 stat rows, so --games 800 is about 60 GAMES,
+              i.e. the last three or four weeks. Every sweep run this way was
+              measured on a handful of weeks from one season - fine for a
+              quick check, thin for anything that varies by game (weather,
+              Vegas lines, opponent).
+      spread  a seeded random sample across every seeded season. Same size,
+              far more games and conditions. Walk-forward still holds: each
+              sample is projected using only games before its own date.
+      windy   outdoor games above WINDY_MPH only - the one place the wind
+              term can act. Measures wind directly instead of diluting it in
+              a sample where it is the identity for ~95% of rows.
+
+    Home/away comes from the per-game team_abbr; rows where it doesn't match
+    either side are skipped rather than guessed at.
+    """
+    base = (
         db.query(NFLPlayerGameStats, NFLGame, NFLPlayer.team_abbr)
         .join(NFLGame, NFLPlayerGameStats.game_id == NFLGame.id)
         .join(NFLPlayer, NFLPlayerGameStats.player_id == NFLPlayer.id)
-        .order_by(desc(NFLGame.game_date))
-        .limit(limit * 3)
-        .all()
     )
+    if mode == "windy":
+        base = base.filter(
+            NFLGame.wind > WINDY_MPH,
+            func.lower(func.coalesce(NFLGame.roof, "")).notin_(("dome", "closed")),
+        )
+
+    if mode in ("spread", "windy"):
+        ids_q = db.query(NFLPlayerGameStats.id).join(
+            NFLGame, NFLPlayerGameStats.game_id == NFLGame.id)
+        if mode == "windy":
+            ids_q = ids_q.filter(
+                NFLGame.wind > WINDY_MPH,
+                func.lower(func.coalesce(NFLGame.roof, "")).notin_(("dome", "closed")),
+            )
+        ids = sorted(i for (i,) in ids_q.all())
+        random.Random(seed).shuffle(ids)
+        # Over-draw, as recent mode does, because some rows are skipped below.
+        chosen = ids[: limit * 3]
+        order = {i: n for n, i in enumerate(chosen)}
+        rows = base.filter(NFLPlayerGameStats.id.in_(chosen)).all()
+        rows.sort(key=lambda r: order[r[0].id])
+    else:
+        rows = base.order_by(desc(NFLGame.game_date)).limit(limit * 3).all()
     abbr_to_id = dict(db.query(NFLTeam.team_abbr, NFLTeam.id).all())
 
     samples = []
@@ -785,6 +821,12 @@ def main():
     parser.add_argument("--league", choices=("nba", "nfl"), default="nba")
     parser.add_argument("--stat", action="append", default=None)
     parser.add_argument("--games", type=int, default=400)
+    parser.add_argument("--sample", choices=("recent", "spread", "windy"), default="recent",
+                        help="NFL only. recent = newest player-games (default; ~60 games at "
+                             "--games 800). spread = seeded random sample across all seasons. "
+                             "windy = outdoor games above 15 mph only.")
+    parser.add_argument("--seed", type=int, default=0,
+                        help="Seed for --sample spread/windy, so runs are repeatable.")
     parser.add_argument("--sweep", action="store_true")
     parser.add_argument("--defense-sweep", action="store_true",
                         help="Sweep the opposing-defence adjustment. Run over the "
@@ -843,7 +885,7 @@ def main():
     db = SessionLocal()
     try:
         if args.league == "nfl":
-            raw = collect_nfl_samples(db, args.games)
+            raw = collect_nfl_samples(db, args.games, mode=args.sample, seed=args.seed)
             samples = [
                 (s, g, opp) for s, g, opp in raw
                 if nfl_prior_count(db, s.player_id, g.game_date) >= MIN_PRIOR_GAMES
