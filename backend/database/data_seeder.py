@@ -229,8 +229,13 @@ def dedupe_to_latest_season(rosters_df):
     J.K. Dobbins apparently missing from the site entirely (he was there, filed
     under Baltimore from 2021). Both were correct in 2021-22.
     """
+    # headshot_url is kept when present. It is stored, not served - the API
+    # only hands it out when SHOW_PLAYER_HEADSHOTS is on (core/branding.py).
+    cols = ['season', 'player_id', 'player_name', 'position', 'team']
+    if 'headshot_url' in rosters_df.columns:
+        cols.append('headshot_url')
     return (
-        rosters_df[['season', 'player_id', 'player_name', 'position', 'team']]
+        rosters_df[cols]
         .sort_values('season')
         .drop_duplicates(subset=['player_id'], keep='last')
         .drop(columns=['season'])
@@ -244,7 +249,12 @@ def load_teams_and_players(years_to_fetch, upsert=False):
     teams_df = nfl.import_team_desc()
     current_teams = ['ARI', 'ATL', 'BAL', 'BUF', 'CAR', 'CHI', 'CIN', 'CLE', 'DAL', 'DEN', 'DET', 'GB', 'HOU', 'IND', 'JAX', 'KC', 'LV', 'LAC', 'LAR', 'MIA', 'MIN', 'NE', 'NO', 'NYG', 'NYJ', 'PHI', 'PIT', 'SF', 'SEA', 'TB', 'TEN', 'WAS']
     teams_df = teams_df[teams_df['team_abbr'].isin(current_teams)]
-    teams_df = teams_df[['team_abbr', 'team_name', 'team_conf', 'team_division']]
+    # Branding columns ride along when the feed has them (core/branding.py
+    # decides what is ever served). Optional, so a renamed column in a future
+    # nflverse release costs the colours, not the seed.
+    brand_cols = [c for c in ('team_color', 'team_color2', 'team_logo_wikipedia',
+                              'team_logo_espn') if c in teams_df.columns]
+    teams_df = teams_df[['team_abbr', 'team_name', 'team_conf', 'team_division'] + brand_cols]
     # Sort before numbering so ids are STABLE across reseeds. They used to be
     # assigned in whatever order import_team_desc() happened to return, which
     # meant a tracked bet's nfl_team_id could point at a different franchise
@@ -865,6 +875,11 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
                  'home_score', 'away_score']
 
     env_cols = _environment_columns(schedules_df)
+    # Kickoff time ("20:15", US Eastern wall clock). Optional: older schedule
+    # files lack it, and a missing column must cost the feature, not the seed.
+    if 'gametime' in schedules_df.columns:
+        schedules_df = schedules_df.assign(kickoff_time=schedules_df['gametime'])
+        env_cols = env_cols + ['kickoff_time']
     games_df = schedules_df[base_cols + env_cols].drop_duplicates(subset=['game_id'])
     games_df.rename(columns={'game_id': 'game_id_str', 'gameday': 'game_date', 'home_team': 'home_team_abbr', 'away_team': 'away_team_abbr'}, inplace=True)
     games_df['home_team_abbr'] = games_df['home_team_abbr'].replace(TEAM_ABBR_MAP)

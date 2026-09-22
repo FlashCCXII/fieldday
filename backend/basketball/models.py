@@ -23,6 +23,11 @@ class Team(Base):
     nickname = Column(String)
     city = Column(String)
     year_founded = Column(Integer)
+    # Branding from hoopR/ESPN team data (see core/branding.py). Colours always
+    # served; the logo only when SHOW_TEAM_LOGOS is on.
+    color = Column(String)
+    alternate_color = Column(String)
+    logo_url = Column(String)
 
 class Player(Base):
     __tablename__ = "basketball_players"

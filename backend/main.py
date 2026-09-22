@@ -49,7 +49,7 @@ from core.bet_resolution import (
     resolve_bet,
 )
 from core.projection_math import hit_probability
-from core import sport_registry, top_picks
+from core import branding, sport_registry, top_picks
 from core.model_version import model_version
 from core.bet_linking import link_after_the_fact, link_at_placement
 
@@ -220,7 +220,40 @@ def serialize_bet(db: Session, bet: Bet) -> BetOut:
             out.game_date = game.game_date
 
     out.auto_resolvable = auto_resolvable(bet, has_game=game_id is not None)
+    _attach_imagery(db, bet, out)
     return out
+
+
+def _attach_imagery(db: Session, bet: Bet, out: BetOut) -> None:
+    """
+    Headshot and team colours for the bet's subject, via core/branding.py (so
+    the same on/off policy as everywhere else applies). Best effort: history
+    must render even if a player has since left the reference tables.
+    """
+    try:
+        if bet.sport == Sport.FOOTBALL:
+            if bet.nfl_player_id:
+                player = db.query(NFLPlayer).filter(NFLPlayer.id == bet.nfl_player_id).first()
+                out.headshot_url = branding.nfl_headshot(player)
+                abbr = getattr(player, "team_abbr", None)
+                team = db.query(NFLTeam).filter(NFLTeam.team_abbr == abbr).first() if abbr else None
+            else:
+                team = db.query(NFLTeam).filter(NFLTeam.id == bet.nfl_team_id).first()
+            out.team_brand = branding.nfl_team_brand(team) if team else None
+        else:
+            team_id = bet.basketball_team_id
+            if bet.basketball_player_id:
+                out.headshot_url = branding.nba_headshot(bet.basketball_player_id)
+                # basketball_players has no team column; the latest box score
+                # is the record of who he plays for.
+                team_id = (db.query(PlayerGameStats.team_id)
+                           .join(Game, PlayerGameStats.game_id == Game.id)
+                           .filter(PlayerGameStats.player_id == bet.basketball_player_id)
+                           .order_by(desc(Game.game_date)).limit(1).scalar())
+            team = db.query(Team).filter(Team.id == team_id).first() if team_id else None
+            out.team_brand = branding.nba_team_brand(team) if team else None
+    except Exception as exc:  # noqa: BLE001 - imagery must never break history
+        print(f"⚠️  imagery skipped for bet {bet.id}: {type(exc).__name__}")
 
 
 def _validate_bet_payload(bet: BetCreate) -> None:
@@ -709,6 +742,8 @@ def _nba_matchup(db: Session, game: Game, team_names: dict) -> MatchupOut:
         away_team_abbr=team_names.get(game.away_team_id, {}).get("abbr"),
         away_score=game.away_team_score,
         is_final=game.home_team_score is not None and game.away_team_score is not None,
+        home_brand=team_names.get(game.home_team_id, {}).get("brand"),
+        away_brand=team_names.get(game.away_team_id, {}).get("brand"),
     )
 
 
@@ -730,6 +765,11 @@ def _nfl_matchup(game: NFLGame, teams_by_abbr: dict) -> MatchupOut:
         away_team_abbr=game.away_team_abbr,
         away_score=game.away_score,
         is_final=game.home_score is not None and game.away_score is not None,
+        home_brand=branding.nfl_team_brand(home) if home else branding.team_brand(game.home_team_abbr),
+        away_brand=branding.nfl_team_brand(away) if away else branding.team_brand(game.away_team_abbr),
+        kickoff_time=getattr(game, "kickoff_time", None),
+        spread_line=getattr(game, "spread_line", None),
+        total_line=getattr(game, "total_line", None),
     )
 
 
@@ -754,7 +794,8 @@ def get_schedule(
 
     if sport == Sport.BASKETBALL:
         teams = {
-            t.id: {"name": t.full_name, "abbr": t.abbreviation}
+            t.id: {"name": t.full_name, "abbr": t.abbreviation,
+                   "brand": branding.nba_team_brand(t)}
             for t in db.query(Team).all()
         }
         upcoming = (
@@ -833,7 +874,8 @@ def get_matchup_roster(
         if game is None:
             raise HTTPException(404, "Game not found.")
         teams = {
-            t.id: {"name": t.full_name, "abbr": t.abbreviation}
+            t.id: {"name": t.full_name, "abbr": t.abbreviation,
+                   "brand": branding.nba_team_brand(t)}
             for t in db.query(Team).all()
         }
         matchup = _nba_matchup(db, game, teams)
@@ -857,7 +899,9 @@ def get_matchup_roster(
             abbr = teams.get(team_id, {}).get("abbr")
             players = [
                 RosterPlayer(id=r.id, name=r.full_name, team_id=team_id,
-                             team_abbr=abbr, is_home=is_home)
+                             team_abbr=abbr, is_home=is_home,
+                             headshot_url=branding.nba_headshot(r.id),
+                             team_color=(teams.get(team_id, {}).get("brand") or {}).get("color"))
                 for r in rows
             ]
             # No positions in basketball_players, so there's one group and the
@@ -904,7 +948,9 @@ def get_matchup_roster(
         players = [
             RosterPlayer(id=p.id, name=p.display_name, position=p.position,
                          team_id=getattr(team, "id", None), team_abbr=abbr,
-                         is_home=is_home)
+                         is_home=is_home,
+                         headshot_url=branding.nfl_headshot(p),
+                         team_color=branding.nfl_team_brand(team)["color"])
             for p in rows
         ]
         ranked = _rank_by_usage(
@@ -1002,7 +1048,50 @@ def _current_slate(matchups, sport):
     return [m for m in unplayed if m.game_date == first]
 
 
+# --- Top Picks cache -----------------------------------------------------------
+#
+# Top Picks projects every bookable player on the slate: seconds of work whose
+# answer only changes when the data refresh runs. The Home screen shows it on
+# every visit, so it's cached per (league, window, limit, day) for
+# TOP_PICKS_CACHE_SECONDS (default 10 minutes; 0 disables).
+#
+# Cached at the ROUTE, not in get_top_picks itself, so direct calls - the tests,
+# anything internal - always compute fresh. In-process and per-instance, which
+# is all a single free-tier instance needs; the worst case after a refresh is a
+# list up to ten minutes stale.
+import time as _time  # noqa: E402
+
+_TOP_PICKS_CACHE: dict = {}
+
+
+def _top_picks_ttl() -> int:
+    try:
+        return max(0, int(os.getenv("TOP_PICKS_CACHE_SECONDS", "600")))
+    except ValueError:
+        return 600
+
+
 @app.get("/top-picks", response_model=List[TopPick])
+def top_picks_route(
+    league: str = Query(..., description="'nba' or 'nfl'"),
+    days: int = Query(8, ge=1, le=30),
+    limit: int = Query(25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    ttl = _top_picks_ttl()
+    key = (league, days, limit, date.today().isoformat())
+    hit = _TOP_PICKS_CACHE.get(key)
+    if ttl and hit and _time.monotonic() - hit[0] < ttl:
+        return hit[1]
+    picks = get_top_picks(league=league, days=days, limit=limit, db=db)
+    if ttl:
+        # Bounded: drop entries from previous days before adding a new one.
+        for old_key in [k for k in _TOP_PICKS_CACHE if k[3] != key[3]]:
+            _TOP_PICKS_CACHE.pop(old_key, None)
+        _TOP_PICKS_CACHE[key] = (_time.monotonic(), picks)
+    return picks
+
+
 def get_top_picks(
     league: str = Query(..., description="'nba' or 'nfl'"),
     days: int = Query(8, ge=1, le=30),
@@ -1139,6 +1228,8 @@ def get_top_picks(
                     position=player.position,
                     depth_rank=getattr(player, "depth_rank", None),
                     team_abbr=player.team_abbr,
+                    headshot_url=getattr(player, "headshot_url", None),
+                    team_color=getattr(player, "team_color", None),
                     is_home=player.is_home,
                     opponent_team_id=opponent_id,
                     prop=prop,

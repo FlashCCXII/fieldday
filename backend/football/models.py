@@ -22,8 +22,12 @@ class NFLTeam(Base):
     team_name = Column(String)
     team_conf = Column(String)
     team_division = Column(String)
+    # Branding (see core/branding.py). Colours are always served; logo URLs
+    # only when SHOW_TEAM_LOGOS is on.
     team_color = Column(String)
+    team_color2 = Column(String)
     team_logo_wikipedia = Column(String)
+    team_logo_espn = Column(String)
 
 class NFLPlayer(Base):
     __tablename__ = "nfl_players"
@@ -31,6 +35,9 @@ class NFLPlayer(Base):
     display_name = Column(String, index=True)
     position = Column(String)
     team_abbr = Column(String, ForeignKey("nfl_teams.team_abbr"))
+    # From nflverse rosters. Points at NFL.com (sometimes ESPN) photos, so it is
+    # only ever SERVED when SHOW_PLAYER_HEADSHOTS is on - see core/branding.py.
+    headshot_url = Column(String)
 
 class NFLGame(Base):
     __tablename__ = "nfl_games"
@@ -43,6 +50,10 @@ class NFLGame(Base):
     away_team_abbr = Column(String, ForeignKey("nfl_teams.team_abbr"))
     home_score = Column(Integer)
     away_score = Column(Integer)
+    # Kickoff, local (US Eastern) wall-clock time as nflverse publishes it,
+    # e.g. "20:15". A string on purpose: the schedule gives no timezone, and
+    # turning it into a timestamp would invent one.
+    kickoff_time = Column(String)
 
     # --- Game environment, from the nflverse schedule ---------------------
     #

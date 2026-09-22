@@ -331,6 +331,21 @@ truthy("nfl_injuries is truncated on a full rebuild",
        "nfl_injuries" in truncated)
 
 
+# ---------------------------------------------------------------------------
+# Every seeder runs migrations after create_all.
+# ---------------------------------------------------------------------------
+# create_all never alters an existing table. A seeder that writes a column
+# added since the table was created fails in production - and only there,
+# since every test builds its tables fresh. The NFL seeder hit it with
+# spread_line; the NBA seeder had never called run_migrations at all, and
+# the branding columns would have broken its next run.
+print("\nseeders run migrations")
+for mod in ("data_seeder", "basketball_seeder"):
+    src = open(os.path.join(BACKEND, "database", f"{mod}.py")).read()
+    ca, rm = src.find("create_all("), src.find("run_migrations(engine)")
+    check(f"{mod} runs migrations AFTER create_all", ca != -1 and rm > ca, True)
+
+
 print(f"\n{'='*60}")
 for name, got, want in FAIL:
     print(f"FAIL  {name}\n        got {got!r}, want {want!r}")

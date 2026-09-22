@@ -52,6 +52,16 @@ ADDITIVE_COLUMNS = [
     ("nfl_games", "wind", "DOUBLE PRECISION"),
     ("nfl_games", "home_rest", "INTEGER"),
     ("nfl_games", "away_rest", "INTEGER"),
+    # Branding (core/branding.py) and kickoff time.
+    ("nfl_teams", "team_color", "VARCHAR"),
+    ("nfl_teams", "team_color2", "VARCHAR"),
+    ("nfl_teams", "team_logo_wikipedia", "VARCHAR"),
+    ("nfl_teams", "team_logo_espn", "VARCHAR"),
+    ("nfl_players", "headshot_url", "VARCHAR"),
+    ("nfl_games", "kickoff_time", "VARCHAR"),
+    ("basketball_teams", "color", "VARCHAR"),
+    ("basketball_teams", "alternate_color", "VARCHAR"),
+    ("basketball_teams", "logo_url", "VARCHAR"),
     # Kicking and target markets. Added here as well as in the seeder so the
     # API can boot against a database seeded before they existed - otherwise
     # every player query fails with UndefinedColumn until a reseed runs.

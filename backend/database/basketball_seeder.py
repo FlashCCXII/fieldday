@@ -24,6 +24,7 @@ from dotenv import load_dotenv
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from database.base import Base
+from database.schema_migrations import run_migrations
 from database.seasons import current_nba_season
 from basketball.models import Team, Player, Game, PlayerGameStats, TeamGameStats
 
@@ -122,6 +123,12 @@ def seed_basketball(seasons=None):
         Team.__table__, Player.__table__, Game.__table__,
         PlayerGameStats.__table__, TeamGameStats.__table__
     ])
+    # create_all never ALTERS an existing table, so a column added to a model
+    # (the branding colours, say) is missing in production until migrations
+    # run - and the to_sql below would fail on it. The NFL seeder learned this
+    # the hard way (`column "spread_line" does not exist`); this one never ran
+    # them at all.
+    run_migrations(engine)
 
     # Clear old data. Uses TRUNCATE ... CASCADE rather than pandas'
     # if_exists='replace': 'replace' issues a bare DROP TABLE, which Postgres
@@ -162,6 +169,11 @@ def _seed_teams(team_box):
         "abbreviation": _pick(team_box, "team_abbreviation", "team_abbrev"),
         "nickname": _pick(team_box, "team_name", "team_short_display_name"),
         "city": _pick(team_box, "team_location", required=False),
+        # Branding, when hoopR carries it. Colours come without '#' ("e31837");
+        # core/branding.normalize_color handles that at the point of use.
+        "color": _pick(team_box, "team_color", required=False),
+        "alternate_color": _pick(team_box, "team_alternate_color", required=False),
+        "logo_url": _pick(team_box, "team_logo", required=False),
         "year_founded": None,
     }).dropna(subset=["id", "abbreviation"])
 

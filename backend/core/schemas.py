@@ -51,6 +51,21 @@ class BetStatusUpdate(BaseModel):
     actual_value: Optional[float] = None
 
 
+class TeamBrand(BaseModel):
+    """
+    How to draw a team. Built only by core/branding.py.
+
+    `color`/`color2` are always present when the data has them: the app draws
+    its own badge from them. `logo_url` is None unless SHOW_TEAM_LOGOS is on,
+    so the client never has to know the policy - it shows the logo when given
+    one and the badge when not.
+    """
+    abbr: Optional[str] = None
+    color: Optional[str] = None
+    color2: Optional[str] = None
+    logo_url: Optional[str] = None
+
+
 class BetOut(BaseModel):
     id: int
     user_id: int
@@ -84,6 +99,9 @@ class BetOut(BaseModel):
     model_version: Optional[str] = None
     # "client" | "inferred" | "inferred_late" | None. See core/bet_linking.py.
     game_link_source: Optional[str] = None
+    # Imagery for the subject (core/branding.py).
+    headshot_url: Optional[str] = None
+    team_brand: Optional[TeamBrand] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -116,6 +134,14 @@ class MatchupOut(BaseModel):
 
     is_final: bool = False
 
+    home_brand: Optional[TeamBrand] = None
+    away_brand: Optional[TeamBrand] = None
+    # NFL only. Kickoff as the schedule gives it ("20:15", US Eastern), and the
+    # posted spread (home perspective, negative = home favoured) and total.
+    kickoff_time: Optional[str] = None
+    spread_line: Optional[float] = None
+    total_line: Optional[float] = None
+
 
 class RosterPlayer(BaseModel):
     # NBA player ids are integers, NFL ids are gsis strings. A smart union keeps
@@ -127,6 +153,10 @@ class RosterPlayer(BaseModel):
     team_id: Optional[int] = None
     team_abbr: Optional[str] = None
     is_home: bool
+    # Imagery (core/branding.py): the headshot only when SHOW_PLAYER_HEADSHOTS
+    # is on; the team colour always, for the initials avatar's ring.
+    headshot_url: Optional[str] = None
+    team_color: Optional[str] = None
 
     # --- Depth, measured rather than declared ---
     # Recent workload: offensive snaps per game (NFL) or minutes (NBA). None
@@ -199,6 +229,8 @@ class TopPick(BaseModel):
     team_abbr: Optional[str] = None
     is_home: bool
     opponent_team_id: Optional[int] = None
+    headshot_url: Optional[str] = None
+    team_color: Optional[str] = None
 
     prop: str
     line: float
