@@ -684,7 +684,18 @@ def get_schedule(
             .all()
         )
         if not upcoming:
-            last_date = db.query(func.max(Game.game_date)).scalar()
+            # The most recent PLAYED date. Without the score filter this took
+            # the latest date in the table - and the NBA publishes its whole
+            # schedule in August, so every September visitor landed on the last
+            # day of a season that hadn't started (2027-04-11), unplayed and
+            # presented as this week. The NFL branch below always had the
+            # equivalent filter; this one didn't.
+            last_date = (
+                db.query(func.max(Game.game_date))
+                .filter(Game.home_team_score.isnot(None),
+                        Game.game_date < today)
+                .scalar()
+            )
             if last_date is None:
                 return []
             upcoming = (

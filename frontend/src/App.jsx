@@ -1,5 +1,5 @@
 // src/App.jsx
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 
 import Sidebar from "./components/Sidebar.jsx";
@@ -16,6 +16,7 @@ import SettingsPage from "./pages/SettingsPage.jsx";
 
 import Spinner from "./components/ui/Spinner.jsx";
 import { useAuth } from "./contexts/AuthContext.jsx";
+import { initialLeague, rememberLeague } from "./utils/league.js";
 
 const PAGE_META = {
   "/": { title: "Matchups", subtitle: "This week's games — pick one to build props" },
@@ -137,7 +138,13 @@ function Shell({ league, setLeague }) {
 
 export default function App() {
   const { loading } = useAuth();
-  const [league, setLeague] = useState("nba");
+  // Was a hardcoded "nba", which opened every September visit on a league with
+  // no games. See utils/league.js for the rule.
+  const [league, setLeagueState] = useState(initialLeague);
+  const setLeague = useCallback((next) => {
+    setLeagueState(next);
+    rememberLeague(next);
+  }, []);
 
   if (loading) {
     return (
