@@ -137,7 +137,8 @@ class MatchupOut(BaseModel):
     home_brand: Optional[TeamBrand] = None
     away_brand: Optional[TeamBrand] = None
     # NFL only. Kickoff as the schedule gives it ("20:15", US Eastern), and the
-    # posted spread (home perspective, negative = home favoured) and total.
+    # posted spread (the HOME team's expected margin: positive = home
+    # favoured, per nflverse) and total.
     kickoff_time: Optional[str] = None
     spread_line: Optional[float] = None
     total_line: Optional[float] = None

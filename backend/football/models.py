@@ -68,8 +68,9 @@ class NFLGame(Base):
     # produce a backtest that looks extraordinary and means nothing. Only
     # `total_line` and `spread_line` are read; see _environment_columns.
     #
-    # spread_line is from the HOME team's perspective in nflverse, negative
-    # when the home team is favoured. Stored exactly as given and converted at
+    # spread_line is the HOME team's expected margin in nflverse: POSITIVE
+    # when the home team is favoured (it "lines up with" result = home - away).
+    # This comment said the opposite until Sept 2026, and the code followed it. Stored exactly as given and converted at
     # the point of use, so there is one place to check the sign.
     spread_line = Column(Float)
     total_line = Column(Float)

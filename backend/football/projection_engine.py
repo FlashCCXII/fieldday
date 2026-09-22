@@ -343,8 +343,17 @@ class NFLProjectionConfig:
     #
     # MEASURED AND NOT SHIPPED. Left at 0.0 - the identity.
     #
+    # *** THE MEASUREMENT BELOW IS INVALID - RE-RUN IT. *** (Sept 2026)
+    # implied_team_totals had nflverse's spread sign backwards (it treated a
+    # POSITIVE spread_line as the away side favoured; nflverse defines positive
+    # as HOME favoured). Every implied total went to the wrong team, so this
+    # sweep measured "boost the underdog's offence", and the monotonic
+    # degradation it found on receiving yards is exactly what that would
+    # produce. The sign is fixed (core/environment.py); the weight stays 0.0
+    # until `--environment-sweep` is re-run on the corrected code.
+    #
     # `--environment-sweep`, 800 games, walk-forward, paired bootstrap against
-    # the live config:
+    # the live config (ON THE INVERTED SIGN):
     #
     #                    RECEIVING dMAE    P      RUSHING dMAE    P
     #   implied 0.25          +0.034     0.27        -0.020     0.58

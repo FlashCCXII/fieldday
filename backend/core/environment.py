@@ -20,12 +20,20 @@
 # A sportsbook posts two numbers: a total (combined points) and a spread. Those
 # determine each side's expected score exactly:
 #
-#     home_total = total/2 - spread/2
-#     away_total = total/2 + spread/2
+#     home_total = total/2 + spread/2
+#     away_total = total/2 - spread/2
 #
-# using nflverse's sign convention, where spread_line is NEGATIVE when the
-# home team is favoured. A 47.5 total with the home side favoured by 3 gives
-# 25.25 and 22.25.
+# using nflverse's sign convention, where spread_line is POSITIVE when the
+# home team is favoured ("This lines up with the result column", i.e. home
+# score minus away score - nflreadr's schedules dictionary). A 47.5 total
+# with the home side favoured by 3 (spread_line +3) gives 25.25 and 22.25.
+#
+# SIGN FIX, Sept 2026: this originally had the convention backwards (it
+# assumed NEGATIVE = home favoured), so every implied total went to the wrong
+# side - the favourite's offence was marked DOWN. The environment sweep run on
+# that code found accuracy getting monotonically WORSE as the weight rose,
+# which is what a sign error produces. That null result is therefore not a
+# measurement of this feature, and it should be re-run.
 #
 # That implied team total is then compared with what this team's games have
 # typically been worth, and the ratio becomes a multiplier on volume.
@@ -56,11 +64,14 @@ def implied_team_totals(total_line: Optional[float],
     """
     (home_implied, away_implied) from a posted total and spread.
 
-    nflverse's spread_line is from the HOME team's perspective and NEGATIVE
-    when the home side is favoured, so a -3 spread means the home team is
-    expected to win by three. Getting that sign backwards would systematically
-    boost the wrong offence, which is the kind of error that still produces
-    plausible-looking numbers - hence the explicit note and the test.
+    nflverse's spread_line is the HOME team's expected margin: POSITIVE when
+    the home side is favoured, so +3 means the home team is expected to win by
+    three. It "lines up with the result column" (home score minus away score).
+
+    This was backwards until Sept 2026 - exactly the error this docstring used
+    to warn about, and it did produce plausible-looking numbers. The test now
+    anchors on nflverse's documented definition rather than on this code's own
+    belief about it.
 
     Returns None when either line is missing, which is the normal state for a
     fixture the book has not priced yet.
@@ -71,8 +82,8 @@ def implied_team_totals(total_line: Optional[float],
         return None
 
     half = total_line / 2.0
-    home = half - spread_line / 2.0
-    away = half + spread_line / 2.0
+    home = half + spread_line / 2.0
+    away = half - spread_line / 2.0
     # A negative implied total is arithmetically possible with an absurd
     # spread and physically meaningless.
     if home < 0 or away < 0:

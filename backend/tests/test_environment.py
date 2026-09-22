@@ -12,9 +12,12 @@ Four things can go wrong here, and three of them produce plausible numbers:
      next to `total_line` (the posted line), and `result` next to
      `spread_line`. Seeding an outcome as an input hands the model the answer.
      The backtest would look spectacular and the app would be unchanged.
-  2. SIGN. nflverse quotes spread_line from the HOME team's perspective,
-     negative when home is favoured. Backwards, and every projection is
-     boosted for the wrong offence.
+  2. SIGN. nflverse's spread_line is the HOME team's expected margin -
+     POSITIVE when home is favoured; it "lines up with" result (home minus
+     away). Backwards, and every projection is boosted for the wrong offence.
+     This test originally asserted the opposite convention and passed while
+     the code was wrong: the belief was encoded in both places. It now anchors
+     on nflverse's documented definition.
   3. SCOPE. Applying a volume multiplier to a RATE - completion percentage
      doesn't rise in a shootout, the quarterback just throws more.
   4. DOMES. temp and wind are meaningless indoors, and the source leaves them
@@ -52,9 +55,13 @@ def close(name, got, want, tol):
 
 # === 1. Implied totals, and the sign ========================================
 print("--- implied team totals ---")
-# nflverse: spread_line is NEGATIVE when the HOME team is favoured.
+# nflverse (nflreadr schedules dictionary): "A positive number means the home
+# team was favored by that many points ... This lines up with the result
+# column", where result = home score - away score. So the implied totals must
+# satisfy  home - away == spread_line  exactly. That identity is the anchor:
+# it comes from the data's own definition, not from this code's belief.
 # A 47.5 total with home favoured by 3 -> home 25.25, away 22.25.
-totals = environment.implied_team_totals(47.5, -3.0)
+totals = environment.implied_team_totals(47.5, +3.0)
 check("a priced game yields two totals", totals is not None, True)
 if totals:
     home, away = totals
@@ -62,14 +69,17 @@ if totals:
     close("away total when home is favoured", away, 22.25, 0.01)
     check("the FAVOURED side gets the higher total", home > away, True)
     close("they sum to the posted total", home + away, 47.5, 0.01)
-    print(f"    total 47.5, spread -3.0  ->  home {home}, away {away}")
+    close("home - away equals spread_line (nflverse's own definition)",
+          home - away, 3.0, 1e-9)
+    print(f"    total 47.5, spread +3.0  ->  home {home}, away {away}")
 
 # And the other way round, because a sign error here is silent.
-flipped = environment.implied_team_totals(47.5, +3.0)
+flipped = environment.implied_team_totals(47.5, -3.0)
 if flipped:
     home, away = flipped
-    check("a positive spread favours the AWAY side", away > home, True)
-    print(f"    total 47.5, spread +3.0  ->  home {home}, away {away}")
+    check("a NEGATIVE spread favours the AWAY side", away > home, True)
+    close("home - away still equals spread_line", home - away, -3.0, 1e-9)
+    print(f"    total 47.5, spread -3.0  ->  home {home}, away {away}")
 
 # An unpriced fixture is the normal state, not an error.
 check("no total -> None", environment.implied_team_totals(None, -3.0), None)
@@ -156,7 +166,7 @@ for i in range(10):
 # The game being projected: a shootout, KC at home and favoured.
 db.add(NFLGame(id=700, game_id_str="target", season=2026, week=11,
                game_date=TODAY, home_team_abbr="KC", away_team_abbr="DEN",
-               total_line=54.5, spread_line=-7.0, roof="outdoors", wind=3.0))
+               total_line=54.5, spread_line=+7.0, roof="outdoors", wind=3.0))
 db.commit()
 
 off = project_nfl_player_stat(db, "wr1", 2, "receiving_yards", True,
@@ -165,7 +175,7 @@ on = project_nfl_player_stat(db, "wr1", 2, "receiving_yards", True, as_of=TODAY,
                              config=NFLProjectionConfig(w_environment=1.0))
 check("both produce a projection", off is not None and on is not None, True)
 if off and on:
-    print(f"    54.5 total, KC -7  ->  off {off['projected']:.1f}, on {on['projected']:.1f}")
+    print(f"    54.5 total, KC (home) favoured by 7  ->  off {off['projected']:.1f}, on {on['projected']:.1f}")
     # KC implied for 30.75 against a 22.5 reference, so this must go UP.
     check("a shootout raises the projection", on["projected"] > off["projected"], True)
     # Default config must be bit-identical to before this layer existed.
