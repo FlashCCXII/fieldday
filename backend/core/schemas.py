@@ -77,6 +77,12 @@ class BetOut(BaseModel):
     # manual override.
     auto_resolvable: bool = False
 
+    # What the model said at placement, so history can show "model had this at
+    # 61%" next to the result. Null for bets placed before snapshots existed.
+    model_projection: Optional[float] = None
+    model_p_hit: Optional[float] = None
+    model_version: Optional[str] = None
+
     model_config = ConfigDict(from_attributes=True)
 
 

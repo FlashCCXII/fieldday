@@ -71,6 +71,16 @@ function BetRow({ bet }) {
             {bet.game_date ? ` · ${bet.game_date}` : ""}
             {bet.settled_by === "manual" ? " · set manually" : ""}
           </p>
+          {/* What the model said WHEN THE BET WAS PLACED, stored server-side
+              at the time. Not recomputed: the model has changed since some of
+              these bets, and today's number would be a different model's
+              opinion. Absent on bets placed before snapshots existed. */}
+          {bet.model_p_hit != null ? (
+            <p className="tnum mt-0.5 text-2xs text-muted">
+              Model at the time: {Math.round(bet.model_p_hit)}%
+              {bet.model_projection != null ? ` · projected ${bet.model_projection}` : ""}
+            </p>
+          ) : null}
         </div>
 
         <div className="flex shrink-0 flex-col items-end gap-1.5">

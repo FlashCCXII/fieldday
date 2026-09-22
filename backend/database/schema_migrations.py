@@ -28,6 +28,15 @@ ADDITIVE_COLUMNS = [
     # NULL means "placed before the two sports agreed on a spread sign", and
     # the resolver refuses to auto-settle those. See Bet.line_basis.
     ("bets", "line_basis", "VARCHAR"),
+    # The model's view at placement (see Bet.model_projection). Existing rows
+    # stay NULL: there is no honest way to reconstruct what an older model
+    # said, and a backfilled value would look like a snapshot while not being
+    # one.
+    ("bets", "model_projection", "DOUBLE PRECISION"),
+    ("bets", "model_sd", "DOUBLE PRECISION"),
+    ("bets", "model_p_hit", "DOUBLE PRECISION"),
+    ("bets", "model_recent_avg", "DOUBLE PRECISION"),
+    ("bets", "model_version", "VARCHAR"),
     # Game environment from the nflverse schedule. Added here as well as in the
     # models so the API boots against a database seeded before they existed -
     # otherwise every game query fails with UndefinedColumn until a reseed.

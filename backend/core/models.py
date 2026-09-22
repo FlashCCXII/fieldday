@@ -140,6 +140,22 @@ class Bet(Base):
     # survive a later auto-resolution pass instead of being silently rewritten.
     settled_by = Column(String, nullable=True)
 
+    # --- What the model said when the bet was placed ---
+    #
+    # Filled SERVER-side in main._snapshot_model, never taken from the client.
+    # Without these a settled bet can only be compared with what the model
+    # says NOW, which is a different model: it changed twice in September 2026
+    # alone. That makes "how did the model do on the bets people actually
+    # made?" unanswerable, and that is the most honest test this app has.
+    #
+    # All nullable. Bets placed before this existed have no snapshot, and a
+    # projection failure at placement must never block the bet itself.
+    model_projection = Column(Float, nullable=True)   # projected mean
+    model_sd = Column(Float, nullable=True)
+    model_p_hit = Column(Float, nullable=True)        # % for THIS side at THIS line
+    model_recent_avg = Column(Float, nullable=True)
+    model_version = Column(String, nullable=True)     # see core/model_version.py
+
     user = relationship("User", back_populates="bets")
     
     # --- Relationships removed temporarily to fix SQLAlchemy issues ---

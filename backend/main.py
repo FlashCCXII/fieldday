@@ -50,6 +50,7 @@ from core.bet_resolution import (
 )
 from core.projection_math import hit_probability
 from core import sport_registry, top_picks
+from core.model_version import model_version
 
 # Schemas
 from core.schemas import (
@@ -247,16 +248,76 @@ def _build_bet(bet: BetCreate, user_id: int) -> Bet:
     trusts this field to decide a spread's sign.
     """
     return Bet(
-        **bet.model_dump(exclude_unset=True, exclude={"line_basis"}),
+        **bet.model_dump(exclude_unset=True, exclude=_SERVER_OWNED_BET_FIELDS),
         user_id=user_id,
         line_basis=CURRENT_LINE_BASIS,
     )
+
+
+# Fields only the server may set. A client could otherwise post a flattering
+# `model_p_hit` and have it stored as the model's view.
+_SERVER_OWNED_BET_FIELDS = {
+    "line_basis", "model_projection", "model_sd", "model_p_hit",
+    "model_recent_avg", "model_version",
+}
+
+
+def _snapshot_model(db: Session, bet: Bet) -> None:
+    """
+    Stamp what the model says about this bet, at its line and side, right now.
+
+    Best effort by design: a projection failure (no history, a market the
+    engine can't price) leaves the snapshot empty and the bet is still saved.
+    Blocking someone's bet because the model had nothing to say would be
+    backwards.
+    """
+    try:
+        line, direction = bet.line, getattr(bet.direction, "value", bet.direction)
+        if bet.sport == Sport.FOOTBALL:
+            league = "nfl"
+            if bet.nfl_player_id:
+                proj = get_nfl_player_projection(
+                    db, str(bet.nfl_player_id), bet.opponent_team_id, bet.prop_type,
+                    bool(bet.is_home), line, direction)
+            elif bet.nfl_team_id:
+                proj = get_nfl_team_projection(
+                    db, bet.nfl_team_id, bet.opponent_team_id, bet.prop_type,
+                    bool(bet.is_home), line, direction)
+            else:
+                return
+        else:
+            league = "nba"
+            if bet.basketball_player_id:
+                proj = get_player_projection(
+                    db, bet.basketball_player_id, bet.opponent_team_id, bet.prop_type,
+                    bool(bet.is_home), line, direction)
+            elif bet.basketball_team_id:
+                proj = get_team_projection(
+                    db, bet.basketball_team_id, bet.opponent_team_id, bet.prop_type,
+                    bool(bet.is_home), line, direction)
+            else:
+                return
+
+        projected = projection_field(proj, "projected_stat")
+        upper = projection_field(proj, "upper_bound")
+        pct = projection_field(proj, "likelihood", "percentage")
+        if projected is None:
+            return
+        bet.model_projection = float(projected)
+        bet.model_sd = float(upper - projected) if upper is not None else None
+        bet.model_p_hit = float(pct) if pct is not None else None
+        recent = projection_field(proj, "analysis", "recent_avg")
+        bet.model_recent_avg = float(recent) if isinstance(recent, (int, float)) else None
+        bet.model_version = model_version(league)
+    except Exception as exc:  # noqa: BLE001 - never block the bet
+        print(f"⚠️  model snapshot skipped for {bet.prop_type}: {type(exc).__name__}: {exc}")
 
 
 @app.post("/bets", response_model=BetOut)
 def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     _validate_bet_payload(bet)
     new_bet = _build_bet(bet, current_user.id)
+    _snapshot_model(db, new_bet)
     db.add(new_bet)
     db.commit()
     db.refresh(new_bet)
@@ -279,6 +340,8 @@ def track_bets_batch(
         _validate_bet_payload(bet)
 
     created = [_build_bet(bet, current_user.id) for bet in payload.bets]
+    for new_bet in created:
+        _snapshot_model(db, new_bet)
     db.add_all(created)
     db.commit()
     for bet in created:

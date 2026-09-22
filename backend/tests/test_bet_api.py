@@ -320,6 +320,67 @@ check("batch 200", r.status_code, 200)
 created = r.json()
 check("three bets created", len(created), 3)
 
+# --- The model's view is snapshotted at placement ---------------------------
+# Without it a settled bet can only be compared with what the model says NOW,
+# which is a different model (it changed twice in Sept 2026). Filled
+# server-side, for both sports, and must match the detail endpoint exactly.
+print("--- model snapshot at placement ---")
+for bet_json, sent in zip(created, payload["bets"]):
+    who = sent.get("nfl_player_id") or sent.get("basketball_player_id")
+    if who == "QB1":
+        # No passing history exists for QB1 at this point in the fixture, so
+        # the honest snapshot is EMPTY - checked explicitly rather than skipped.
+        check("no history -> empty snapshot, not a made-up one (QB1)",
+              (bet_json["model_projection"], bet_json["model_p_hit"]), (None, None))
+        continue
+    check(f"snapshot projection stored ({who} {sent['prop_type']})",
+          isinstance(bet_json["model_projection"], (int, float)), True)
+    check(f"snapshot probability stored ({who})",
+          isinstance(bet_json["model_p_hit"], (int, float)), True)
+    league = "nfl" if sent["sport"] == "FOOTBALL" else "nba"
+    check(f"model version is stamped and names the league ({who})",
+          (bet_json["model_version"] or "").startswith(league + "-"), True)
+
+# The snapshot is the SAME number the user saw in the projection panel.
+wr_bet = next(b for b, s in zip(created, payload["bets"]) if s.get("nfl_player_id") == "WR1")
+seen = client.post("/nfl/projections/player?player_id=WR1&opponent_team_id=12"
+                   "&prop_type=RECEIVING_YARDS&is_home=false&line=62.5&direction=UNDER").json()
+check("snapshot matches what the projection panel showed",
+      (wr_bet["model_projection"], wr_bet["model_p_hit"]),
+      (seen["projected_stat"], seen["likelihood"]["percentage"]))
+
+# A client can't write the model's view for it.
+# Sentinel values the model could never produce, so "not equal" is meaningful.
+forged = {"bets": [{**payload["bets"][1], "model_p_hit": -12.345,
+                    "model_projection": -999.0, "model_version": "made-up"}]}
+fb = client.post("/bets/batch", json=forged).json()[0]
+check("client-sent model fields are ignored",
+      (fb["model_p_hit"], fb["model_projection"], fb["model_version"]),
+      (wr_bet["model_p_hit"], wr_bet["model_projection"], wr_bet["model_version"]))
+
+# The NBA detail endpoint with a line raised NameError on every call (see
+# basketball/projection_engine.get_player_projection). Pin it at the HTTP level.
+nba_detail = client.post("/projections/player?player_id=100&opponent_team_id=17"
+                         "&prop_type=PTS&is_home=false&line=26.5&direction=OVER")
+check("NBA projection WITH a line returns 200 (was a 500)", nba_detail.status_code, 200)
+check("...and carries a probability",
+      isinstance((nba_detail.json().get("likelihood") or {}).get("percentage"), (int, float)), True)
+
+# A projection failure must never block the bet itself.
+nohist = {"bets": [{"sport": "FOOTBALL", "prop_type": "RECEIVING_YARDS", "line": 10.5,
+                    "direction": "OVER", "is_home": False, "opponent_team_id": 12,
+                    "nfl_player_id": "NO_HISTORY_PLAYER", "nfl_game_id": 25051712}]}
+nr = client.post("/bets/batch", json=nohist)
+check("a bet with no projection is still tracked", nr.status_code, 200)
+check("...with an empty snapshot rather than a made-up one",
+      nr.json()[0]["model_projection"] if nr.status_code == 200 else "n/a", None)
+# Clean up the extra bets so the history checks below see the original three.
+from core.models import Bet as _Bet  # noqa: E402
+for extra in (fb, nr.json()[0] if nr.status_code == 200 else None):
+    if extra:
+        db.query(_Bet).filter(_Bet.id == extra["id"]).delete()
+db.commit()
+
 # Mixed-league payload must be refused rather than silently stored.
 bad = {"bets": [{"sport": "FOOTBALL", "prop_type": "PASSING_YARDS", "line": 1,
                  "direction": "OVER", "is_home": True, "opponent_team_id": 12,

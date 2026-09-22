@@ -372,9 +372,16 @@ def get_player_projection(
         # Probability from the projected distribution rather than counting how
         # many of the last 10 games cleared the line. The old approach ignored
         # the projection entirely and quantised to 10% steps.
+        # `market` was `stat_type`, a name that doesn't exist in this function,
+        # so EVERY NBA projection requested with a line raised NameError - the
+        # detail endpoint returned 500 and the overlay and slip showed no
+        # probability. Hidden by the NBA offseason; found by the bet-snapshot
+        # test (tests/test_bet_api.py), which is the first test to ask for an
+        # NBA probability.
         likelihood = as_likelihood(
             hit_probability(projected, sd, float(line), direction,
-                            skewed=config.skewed_probability, market=stat_type)
+                            skewed=config.skewed_probability,
+                            market=(prop_type or "").upper())
         )
 
     return {
