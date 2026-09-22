@@ -749,11 +749,104 @@ def load_injuries(years, games_df, upsert=False):
     print(f"  {len(df):,} player-weeks, {designations:,} carrying a designation")
 
     if upsert:
+        before = _current_designations(df)
         upsert_dataframe(engine, "nfl_injuries", df,
                          conflict_columns=["player_id", "season", "week"])
+        report_injury_changes(before, df)
     else:
         df.to_sql("nfl_injuries", engine, if_exists="append", index=False)
     return len(df)
+
+
+def _current_designations(df):
+    """
+    {(player_id, season, week): report_status} already stored, for the
+    player-weeks this run is about to write. Read BEFORE the upsert so the run
+    can say what it changed.
+    """
+    if df.empty:
+        return {}
+    seasons = sorted({int(s) for s in df["season"].unique()})
+    placeholders = ", ".join(str(s) for s in seasons)
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT player_id, season, week, report_status FROM nfl_injuries "
+                f"WHERE season IN ({placeholders})"
+            )).fetchall()
+    except Exception:
+        return {}
+    return {(r[0], int(r[1]), int(r[2])): r[3] for r in rows}
+
+
+def diff_designations(before, df):
+    """
+    What this run changed: new designations and status changes.
+
+    Pure (no database), so it's testable. Only rows that CARRY a designation
+    are reported. A player-week that stays "no designation" isn't news.
+    """
+    changes = []
+    status_col = df["report_status"] if "report_status" in df else None
+    if status_col is None:
+        return changes
+    for pid, season, week, status in zip(df["player_id"], df["season"], df["week"],
+                                         status_col):
+        status = None if status != status else status      # NaN -> None
+        key = (pid, int(season), int(week))
+        old = before.get(key, "__absent__")
+        if old == "__absent__":
+            if status:
+                changes.append((key, None, status))
+        elif old != status:
+            changes.append((key, old, status))
+    return changes
+
+
+def report_injury_changes(before, df):
+    """
+    Print, and write to the GitHub step summary, what the injury report
+    changed since the last run.
+
+    This is the measurement that decides the refresh schedule. The extra
+    evening runs exist on the bet that nflverse republishes injuries more than
+    once a day. If a week of runs shows them never changing anything, they
+    can go.
+    """
+    changes = diff_designations(before, df)
+    newly = sum(1 for _, old, _ in changes if old is None)
+    moved = len(changes) - newly
+    print(f"  injury report changes since last run: {newly} new designation(s), "
+          f"{moved} status change(s)")
+    notable = [c for c in changes if c[2] in ("Out", "Doubtful") or c[1] in ("Out", "Doubtful")]
+    for (pid, season, week), old, new in notable[:15]:
+        print(f"    {pid} wk{week}: {old or '-'} -> {new or 'cleared'}")
+
+    summary = os.getenv("GITHUB_STEP_SUMMARY")
+    if summary:
+        try:
+            with open(summary, "a") as fh:
+                fh.write("\n### Injury report\n\n| | |\n|---|---|\n")
+                fh.write(f"| New designations | {newly} |\n")
+                fh.write(f"| Status changes | {moved} |\n")
+        except OSError:
+            pass
+    return changes
+
+
+def seed_injuries_only():
+    """
+    Refresh the current season's injury report and nothing else.
+
+    Cheap - one small file, no box scores, no play-by-play - so it can run
+    several times a week without the cost of a full refresh. Scheduled on
+    injury-report evenings and Sunday morning; see weekly-refresh.yml.
+    """
+    ensure_schema()
+    schedule = load_full_schedule()
+    return load_injuries([NFL_CURRENT_SEASON],
+                         schedule[schedule["season"] == NFL_CURRENT_SEASON],
+                         upsert=True)
 
 
 def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=False, upsert=False):
@@ -1322,6 +1415,10 @@ if __name__ == "__main__":
     group.add_argument("--full", action="store_const", const="full", dest="mode",
                        help="Truncate and rebuild every season. Needed after a "
                             "schema change that has to be backfilled.")
+    group.add_argument("--injuries-only", action="store_const", const="injuries",
+                       dest="mode",
+                       help="Refresh only the current season's injury report. "
+                            "Cheap; used by the evening runs.")
     group.add_argument("--incremental", action="store_const", const="incremental",
                        dest="mode",
                        help="Force the current-season refresh even if seasons "
@@ -1329,7 +1426,10 @@ if __name__ == "__main__":
     parser.set_defaults(mode="auto")
     args = parser.parse_args()
 
-    seed_football(mode=args.mode)
+    if args.mode == "injuries":
+        seed_injuries_only()
+    else:
+        seed_football(mode=args.mode)
 
 
         

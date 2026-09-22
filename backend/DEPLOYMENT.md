@@ -158,14 +158,20 @@ table. `database/schema_migrations.py` runs additive DDL at startup
 If a change ever needs to be destructive or order-sensitive, that's the point to
 introduce Alembic rather than extend that file.
 
-## Automated weekly refresh
+## Automated daily refresh
 
-`.github/workflows/weekly-refresh.yml` reseeds production on a schedule:
+`.github/workflows/weekly-refresh.yml` (named "Data refresh" in the Actions tab;
+the filename predates the daily schedule) reseeds production:
 
-| When (UTC) | Sports | Why |
+| When (UTC) | What | Why |
 |---|---|---|
-| Tue 09:00 | both | After Monday Night Football, plus a few hours for nflverse to publish the week's stats release |
-| Mon/Wed/Fri 11:00 | basketball | NBA plays most nights, so weekly is too coarse |
+| Daily 09:00 | full incremental refresh, both sports, then settle bets | After the night's games (MNF/TNF end ~04:00-05:00), with time for nflverse to publish. Daily because injury reports change through the week |
+| Wed-Sat 22:00 | NFL injury report only (`--injuries-only`) | After practice reports and Friday's final designations. A minute or two |
+| Sun 15:00 | NFL injury report only | Before the 1pm ET kickoffs |
+
+Each run's summary reports how many injury designations changed since the
+last run. If the evening runs never change anything, remove their cron lines.
+Game-day inactives (90 minutes before kickoff) are too late for this feed.
 
 GitHub Actions rather than a Render cron job: cron jobs are a paid Render
 feature and this has to work on the free tier. It also puts the run history

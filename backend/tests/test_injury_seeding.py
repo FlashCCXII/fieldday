@@ -223,6 +223,52 @@ except Exception as e:  # noqa: BLE001
                  f"{type(e).__name__}: {e}", "no exception"))
 
 
+# ---------------------------------------------------------------------------
+# 7. Daily refresh: upsert, and report what changed
+# ---------------------------------------------------------------------------
+# The refresh went from weekly to daily (plus injury-only evening runs)
+# because injury reports change through the week. Each run must UPDATE the
+# existing player-week rather than duplicate it, and must say what it changed.
+# That log is how we'll find out whether the extra runs ever catch anything.
+print("6. upsert + change report")
+
+with engine.begin() as c:
+    c.execute(text("DELETE FROM nfl_injuries"))
+    c.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_nfl_injuries "
+                   "ON nfl_injuries (player_id, season, week)"))
+
+wed = pd.DataFrame([row("a", 2026, "Questionable", with_ts=False),
+                    row("b", 2026, None, with_ts=False)])
+_fake.import_injuries = lambda _y: wed
+S.load_injuries([2026], GAMES, upsert=True)
+
+fri = pd.DataFrame([row("a", 2026, "Out", with_ts=False),            # downgraded
+                    row("b", 2026, "Questionable", with_ts=False),   # newly listed
+                    row("c", 2026, "Doubtful", with_ts=False)])      # new player
+# load_injuries renames the feed's columns before diffing; do the same here so
+# this exercises the exact frame shape the production call passes in.
+fri_rows = fri.rename(columns={"gsis_id": "player_id"})
+before = S._current_designations(fri_rows)
+changes = S.diff_designations(before, fri_rows)
+check("Questionable -> Out is reported as a change",
+      any(k[0] == "a" and o == "Questionable" and n == "Out" for k, o, n in changes), True)
+check("blank -> Questionable is reported", any(k[0] == "b" and n == "Questionable"
+                                                for k, o, n in changes), True)
+check("a newly listed player is reported", any(k[0] == "c" and o is None
+                                                for k, o, n in changes), True)
+check("exactly three changes", len(changes), 3)
+
+_fake.import_injuries = lambda _y: fri
+S.load_injuries([2026], GAMES, upsert=True)
+check("upsert UPDATES the player-week rather than duplicating it",
+      q("SELECT COUNT(*) FROM nfl_injuries WHERE player_id='a'")[0][0], 1)
+check("and the latest status wins",
+      q("SELECT report_status FROM nfl_injuries WHERE player_id='a'")[0][0], "Out")
+
+same = S.diff_designations(S._current_designations(fri_rows), fri_rows)
+check("an unchanged report reports no changes (so a quiet run reads as quiet)", same, [])
+
+
 print(f"\n{'=' * 60}")
 for name, got, want in FAIL:
     print(f"FAIL  {name}\n        got {got!r}, want {want!r}")
