@@ -1182,10 +1182,14 @@ def create_nfl_team_projection(team_id: int, opponent_team_id: int, prop_type: s
 @app.get("/nfl/projections/summary/player", response_model=NFLPlayerProjectionSummary)
 def get_nfl_player_projection_summary(player_id: str, opponent_team_id: int, is_home: bool = True, db: Session = Depends(get_db)):
     summary = {}
-    # Rate markets (completion %) are derived from two columns rather than
-    # stored in one, so they aren't in NFL_VALID_PLAYER_STATS and have to be
-    # asked for explicitly or they'd never reach the stat card.
-    for prop_key in (*NFL_VALID_PLAYER_STATS.keys(), *NFL_DERIVED_STATS):
+    # Only the markets this player's POSITION is offered - the same list the
+    # roster sends the UI to render (nfl_props_for_position). It used to
+    # project all 25 for everyone, so a receiver's summary computed passing
+    # yards, kicking points and completion % and threw them away: roughly half
+    # the work of the slowest endpoint in the app, for tiles nobody sees. An
+    # unknown position still gets everything.
+    position = db.query(NFLPlayer.position).filter(NFLPlayer.id == player_id).scalar()
+    for prop_key in nfl_props_for_position(position):
         try:
             proj = get_nfl_player_projection(db, player_id, opponent_team_id, prop_key, is_home)
             value = projection_field(proj, "projected_stat")

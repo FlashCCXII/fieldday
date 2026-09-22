@@ -13,7 +13,7 @@ import math
 import statistics
 from dataclasses import dataclass
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager
 from sqlalchemy import desc, or_
 
 from football.models import (
@@ -38,6 +38,7 @@ from core.projection_math import (
     weighted_mean,
 )
 from core import availability, defense, environment
+from core.request_cache import session_memo
 
 # --- Player Valid Stats ---
 NFL_VALID_PLAYER_STATS = {
@@ -523,10 +524,32 @@ DEFAULT_CONFIG = NFLProjectionConfig()
 NO_ROLE_CONFIG = NFLProjectionConfig(team_change_discount=1.0, usage_scale=None)
 
 
+@session_memo
+def _team_abbr(db: Session, team_id) -> str:
+    return db.query(NFLTeam.team_abbr).filter(NFLTeam.id == team_id).scalar()
+
+
+@session_memo
+def _player_team_abbr(db: Session, player_id) -> str:
+    return db.query(NFLPlayer.team_abbr).filter(NFLPlayer.id == player_id).scalar()
+
+
+# Both fetchers below:
+#
+#   * `contains_eager(NFLPlayerGameStats.game)` - they already JOIN nfl_games,
+#     but without this the ORM throws the joined rows away and lazy-loads
+#     `stat.game` again, one SELECT per row, the first time anything reads
+#     `s.game.home_team_abbr`. That was 380 of the 646 queries in one player's
+#     summary (38 projections x 10 games).
+#   * `@session_memo` - the same player's last ten games were fetched once per
+#     market, and composites re-fetched them for each component. See
+#     core/request_cache.py.
+@session_memo
 def _fetch_recent(db: Session, player_id: str, limit: int, as_of=None):
     q = (
         db.query(NFLPlayerGameStats)
         .join(NFLGame, NFLPlayerGameStats.game_id == NFLGame.id)
+        .options(contains_eager(NFLPlayerGameStats.game))
         .filter(NFLPlayerGameStats.player_id == player_id)
     )
     if as_of is not None:
@@ -534,11 +557,13 @@ def _fetch_recent(db: Session, player_id: str, limit: int, as_of=None):
     return q.order_by(desc(NFLGame.game_date)).limit(limit).all()
 
 
+@session_memo
 def _fetch_vs_opponent(db: Session, player_id: str, opponent_abbr: str, player_abbr: str,
                        limit: int, as_of=None):
     q = (
         db.query(NFLPlayerGameStats)
         .join(NFLGame, NFLPlayerGameStats.game_id == NFLGame.id)
+        .options(contains_eager(NFLPlayerGameStats.game))
         .filter(
             NFLPlayerGameStats.player_id == player_id,
             or_(NFLGame.home_team_abbr == opponent_abbr, NFLGame.away_team_abbr == opponent_abbr),
@@ -612,9 +637,8 @@ def _environment_multipliers(db: Session, player_id: str, opponent_team_id: int,
             or environment.scales_with_wind(stat_col)):
         return 1.0, 1.0
 
-    team_abbr = db.query(NFLPlayer.team_abbr).filter(NFLPlayer.id == player_id).scalar()
-    opponent_abbr = db.query(NFLTeam.team_abbr).filter(
-        NFLTeam.id == opponent_team_id).scalar()
+    team_abbr = _player_team_abbr(db, player_id)
+    opponent_abbr = _team_abbr(db, opponent_team_id)
     if not team_abbr or not opponent_abbr:
         return 1.0, 1.0
 
@@ -656,6 +680,7 @@ def _environment_multipliers(db: Session, player_id: str, opponent_team_id: int,
     return env_multiplier, wind_multiplier
 
 
+@session_memo
 def _availability_status(db: Session, player_id: str, opponent_team_id: int,
                          team_abbr: str, as_of):
     """
@@ -683,8 +708,7 @@ def _availability_status(db: Session, player_id: str, opponent_team_id: int,
     In live use `as_of` is None, the game has not been played, and every row is
     pre-game by definition, so the flag is not applied.
     """
-    opponent_abbr = db.query(NFLTeam.team_abbr).filter(
-        NFLTeam.id == opponent_team_id).scalar()
+    opponent_abbr = _team_abbr(db, opponent_team_id)
     if not opponent_abbr:
         return None
 
@@ -720,13 +744,13 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     if not recent:
         return None
 
-    opponent_abbr = db.query(NFLTeam.team_abbr).filter(NFLTeam.id == opponent_team_id).scalar()
+    opponent_abbr = _team_abbr(db, opponent_team_id)
     if not opponent_abbr:
         return None
 
     # Prefer the team recorded on each stat row; fall back to the player's
     # current team only for rows seeded before team_abbr existed.
-    current_abbr = db.query(NFLPlayer.team_abbr).filter(NFLPlayer.id == player_id).scalar()
+    current_abbr = _player_team_abbr(db, player_id)
     team_for = lambda s: getattr(s, "team_abbr", None) or current_abbr
     player_abbr = current_abbr
 
