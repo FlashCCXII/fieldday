@@ -126,25 +126,25 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    token = authorization.split(" ")[1]
-    
+    token = authorization.split(" ", 1)[1]
+
+    # Verification is fully in core/firebase_auth.py, which raises 401 for any
+    # token it cannot prove genuine and 503 if Google's certs are unreachable.
+    # HTTPExceptions pass straight through; anything else is a bug, and it
+    # fails CLOSED as a 401 rather than leaking the exception text.
+    #
+    # No per-request logging of the decoded user. The previous version printed
+    # every caller's email and claims to the Render logs on every request.
     try:
-        # Verify Firebase token and get user data
         user_data = FirebaseAuthService.get_user_from_token(token)
-        print(f"✅ Token verified, user data: {user_data}")
-        
-        # Create or get user from database
-        user = FirebaseAuthService.create_or_get_user(user_data, db)
-        print(f"✅ User found/created: {user.id}, {user.email}")
-        
-        return user
+        return FirebaseAuthService.create_or_get_user(user_data, db)
     except HTTPException:
         raise
     except Exception as e:
-        print(f"❌ Authentication failed: {str(e)}")
+        print(f"❌ Authentication error ({type(e).__name__})")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Authentication failed: {str(e)}",
+            detail="Authentication failed",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -167,20 +167,9 @@ def health_check(db: Session = Depends(get_db)):
         db_status = f"error: {e}"
     return {"status": "ok", "database": db_status}
 
-# --- Debug ---
-@app.post("/debug/auth")
-def debug_auth(authorization: str = Header(None)):
-    """Debug endpoint to test Firebase token verification"""
-    if not authorization or not authorization.startswith("Bearer "):
-        return {"error": "No authorization header or invalid format"}
-    
-    token = authorization.split(" ")[1]
-    
-    try:
-        user_data = FirebaseAuthService.get_user_from_token(token)
-        return {"success": True, "user": user_data}
-    except Exception as e:
-        return {"error": str(e), "type": type(e).__name__}
+# /debug/auth was removed (Sept 2026 audit, 0.1). It exposed the token
+# verification path - including the unsigned-decode fallback - to the public
+# internet and echoed decoded claims back to the caller.
 
 # --- Bet Tracking ---
 
