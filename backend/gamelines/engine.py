@@ -58,6 +58,17 @@ def schedule(db: Session, league: str, days: int = 8, today: date = None) -> Lis
                       LeagueGame.game_date <= today + timedelta(days=days))
              .order_by(LeagueGame.game_date, LeagueGame.start_time).all())
     if not games:
+        # The next scheduled slate (a week from its first date) before the
+        # last played one - see main.get_schedule for why.
+        first = (q.filter(LeagueGame.game_date > today + timedelta(days=days),
+                          LeagueGame.home_score.is_(None))
+                 .order_by(LeagueGame.game_date).first())
+        if first is not None:
+            games = (q.filter(LeagueGame.game_date >= first.game_date,
+                              LeagueGame.game_date <= first.game_date + timedelta(days=6),
+                              LeagueGame.home_score.is_(None))
+                     .order_by(LeagueGame.game_date, LeagueGame.start_time).all())
+    if not games:
         last = (q.filter(LeagueGame.home_score.isnot(None))
                 .order_by(LeagueGame.game_date.desc()).first())
         if last is not None:

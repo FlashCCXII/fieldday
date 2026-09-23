@@ -15,7 +15,7 @@ import GameRow from "../components/data/GameRow.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { useSchedule } from "../hooks/useSchedule.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
-import { formatDay, slateLabel } from "../utils/games.js";
+import { formatDay, slateLabel, isFarSlate, daysUntil } from "../utils/games.js";
 
 export default function MatchupsPage({ league }) {
   const meta = useLeagueMeta(league);
@@ -39,7 +39,15 @@ export default function MatchupsPage({ league }) {
     <PageHeader
       overline={meta.short_name}
       title={slateLabel(data, league) || "Games"}
-      subtitle={allFinal ? "Nothing scheduled in the next week - showing the most recent completed slate." : "Pick a game to see every player's projections."}
+      subtitle={
+        allFinal
+          ? "Nothing scheduled - showing the most recent completed slate."
+          : isFarSlate(data)
+            ? `Nothing in the next week - these are the next scheduled games, ${daysUntil(data.find((g) => !g.is_final).game_date)} days out.`
+            : meta.hasPlayers
+              ? "Pick a game to see every player's projections."
+              : "Pick a game for its spread, total and moneyline."
+      }
       actions={
         <Link to="/projections" className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-elevated hover:text-content">
           <Search className="h-4 w-4" aria-hidden="true" />

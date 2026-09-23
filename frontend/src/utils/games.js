@@ -62,6 +62,26 @@ export function gameMeta(game, { withDate = false } = {}) {
   return [when, formatSpread(game), formatTotal(game)].filter(Boolean).join(" · ");
 }
 
+/** Whole days from today to an ISO date (negative = past), or null. */
+export function daysUntil(iso) {
+  const d = localDate(iso);
+  if (!d) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((d - today) / 86400000);
+}
+
+/**
+ * The schedule endpoints return the NEXT scheduled slate when nothing is in
+ * the coming week (e.g. the NBA's opening night in September). This says so,
+ * so a slate a month out isn't presented as "this week".
+ */
+export function isFarSlate(games, windowDays = 8) {
+  const next = (games ?? []).find((g) => !g.is_final);
+  const n = next ? daysUntil(next.game_date) : null;
+  return n != null && n > windowDays;
+}
+
 /** Label for a slate: "Week 3" (NFL) or "Thu, Oct 22" (NBA). */
 export function slateLabel(games, league) {
   if (!games?.length) return null;

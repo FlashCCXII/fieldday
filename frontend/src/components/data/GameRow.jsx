@@ -16,7 +16,9 @@ function Side({ brand, abbr, name, score, won, final }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
       <TeamBadge brand={brand} abbr={abbr} size="sm" />
-      <span className={cn("truncate text-sm", final && !won ? "text-muted" : "font-semibold text-content")}>
+      {/* min-w-0: a flex child won't shrink below its text without it, so
+          "Los Angeles Chargers" pushed out of the row instead of truncating. */}
+      <span className={cn("min-w-0 truncate text-sm", final && !won ? "text-muted" : "font-semibold text-content")}>
         <span className="sm:hidden">{abbr ?? name}</span>
         <span className="hidden sm:inline">{name || abbr}</span>
       </span>
@@ -38,7 +40,7 @@ export default function GameRow({ game, league, withDate = false, className }) {
         className
       )}
     >
-      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:gap-3">
+      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:gap-3 [&>*]:min-w-0">
         <Side brand={game.away_brand} abbr={game.away_team_abbr} name={game.away_team_name}
               score={game.away_score} won={awayWon} final={final} />
         <span className="text-xs text-subtle" aria-label="at">@</span>

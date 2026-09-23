@@ -26,7 +26,7 @@ import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { useBets } from "../hooks/useBets.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { marketLabel } from "../design/icons.js";
-import { formatDay, slateLabel } from "../utils/games.js";
+import { formatDay, slateLabel, isFarSlate, daysUntil } from "../utils/games.js";
 import { cn } from "../utils/cn.js";
 
 function SectionHeader({ title, to, linkLabel }) {
@@ -129,18 +129,22 @@ export default function HomePage({ league }) {
   const games = schedule.data ?? [];
   const upcoming = games.filter((g) => !g.is_final);
   const slate = slateLabel(upcoming.length ? upcoming : games, league);
+  const far = isFarSlate(games);
+  const inDays = far ? daysUntil(upcoming[0].game_date) : null;
   const topSix = (picks.data ?? []).slice(0, 6);
 
   return (
     <div className="space-y-8">
       {/* Hero */}
       <section>
-        <p className="type-overline">{meta.short_name} · this week</p>
+        <p className="type-overline">{meta.short_name} · {far ? "up next" : "this week"}</p>
         <h1 className="type-hero mt-1">{schedule.isLoading ? " " : slate || "No games scheduled"}</h1>
         <p className="type-meta mt-1">
           {schedule.isLoading
             ? " "
-            : upcoming.length
+            : far
+              ? `Nothing this week - next games in ${inDays} days`
+              : upcoming.length
               ? `${upcoming.length} ${upcoming.length === 1 ? "game" : "games"} ahead`
               : games.length
                 ? "Most recent completed slate"
@@ -158,7 +162,7 @@ export default function HomePage({ league }) {
         <section className="min-w-0 lg:order-1 lg:col-span-2">
           <SectionHeader title="Top picks" to="/picks" linkLabel="See all" />
           {picks.isLoading ? (
-            <div className="grid grid-cols-[repeat(3,15rem)] gap-3 overflow-hidden sm:grid-cols-2 sm:overflow-visible lg:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-[repeat(3,15rem)] gap-3 overflow-hidden sm:grid-cols-2 sm:overflow-visible lg:grid-cols-2 2xl:grid-cols-3">
               {Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-48 rounded-card" />)}
             </div>
           ) : topSix.length ? (
@@ -166,7 +170,7 @@ export default function HomePage({ league }) {
             // sm and up: a grid.
             <div className={cn(
               "-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1",
-              "sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 xl:grid-cols-3"
+              "sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 2xl:grid-cols-3"
             )}>
               {topSix.map((p) => (
                 <PickCard key={`${p.game_id}-${p.player_id}-${p.prop}`} pick={p}

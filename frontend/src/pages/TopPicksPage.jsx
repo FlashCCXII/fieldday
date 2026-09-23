@@ -64,7 +64,7 @@ export default function TopPicksPage({ league }) {
       </Card>
 
       {isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => <div key={i} className="skeleton h-48 rounded-card" />)}
         </div>
       ) : isError ? (
@@ -78,7 +78,7 @@ export default function TopPicksPage({ league }) {
                       description="No upcoming games in range, or the model agrees with recent form on every starter." />
         </Card>
       ) : (
-        <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <ol className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
           {picks.map((pick) => (
             <li key={`${pick.game_id}-${pick.player_id}-${pick.prop}`} className="flex">
               <PickCard pick={pick} className="w-full" />

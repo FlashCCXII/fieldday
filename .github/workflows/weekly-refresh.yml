@@ -49,7 +49,7 @@ on:
       target:
         description: "What to refresh (leagues come from backend/core/leagues.py)"
         type: choice
-        options: [all, nfl, nba, nfl-injuries]
+        options: [all, nfl, nba, cfb, nfl-injuries]
         default: all
       mode:
         description: "auto = refresh the current season; full = rebuild every season"
@@ -135,7 +135,9 @@ jobs:
               nfl:results)  python database/data_seeder.py $FLAG ;;
               nfl:injuries) python database/data_seeder.py --injuries-only ;;
               nba:results)  python database/basketball_seeder.py ;;
-              cfb:results)  python database/cfb_seeder.py ;;
+              # --full on a manual "full" run backfills 3 seasons + current
+              # (the ratings need last season); daily runs refresh this one.
+              cfb:results)  python database/cfb_seeder.py $FLAG ;;
               *) echo "::error::No command for $JOB - add it here"; exit 1 ;;
             esac
             echo "::endgroup::"

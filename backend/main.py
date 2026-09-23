@@ -870,10 +870,10 @@ def get_schedule(
     Upcoming matchups, so the user never types a team name or picks home/away -
     both come from the schedule.
 
-    If nothing is scheduled inside the window (offseason, or the schedule hasn't
-    been ingested for the new season yet) this falls back to the most recent
-    completed slate rather than returning an empty list, so the screen still
-    shows something recognisable. `is_final` tells the client which it got.
+    If nothing is scheduled inside the window it returns the NEXT scheduled
+    slate (e.g. opening night, once the schedule is out); only when nothing is
+    scheduled at all does it fall back to the most recent completed slate.
+    `is_final` and the dates tell the client which it got.
     """
     sport = _league_or_400(league)
     today = date.today()
@@ -892,12 +892,24 @@ def get_schedule(
             .all()
         )
         if not upcoming:
-            # The most recent PLAYED date. Without the score filter this took
-            # the latest date in the table - and the NBA publishes its whole
-            # schedule in August, so every September visitor landed on the last
-            # day of a season that hadn't started (2027-04-11), unplayed and
-            # presented as this week. The NFL branch below always had the
-            # equivalent filter; this one didn't.
+            # Nothing inside the window: the NEXT scheduled date first. The
+            # NBA publishes its schedule in August, so from then until opening
+            # night the right answer is the opener - showing June's Finals as
+            # "this week" (which this did until Sept 2026) is last season.
+            next_date = (
+                db.query(func.min(Game.game_date))
+                .filter(Game.game_date > horizon, Game.home_team_score.is_(None))
+                .scalar()
+            )
+            if next_date is not None:
+                upcoming = (
+                    db.query(Game).filter(Game.game_date == next_date)
+                    .order_by(asc(Game.game_date)).all()
+                )
+                return [_nba_matchup(db, g, teams) for g in upcoming]
+            # No future schedule at all: the most recent PLAYED date. (Without
+            # the score filter this once took the latest date in the table -
+            # the last day of a season that hadn't started.)
             last_date = (
                 db.query(func.max(Game.game_date))
                 .filter(Game.home_team_score.isnot(None),
@@ -922,8 +934,23 @@ def get_schedule(
         .all()
     )
     if not upcoming:
-        # NFL is week-structured, so the sensible fallback is a whole week
-        # rather than a single date - a Sunday slate spans Thursday to Monday.
+        # NFL is week-structured, so fallbacks are whole weeks - a Sunday
+        # slate spans Thursday to Monday. The next scheduled week first (the
+        # offseason, once the schedule is out); the last played week only
+        # when nothing is scheduled.
+        nxt = (
+            db.query(NFLGame.season, NFLGame.week)
+            .filter(NFLGame.game_date > horizon, NFLGame.home_score.is_(None))
+            .order_by(asc(NFLGame.game_date))
+            .first()
+        )
+        if nxt is not None:
+            upcoming = (
+                db.query(NFLGame)
+                .filter(NFLGame.season == nxt.season, NFLGame.week == nxt.week)
+                .order_by(asc(NFLGame.game_date)).all()
+            )
+            return [_nfl_matchup(g, teams_by_abbr) for g in upcoming]
         latest = (
             db.query(NFLGame.season, NFLGame.week)
             .filter(NFLGame.home_score.isnot(None))

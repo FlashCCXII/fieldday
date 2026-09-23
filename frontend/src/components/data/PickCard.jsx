@@ -32,7 +32,7 @@ export default function PickCard({ pick, className }) {
         <PlayerAvatar name={pick.player_name} headshotUrl={pick.headshot_url} teamColor={pick.team_color} size="md" />
         <div className="min-w-0">
           <p className="type-title truncate group-hover:text-accent-text">{pick.player_name}</p>
-          <p className="type-meta truncate">
+          <p className="type-meta">
             {[role, pick.matchup].filter(Boolean).join(" · ")}
           </p>
         </div>
@@ -43,13 +43,15 @@ export default function PickCard({ pick, className }) {
         {marketLabel(pick.prop)}
       </p>
 
-      <div className="mt-1 flex items-end justify-between gap-3">
-        <span className={cn("inline-flex items-center gap-1", DIRECTION_CLASSES[pick.direction]?.text)}>
+      {/* Wraps rather than overflowing: at 1280px, with the bet slip rail
+          open, a card can be ~160px and "UNDER 249.5 70%" needs ~170. */}
+      <div className="mt-1 flex flex-wrap items-end justify-between gap-x-3 gap-y-0.5">
+        <span className={cn("inline-flex items-center gap-1 whitespace-nowrap", DIRECTION_CLASSES[pick.direction]?.text)}>
           <DirIcon className="h-4 w-4" aria-hidden="true" />
           <span className="font-display text-stat-md font-bold uppercase">{dir.label}</span>
           <span className="type-stat-md">{pick.line}</span>
         </span>
-        <span className="type-stat-md text-content">
+        <span className="type-stat-md whitespace-nowrap text-content">
           {pick.probability}
           <span className="text-sm text-subtle">%</span>
         </span>

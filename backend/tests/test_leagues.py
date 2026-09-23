@@ -49,9 +49,9 @@ def check(name, got, want):
 
 # === 1. Registry =================================================================
 print("--- registry ---")
-check("live leagues", [lg.id for lg in leagues.live()], ["nfl", "nba"])
-check("planned leagues are declared", {"cfb", "mlb", "epl", "ucl"} <= set(leagues.LEAGUES), True)
-check("planned leagues aren't live", any(leagues.is_live(x) for x in ("cfb", "mlb", "epl", "ucl")), False)
+check("live leagues", [lg.id for lg in leagues.live()], ["nfl", "nba", "cfb"])
+check("planned leagues are declared", {"mlb", "epl", "ucl"} <= set(leagues.LEAGUES), True)
+check("planned leagues aren't live", any(leagues.is_live(x) for x in ("mlb", "epl", "ucl")), False)
 nfl = leagues.get("nfl")
 check("NFL in season in January (window wraps the year)", nfl.in_season(date(2027, 1, 10)), True)
 check("NFL out of season in July", nfl.in_season(date(2026, 7, 1)), False)
@@ -136,14 +136,15 @@ print("--- API ---")
 main.app.dependency_overrides[main.get_current_user] = lambda: db.query(User).get(1)
 client = TestClient(main.app)
 r = client.get("/leagues")
-check("/leagues lists live leagues only", [x["id"] for x in r.json()], ["nfl", "nba"])
+check("/leagues lists live leagues only", [x["id"] for x in r.json()], ["nfl", "nba", "cfb"])
 check("/leagues carries the switcher label and sport",
-      [(x["short_name"], x["sport"]) for x in r.json()], [("NFL", "football"), ("NBA", "basketball")])
-r = client.get("/schedule?league=cfb")
+      [(x["short_name"], x["sport"]) for x in r.json()],
+      [("NFL", "football"), ("NBA", "basketball"), ("CFB", "football")])
+r = client.get("/schedule?league=epl")
 check("a planned league is a 400", r.status_code, 400)
 check("the error lists what IS served", "'nfl'" in r.json()["detail"] and "'nba'" in r.json()["detail"], True)
 payload = dict(sport="FOOTBALL", prop_type="SPREAD", line=3.5, direction="OVER",
-               is_home=True, opponent_team_id=12, league="cfb",
+               is_home=True, opponent_team_id=12, league="epl",
                subject_kind="team", subject_ref="333")
 r = client.post("/bets", json=payload)
 check("bets on a planned league are refused", r.status_code, 400)
