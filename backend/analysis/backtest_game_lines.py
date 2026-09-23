@@ -108,7 +108,45 @@ def load_nfl(db, limit: int, seed: int) -> List[GameLine]:
     return out
 
 
-LOADERS: Dict[str, Callable] = {"nfl": load_nfl}
+def load_cfb(db, limit: int, seed: int) -> List[GameLine]:
+    """
+    FBS games with a CFBD closing line, each rated from games before its date
+    (gamelines/ratings.py). The first seeded season has no prior season to
+    lean on, so it's scored only from its own games - and early weeks with
+    too few games are skipped rather than guessed.
+    """
+    from gamelines import data as gl_data
+    from gamelines.models import LeagueGame
+
+    games = (db.query(LeagueGame)
+             .filter(LeagueGame.league == "cfb", LeagueGame.home_score.isnot(None),
+                     LeagueGame.away_score.isnot(None),
+                     LeagueGame.market_home_margin.isnot(None),
+                     LeagueGame.market_total.isnot(None))
+             .all())
+    first_season = min((g.season for g in games), default=None)
+    games = [g for g in games if g.season != first_season]   # needs a prior season
+    random.Random(seed).shuffle(games)
+
+    out: List[GameLine] = []
+    for g in games:
+        if len(out) >= limit:
+            break
+        r = gl_data.fitted(db, "cfb", g.game_date, g.season)
+        pred = r.predict(g.home_team_id, g.away_team_id, bool(g.neutral_site)) if r else None
+        if pred is None:
+            continue
+        out.append(GameLine(
+            date=g.game_date, label=f"cfb {g.ext_id} {g.game_date}",
+            book_margin=float(g.market_home_margin), book_total=float(g.market_total),
+            model_margin=pred["margin"], model_total=pred["total"],
+            actual_margin=float(g.home_score - g.away_score),
+            actual_total=float(g.home_score + g.away_score),
+        ))
+    return out
+
+
+LOADERS: Dict[str, Callable] = {"nfl": load_nfl, "cfb": load_cfb}
 
 
 # --- Metrics (pure; tested in tests/test_game_lines_backtest.py) ---------------
@@ -206,9 +244,7 @@ def report(lines: List[GameLine], out=print):
     out("=== Spread of results around the book's number ===")
     out("  (the SDs football/game_lines.py prices market-anchored probabilities with)")
     out(f"  margin {sds['margin']:.2f}   total {sds['total']:.2f}   team points {sds['team_points']:.2f}")
-    from football import game_lines as gl
-    out(f"  in use: SD_MARGIN {gl.SD_MARGIN}, SD_TOTAL {gl.SD_TOTAL}, "
-        f"SD_TEAM_POINTS {gl.SD_TEAM_POINTS} - update if these drift by >0.5")
+    out("  (in use: gamelines/pricing.py SDS - update a league's if these drift by >0.5)")
 
 
 def main():

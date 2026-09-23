@@ -29,19 +29,15 @@ so a spread of exactly 3 is priced a little too smoothly either side. Fine for
 a displayed probability; it would matter for anyone pricing key numbers.
 """
 
-from statistics import NormalDist
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from core.projection_math import as_likelihood, probability_ladder
 from football.models import NFLGame, NFLTeam
+from gamelines import pricing
 
-SD_MARGIN = 12.68
-SD_TOTAL = 13.46
-SD_TEAM_POINTS = 9.25
-
-MARKETS = ("SPREAD", "COMBINED_SCORE", "MONEYLINE", "TEAM_POINTS")
+SD_MARGIN, SD_TOTAL, SD_TEAM_POINTS = pricing.SDS["nfl"]
+MARKETS = pricing.MARKETS
 
 
 def market_for(db: Session, team_id: int, opponent_team_id: int, is_home: bool,
@@ -79,33 +75,6 @@ def market_for(db: Session, team_id: int, opponent_team_id: int, is_home: bool,
     }
 
 
-def _normal_likelihood(mean, sd, line, direction):
-    p_over = 1 - NormalDist(mean, sd).cdf(float(line))
-    return as_likelihood(p_over if str(direction).upper() == "OVER" else 1 - p_over)
-
-
 def price(market: str, margin: float, total: float, line=None, direction=None) -> dict:
-    """
-    Mean, sd, ladder and likelihood for one game market, given the expected
-    margin and total (from the market, or the model when there's no line).
-    """
-    market = market.upper()
-    if market == "SPREAD":
-        mean, sd = margin, SD_MARGIN
-    elif market == "COMBINED_SCORE":
-        mean, sd = total, SD_TOTAL
-    elif market == "TEAM_POINTS":
-        mean, sd = total / 2 + margin / 2, SD_TEAM_POINTS
-    elif market == "MONEYLINE":
-        # "Did this team win" - direction is ignored at settlement
-        # (core/bet_resolution._moneyline_verdict), so it's ignored here too.
-        p_win = 1 - NormalDist(margin, SD_MARGIN).cdf(0.0)
-        return {"mean": margin, "sd": SD_MARGIN, "ladder": None,
-                "likelihood": as_likelihood(p_win), "p_win": p_win}
-    else:
-        raise ValueError(market)
-
-    ladder = probability_ladder(mean, sd, skewed=False, min_line=None if market == "SPREAD" else 0.5)
-    likelihood = (_normal_likelihood(mean, sd, line, direction)
-                  if line is not None and direction is not None else None)
-    return {"mean": mean, "sd": sd, "ladder": ladder, "likelihood": likelihood}
+    """NFL pricing - the league-generic implementation with the NFL's SDs."""
+    return pricing.price("nfl", market, margin, total, line, direction)
