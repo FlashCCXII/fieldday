@@ -58,6 +58,11 @@ check("FBS filter", (src.involves_fbs({"homeClassification": "fcs", "awayClassif
                      src.involves_fbs({"homeClassification": "fcs", "awayClassification": "fcs"})),
       (True, False))
 check("sign check: too few games says nothing", src.sign_check([(1, 2)] * 5), None)
+# The first production run died on a secret pasted with a trailing newline.
+check("key: trailing newline/space stripped", src.clean_key("abc123\n "), "abc123")
+check("key: pasted 'Bearer ' prefix removed", src.clean_key("Bearer abc123"), "abc123")
+check("key: header-safe after cleaning",
+      src.CFBDClient(key=" Bearer abc123\r\n", session=object()).key, "abc123")
 
 # === 2. Seeder against a fake CFBD ====================================================
 print("--- seeder ---")

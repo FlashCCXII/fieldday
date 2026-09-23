@@ -43,9 +43,23 @@ PROVIDER_PREFERENCE = ("consensus", "DraftKings", "ESPN Bet", "Bovada",
                        "William Hill (New Jersey)", "teamrankings", "numberfire")
 
 
+def clean_key(raw: str) -> str:
+    """
+    The key as pasted into a secret, made safe for an HTTP header. Secrets
+    pasted from a browser often carry a trailing newline or space - which
+    `requests` rightly refuses in a header value (the first production run
+    failed on exactly that) - or a "Bearer " prefix copied along with the key.
+    """
+    key = (raw or "").strip()
+    if key.lower().startswith("bearer "):
+        key = key[7:].strip()
+    return key
+
+
 class CFBDClient:
     def __init__(self, key: Optional[str] = None, session=None):
-        self.key = key or os.getenv("CFBD_KEY") or os.getenv("CFBD_API_KEY")
+        raw = key or os.getenv("CFBD_KEY") or os.getenv("CFBD_API_KEY") or ""
+        self.key = clean_key(raw)
         if not self.key:
             raise RuntimeError(
                 "CFBD_KEY is not set. Get a free key at collegefootballdata.com/key "
