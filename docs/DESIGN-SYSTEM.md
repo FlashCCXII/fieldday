@@ -236,6 +236,8 @@ The slip is mounted once in the shell, so it's visible from every screen.
 | `ProbabilityBar` | Hit probability, in the side's direction colour |
 | `FairLine` | The headline number for a market: the 50/50 line, average second |
 | `LineStepper` | The one line input: steps between half-point ladder rungs, priced instantly |
+| `ProjectionBreakdown` | "How we got here": the engine's own steps, which add up to the projection |
+| `RecentGamesChart` | Last N games as bars with the line across; over/under colour = which side it landed |
 | `StatusBadge` | Bet status, icon + word + outcome colour |
 | `PickCard` | A Top Pick (Home and Picks) |
 | `GameRow` | A fixture with badges, kickoff, spread and total (Home and Games) |

@@ -40,6 +40,7 @@ from core.projection_math import (
 )
 from core import availability, defense, environment
 from core.request_cache import session_memo
+from core.breakdown import Waterfall
 
 # --- Player Valid Stats ---
 NFL_VALID_PLAYER_STATS = {
@@ -836,6 +837,17 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     if baseline is None:
         return None
 
+    # "How we got here" (core/breakdown.py). Every step below goes through
+    # wf.to() and uses the value it returns, so the breakdown IS the
+    # calculation rather than a description of it.
+    wf = Waterfall(f"Last {len(recent_values)} games", statistics.mean(recent_values))
+    role_note = None
+    if any(flag is False for flag in same_team_flags):
+        role_note = "earlier games for another team count less"
+    elif usage_shift is not None and abs(usage_shift - 1.0) > 0.1:
+        role_note = f"playing {'more' if usage_shift > 1 else 'less'} lately ({usage_shift:.0%} of his usual snaps)"
+    wf.to("form", "Recent games weighted up", baseline, note=role_note)
+
     vs_opponent = _fetch_vs_opponent(
         db, player_id, opponent_abbr, player_abbr, config.opponent_games, as_of
     )
@@ -854,7 +866,11 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     opponent_delta = shrunk_delta(opp_values, baseline, config.k_opponent, config.half_life)
     location_delta = shrunk_delta(location_values, baseline, config.k_location, config.half_life)
 
-    projected = max(0.0, baseline + config.w_opponent * opponent_delta + config.w_location * location_delta)
+    wf.to("opponent", f"History vs {opponent_abbr}",
+          baseline + config.w_opponent * opponent_delta,
+          note=f"{len(opp_values)} past meeting{'s' if len(opp_values) != 1 else ''}" if opp_values else None)
+    projected = wf.to("location", "Home games" if is_home else "Road games",
+                      max(0.0, baseline + config.w_opponent * opponent_delta + config.w_location * location_delta))
 
     # --- Opposing defence --------------------------------------------------
     # Applied last, as a multiplier on the finished projection, because it
@@ -870,7 +886,8 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     defense_multiplier, defense_samples = _defense_multiplier(
         db, opponent_team_id, stat_col, as_of, config
     )
-    projected = max(0.0, projected * defense_multiplier)
+    projected = wf.to("defense", f"{opponent_abbr} defence", max(0.0, projected * defense_multiplier),
+                      factor=defense_multiplier)
 
     # --- Game environment -------------------------------------------------
     #
@@ -884,7 +901,9 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     env_multiplier, wind_multiplier = _environment_multipliers(
         db, player_id, opponent_team_id, is_home, stat_col, as_of, config
     )
-    projected = max(0.0, projected * env_multiplier * wind_multiplier)
+    projected = wf.to("environment", "Vegas game total", max(0.0, projected * env_multiplier),
+                      factor=env_multiplier)
+    projected = wf.to("wind", "Wind", max(0.0, projected * wind_multiplier), factor=wind_multiplier)
 
     # --- Availability -----------------------------------------------------
     #
@@ -922,7 +941,9 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     availability_multiplier = availability.availability_factor(
         availability_status, stat_col.upper(), weight=config.w_availability
     )
-    projected = max(0.0, projected * availability_multiplier)
+    projected = wf.to("availability", f"Injury report: {availability_status}" if availability_status
+                      else "Injury report", max(0.0, projected * availability_multiplier),
+                      factor=availability_multiplier)
 
     sd = dispersion(recent_values, fallback_mean=projected) * config.sd_inflation
     sd = cv_corrected_sd(sd, projected, config)
@@ -941,6 +962,19 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         "away_avg": round(statistics.mean(away_values), 1) if away_values else (
             round(statistics.mean(recent_values), 1) if recent_values else 0.0),
         "games_in_pool": len(recent) + len(vs_opponent),
+        "breakdown": wf.result(),
+        # Newest first, as fetched. The UI draws them oldest -> newest with
+        # the line across, so a user sees how often this player clears it.
+        "recent_games": [
+            {
+                "date": s.game.game_date.isoformat() if s.game and s.game.game_date else None,
+                "opponent": (s.game.away_team_abbr if s.game.home_team_abbr == team_for(s)
+                             else s.game.home_team_abbr) if s.game else None,
+                "is_home": bool(s.game and s.game.home_team_abbr == team_for(s)),
+                "value": round(float(get(s)), 1),
+            }
+            for s in recent
+        ],
         # Surfaced so the backtest can slice on "did this player actually move
         # or change role", which is the only population these adjustments can
         # affect. Averaged over everyone they are diluted to nothing.
@@ -1351,6 +1385,8 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
         likelihood=likelihood,
         fair_line=ladder["fair_line"] if ladder else None,
         ladder=ladder,
+        breakdown=result.get("breakdown"),
+        recent_games=result.get("recent_games"),
         analysis=NFLPlayerAnalysis(
             recent_avg=result["recent_avg"],
             vs_opponent_avg=result["vs_opponent_avg"],

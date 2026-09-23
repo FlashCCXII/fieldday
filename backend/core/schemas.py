@@ -198,6 +198,26 @@ class Likelihood(BaseModel):
 
 
 
+class BreakdownStep(BaseModel):
+    """One step of "how we got here" (core/breakdown.py). `start` and `final`
+    carry `value`; `add` and `mult` carry `delta` (and `mult` its factor).
+    start.value + sum(delta) == final.value, by construction."""
+    key: str
+    label: str
+    kind: str
+    value: Optional[float] = None
+    delta: Optional[float] = None
+    factor: Optional[float] = None
+    note: Optional[str] = None
+
+
+class RecentGame(BaseModel):
+    date: Optional[str] = None
+    opponent: Optional[str] = None
+    is_home: Optional[bool] = None
+    value: float
+
+
 class ProbabilityLadder(BaseModel):
     """Displayed hit percentages at every half-point line: over_pct[i] and
     under_pct[i] are for the line start + i*step.

@@ -17,7 +17,7 @@
 import statistics
 from dataclasses import dataclass
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager
 from sqlalchemy import desc, or_
 
 from basketball.models import Player, Team, Game, PlayerGameStats
@@ -37,6 +37,8 @@ from core.projection_math import (
     weighted_mean,
 )
 from core import defense
+from core.breakdown import Waterfall
+from core.request_cache import session_memo
 
 VALID_STATS = {
     'pts': 'points',
@@ -172,10 +174,18 @@ def _played(stat):
     return (stat.minutes_played or 0) > 0
 
 
+@session_memo
+def _team_abbreviations(db: Session):
+    return dict(db.query(Team.id, Team.abbreviation).all())
+
+
 def _fetch_recent(db: Session, player_id: int, limit: int, as_of=None):
+    # contains_eager: the rows' games are read for the per-game list in the
+    # response; without it that's one lazy SELECT per game.
     q = (
         db.query(PlayerGameStats)
         .join(Game, PlayerGameStats.game_id == Game.id)
+        .options(contains_eager(PlayerGameStats.game))
         .filter(PlayerGameStats.player_id == player_id, PlayerGameStats.minutes_played > 0)
     )
     if as_of is not None:
@@ -288,6 +298,17 @@ def project_player_stat(
     if baseline is None:
         return None
 
+    # "How we got here" (core/breakdown.py), in stat units. With minute rates
+    # on, the engine works per minute and scales at the end; each step here
+    # is that same term times the projected minutes.
+    wf = Waterfall(f"Last {len(raw_values)} games", statistics.mean(raw_values))
+    role_note = None
+    if any(flag is False for flag in same_team_flags):
+        role_note = "earlier games for another team count less"
+    elif use_rates and projected_minutes > 0:
+        role_note = f"per minute, at {projected_minutes:.0f} projected minutes"
+    wf.to("form", "Recent games weighted up", baseline * scale, note=role_note)
+
     def to_series(stats):
         if use_rates and projected_minutes > 0:
             return [get(s) / s.minutes_played for s in stats if s.minutes_played]
@@ -299,8 +320,13 @@ def project_player_stat(
     opponent_delta = shrunk_delta(to_series(vs_opponent), baseline, config.k_opponent, config.half_life)
     location_delta = shrunk_delta(to_series(location_stats), baseline, config.k_location, config.half_life)
 
+    opponent_abbr = _team_abbreviations(db).get(opponent_team_id, "opponent")
+    wf.to("opponent", f"History vs {opponent_abbr}",
+          (baseline + config.w_opponent * opponent_delta) * scale,
+          note=f"{len(vs_opponent)} past meeting{'s' if len(vs_opponent) != 1 else ''}" if vs_opponent else None)
     projected_rate = baseline + config.w_opponent * opponent_delta + config.w_location * location_delta
-    projected = max(0.0, projected_rate * scale)
+    projected = wf.to("location", "Home games" if is_home else "Road games",
+                      max(0.0, projected_rate * scale))
 
     # --- Opposing defence --------------------------------------------------
     # Multiplicative and applied last, for the same reason as the NFL engine:
@@ -308,7 +334,8 @@ def project_player_stat(
     # above, which is this player's own history against this team.
     defense_multiplier, defense_samples = _defense_multiplier(
         db, opponent_team_id, stat_col, as_of, config)
-    projected = max(0.0, projected * defense_multiplier)
+    projected = wf.to("defense", f"{opponent_abbr} defence", max(0.0, projected * defense_multiplier),
+                      factor=defense_multiplier)
 
     sd = dispersion(raw_values, fallback_mean=projected) * config.sd_inflation
 
@@ -324,6 +351,8 @@ def project_player_stat(
         "away_avg": _split_avg(recent, get, False),
         "projected_minutes": round(projected_minutes, 1),
         "games_in_pool": len(recent) + len(vs_opponent),
+        "breakdown": wf.result(),
+        "recent_games": _recent_games(db, recent, get),
         # For the backtest's moved-players slice - see the NFL engine.
         "team_changed": any(flag is False for flag in same_team_flags),
         "usage_reference": usage_reference,
@@ -332,6 +361,22 @@ def project_player_stat(
         "defense_multiplier": round(defense_multiplier, 3),
         "defense_samples": defense_samples,
     }
+
+
+def _recent_games(db, recent, get):
+    abbr = _team_abbreviations(db)
+    games = []
+    for s in recent:
+        g = s.game
+        home = bool(s.is_home)
+        opp_id = (g.away_team_id if home else g.home_team_id) if g else None
+        games.append({
+            "date": g.game_date.isoformat() if g and g.game_date else None,
+            "opponent": abbr.get(opp_id),
+            "is_home": home,
+            "value": round(float(get(s)), 1),
+        })
+    return games
 
 
 def _split_avg(stats, get, want_home):
@@ -395,6 +440,8 @@ def get_player_projection(
         "likelihood": likelihood,
         "fair_line": ladder["fair_line"] if ladder else None,
         "ladder": ladder,
+        "breakdown": result.get("breakdown"),
+        "recent_games": result.get("recent_games"),
         "analysis": {
             "recent_avg": result["recent_avg"],
             "vs_opponent_avg": result["vs_opponent_avg"],

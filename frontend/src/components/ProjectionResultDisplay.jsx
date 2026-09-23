@@ -14,6 +14,8 @@ import AvailabilityNotice from "./data/AvailabilityNotice";
 import { DirectionToggle } from "./data/DirectionTag.jsx";
 import LineStepper from "./data/LineStepper.jsx";
 import FairLine from "./data/FairLine.jsx";
+import ProjectionBreakdown from "./data/ProjectionBreakdown.jsx";
+import RecentGamesChart from "./data/RecentGamesChart.jsx";
 
 const STAT_LABELS = {
   team: {
@@ -248,6 +250,11 @@ export default function ProjectionResultDisplay({
                   />
                 ) : null}
 
+                <RecentGamesChart games={detailData.recent_games} line={line} />
+
+                {detailData.breakdown ? (
+                  <ProjectionBreakdown market={selectedProp} steps={detailData.breakdown} />
+                ) : (
                 <div>
                   <p className="mb-1 text-2xs font-semibold uppercase tracking-wider text-subtle">
                     Breakdown
@@ -283,6 +290,7 @@ export default function ProjectionResultDisplay({
                     </>
                   )}
                 </div>
+                )}
 
                 {isLoggedIn ? (
                   <div className="border-t border-line pt-5">

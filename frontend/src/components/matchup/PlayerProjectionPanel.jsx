@@ -32,6 +32,8 @@ import TeamBadge from "../data/TeamBadge.jsx";
 import { DirectionToggle } from "../data/DirectionTag.jsx";
 import LineStepper from "../data/LineStepper.jsx";
 import FairLine from "../data/FairLine.jsx";
+import ProjectionBreakdown from "../data/ProjectionBreakdown.jsx";
+import RecentGamesChart from "../data/RecentGamesChart.jsx";
 import { DIRECTION, marketLabel } from "../../design/icons.js";
 
 const DEBOUNCE_MS = 400;
@@ -305,26 +307,34 @@ export default function PlayerProjectionPanel({
                   line={numericLine}
                 />
 
-                <div>
-                  <p className="mb-1 text-2xs font-semibold uppercase tracking-wider text-subtle">
-                    Breakdown
-                  </p>
-                  <BreakdownRow
-                    label="Recent form"
-                    value={formatStatValue(selectedProp, detailData.analysis?.recent_avg)}
-                  />
-                  <BreakdownRow
-                    label="Vs this opponent"
-                    value={formatStatValue(selectedProp, detailData.analysis?.vs_opponent_avg)}
-                  />
-                  <BreakdownRow
-                    label="Home / away"
-                    value={`${formatStatValue(selectedProp, detailData.analysis?.home_avg)} / ${formatStatValue(
-                      selectedProp,
-                      detailData.analysis?.away_avg
-                    )}`}
-                  />
-                </div>
+                <RecentGamesChart games={detailData.recent_games} line={line} />
+
+                {detailData.breakdown ? (
+                  <ProjectionBreakdown market={selectedProp} steps={detailData.breakdown} />
+                ) : (
+                  // Composite, rate, binary and team markets aren't one chain of
+                  // steps, so they keep the plain averages.
+                  <div>
+                    <p className="mb-1 text-2xs font-semibold uppercase tracking-wider text-subtle">
+                      Breakdown
+                    </p>
+                    <BreakdownRow
+                      label="Recent form"
+                      value={formatStatValue(selectedProp, detailData.analysis?.recent_avg)}
+                    />
+                    <BreakdownRow
+                      label="Vs this opponent"
+                      value={formatStatValue(selectedProp, detailData.analysis?.vs_opponent_avg)}
+                    />
+                    <BreakdownRow
+                      label="Home / away"
+                      value={`${formatStatValue(selectedProp, detailData.analysis?.home_avg)} / ${formatStatValue(
+                        selectedProp,
+                        detailData.analysis?.away_avg
+                      )}`}
+                    />
+                  </div>
+                )}
 
                 {alreadyAdded ? (
                   <Button

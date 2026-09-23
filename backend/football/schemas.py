@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List, Union
 
 # Import shared models from core
-from core.schemas import Likelihood, ProbabilityLadder
+from core.schemas import BreakdownStep, Likelihood, ProbabilityLadder, RecentGame
 
 
 # --- Base Models ---
@@ -65,6 +65,10 @@ class NFLPlayerProjectionResponse(BaseModel):
     # full ladder behind it. None for binary markets and empty projections.
     fair_line: Optional[float] = None
     ladder: Optional[ProbabilityLadder] = None
+    # "How we got here" and the games behind it. None for composite, rate and
+    # binary markets, which aren't built as one chain of steps.
+    breakdown: Optional[List[BreakdownStep]] = None
+    recent_games: Optional[List[RecentGame]] = None
 
 
 class NFLTeamAnalysis(BaseModel):
