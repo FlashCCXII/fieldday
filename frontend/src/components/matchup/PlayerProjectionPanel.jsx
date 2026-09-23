@@ -23,21 +23,18 @@ import RangeBar from "../data/RangeBar.jsx";
 import BreakdownRow from "../data/BreakdownRow.jsx";
 import OverUnderCall from "../data/OverUnderCall.jsx";
 import { formatStatValue } from "../../utils/format.js";
-import { useProjectionSummary, useProjectionDetail } from "../../hooks/useProjections.js";
+import { useProjectionSummary, usePricedLine } from "../../hooks/useProjections.js";
+import { priceLine, toHalfPoint } from "../../utils/lines.js";
 import { selectionKey } from "../../contexts/BetSlipContext.jsx";
 import AvailabilityNotice from "../data/AvailabilityNotice";
 import PlayerAvatar from "../data/PlayerAvatar.jsx";
 import TeamBadge from "../data/TeamBadge.jsx";
 import { DirectionToggle } from "../data/DirectionTag.jsx";
+import LineStepper from "../data/LineStepper.jsx";
+import FairLine from "../data/FairLine.jsx";
 import { DIRECTION, marketLabel } from "../../design/icons.js";
 
 const DEBOUNCE_MS = 400;
-
-/** Round a projection to the nearest half, which is how lines are posted. */
-function toHalfPoint(value) {
-  if (value == null || Number.isNaN(Number(value))) return "";
-  return String(Math.round(Number(value) * 2) / 2);
-}
 
 /**
  * One projection overlay for BOTH players and teams.
@@ -72,6 +69,9 @@ export default function PlayerProjectionPanel({
   const [line, setLine] = useState("");
   const [debouncedLine, setDebouncedLine] = useState("");
   const [direction, setDirection] = useState("OVER");
+  // True between picking a market and its fair line arriving: the line is
+  // filled in once the server says where 50/50 is.
+  const [awaitingFairLine, setAwaitingFairLine] = useState(false);
 
   // The subject's own side decides who the opponent is and whether they're
   // home. Identical for a team - it is the same two fields on the matchup.
@@ -107,16 +107,28 @@ export default function PlayerProjectionPanel({
     enabled: open,
   });
 
-  const detail = useProjectionDetail({
+  // Lines on the ladder price instantly, so only an off-ladder typed value
+  // needs the debounce - but debouncing everything is simpler and a ladder
+  // lookup of a debounced value is still instant on every stepper click.
+  const priced = usePricedLine({
     league,
     mode,
     subject,
     opponent,
     isHome: Boolean(player?.is_home),
     propType: selectedProp,
-    line: debouncedLine,
+    line: priceLine(line, debouncedLine),
     direction,
   });
+
+  // Pre-fill with the fair line once it arrives. Markets without a ladder
+  // (team markets) fall back to the average, rounded to a posted half-point.
+  useEffect(() => {
+    if (!awaitingFairLine || !priced.fresh) return;
+    setAwaitingFairLine(false);
+    if (priced.fairLine != null) setLine(String(priced.fairLine));
+    else setLine((cur) => cur || toHalfPoint(priced.data?.projected_stat));
+  }, [awaitingFairLine, priced.fresh, priced.fairLine, priced.data]);
 
   if (!player || !matchup) return null;
 
@@ -124,15 +136,8 @@ export default function PlayerProjectionPanel({
   // FGM/FGA, not receiving yards. Falls back to the matchup-wide list rather
   // than rendering an empty grid.
   const markets = player.props?.length ? player.props : propKeys;
-  const detailData = detail.data;
+  const detailData = priced.data;
   const numericLine = line !== "" && !Number.isNaN(Number(line)) ? Number(line) : null;
-
-  // The detail endpoint returns the likelihood for the direction that was
-  // asked for. P(under) is the complement, so one request covers both sides -
-  // no need to re-query when the user flips the toggle.
-  const likelihood = detailData?.likelihood?.percentage ?? null;
-  const pOver =
-    likelihood == null ? null : direction === "OVER" ? likelihood : 100 - likelihood;
 
   // Must match the slip's own key exactly, or "added" state and the remove
   // button silently stop working. Built by the context so there's one
@@ -149,12 +154,17 @@ export default function PlayerProjectionPanel({
       return;
     }
     setSelectedProp(prop);
-    const projected = summary.data?.[prop];
-    // Pre-fill from the projection: the common case is nudging a posted line
-    // by half a point, not typing a number from scratch. Anytime TD is a
-    // yes/no market whose book line is always 0.5 ("scores at least once");
-    // its projection is an expected COUNT, which isn't a line at all.
-    setLine(prop === "ANYTIME_TD" ? "0.5" : toHalfPoint(projected));
+    // Anytime TD is a yes/no market whose line is always 0.5 ("scores at
+    // least once"). Everything else waits for its fair line - NOT the
+    // average, which on a skewed stat is a line the model says to take the
+    // under on.
+    if (prop === "ANYTIME_TD") {
+      setLine("0.5");
+      setAwaitingFairLine(false);
+    } else {
+      setLine("");
+      setAwaitingFairLine(true);
+    }
   };
 
   const handleAdd = () => {
@@ -235,38 +245,41 @@ export default function PlayerProjectionPanel({
           <div className="animate-fade-in space-y-5 border-t border-line pt-5">
             <div className="flex items-baseline justify-between gap-3">
               <h3 className="type-section">{marketLabel(selectedProp)}</h3>
-              {detail.isFetching ? (
+              {priced.isFetching ? (
                 <span className="text-xs text-subtle">Updating…</span>
               ) : null}
             </div>
 
+            <FairLine
+              market={selectedProp}
+              fairLine={priced.fairLine}
+              mean={priced.fresh ? detailData?.projected_stat : null}
+              onUse={setLine}
+              isCurrent={numericLine === priced.fairLine}
+            />
+
             <div>
-              <label
-                htmlFor="panel-line"
-                className="mb-1.5 block text-sm font-medium text-muted"
-              >
-                Betting line
-              </label>
-              <div className="flex gap-2">
-                <input
+              <p id="panel-line-label" className="mb-1.5 text-sm font-medium text-muted">
+                Your line
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <LineStepper
                   id="panel-line"
-                  type="number"
-                  step="0.5"
-                  inputMode="decimal"
+                  label="Your line"
                   value={line}
-                  onChange={(e) => setLine(e.target.value)}
-                  placeholder="Line"
-                  className="tnum h-10 w-28 rounded-lg border border-line bg-canvas px-3 text-sm text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  onChange={setLine}
+                  ladder={priced.ladder}
+                  invalid={line !== "" && numericLine == null}
                 />
                 <DirectionToggle value={direction} onChange={setDirection} />
               </div>
             </div>
 
-            {detail.isLoading ? (
+            {priced.isLoading ? (
               <div className="skeleton h-20" />
-            ) : detail.isError ? (
+            ) : priced.isError ? (
               <p role="alert" className="text-sm text-negative">
-                {detail.error?.message || "Couldn't load the detail for this market."}
+                {priced.error?.message || "Couldn't load the detail for this market."}
               </p>
             ) : detailData ? (
               <>
@@ -279,7 +292,8 @@ export default function PlayerProjectionPanel({
                 <OverUnderCall
                   projected={detailData.projected_stat}
                   line={line}
-                  pOver={pOver}
+                  pOver={priced.pOver}
+                  pUnder={priced.pUnder}
                   selected={direction}
                 />
 

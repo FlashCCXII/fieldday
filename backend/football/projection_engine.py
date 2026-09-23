@@ -26,6 +26,7 @@ from football.models import (
 from football.schemas import NFLPlayerProjectionResponse, NFLPlayerAnalysis
 from core.projection_math import (
     as_likelihood,
+    probability_ladder,
     combine_weights,
     decayed_mean,
     decayed_weights,
@@ -1327,6 +1328,14 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
                             market=prop)
         )
 
+    # Same family and market as the single-line price above, so a ladder
+    # rung and a request for that exact line always agree.
+    ladder = probability_ladder(
+        projected, sd,
+        skewed=False if rate_stat else config.skewed_probability,
+        market=prop,
+    )
+
     upper = projected + sd
     lower = max(0, projected - sd)
     if ceiling is not None:
@@ -1339,6 +1348,8 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
         upper_bound=round(upper, 1),
         lower_bound=round(lower, 1),
         likelihood=likelihood,
+        fair_line=ladder["fair_line"] if ladder else None,
+        ladder=ladder,
         analysis=NFLPlayerAnalysis(
             recent_avg=result["recent_avg"],
             vs_opponent_avg=result["vs_opponent_avg"],

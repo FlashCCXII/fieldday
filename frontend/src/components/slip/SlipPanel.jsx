@@ -11,7 +11,7 @@
 
 import React, { useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Minus, Plus, Trash2, X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 
 import Button from "../ui/Button.jsx";
 import PlayerAvatar from "../data/PlayerAvatar.jsx";
@@ -19,16 +19,17 @@ import TeamBadge from "../data/TeamBadge.jsx";
 import { DirectionToggle } from "../data/DirectionTag.jsx";
 import { useBetSlip } from "../../contexts/BetSlipContext.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
-import { useProjectionDetail } from "../../hooks/useProjections.js";
+import { usePricedLine } from "../../hooks/useProjections.js";
+import LineStepper from "../data/LineStepper.jsx";
 import { useSubmitSlip } from "../../hooks/useSubmitSlip.js";
 import { marketLabel, statIcon } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
 import { selectionHref, useExpectedHits } from "./slipUtils.js";
 
 function useRowProbability(selection) {
-  const numericLine =
-    selection.line !== "" && !Number.isNaN(Number(selection.line)) ? Number(selection.line) : null;
-  const detail = useProjectionDetail({
+  // Same hook as the overlay, so a row and the overlay can't disagree, and
+  // stepping a row's line is a ladder lookup rather than a request per click.
+  const priced = usePricedLine({
     league: selection.league,
     // Team rows price as teams. (This was hardcoded "player" until Sept 2026,
     // which priced team selections against a player with the same id.)
@@ -37,18 +38,20 @@ function useRowProbability(selection) {
     opponent: { id: selection.opponentTeamId },
     isHome: selection.isHome,
     propType: selection.prop,
-    line: numericLine,
+    line: selection.line,
     direction: selection.direction,
   });
   return {
-    numericLine,
-    pending: numericLine != null && detail.isPending,
-    pct: detail.data?.likelihood?.percentage ?? null,
+    numericLine: priced.numericLine,
+    pending: priced.pending,
+    pct: priced.pct,
+    ladder: priced.ladder,
+    fairLine: priced.fairLine,
   };
 }
 
 function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
-  const { numericLine, pending, pct } = useRowProbability(selection);
+  const { numericLine, pending, pct, ladder, fairLine } = useRowProbability(selection);
   const reported = numericLine == null ? null : pct;
   // Report upwards for the expected-hits total. In an effect, not during
   // render: updating the parent mid-render is a React error.
@@ -57,10 +60,6 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
   }, [selection.key, reported, onProbability]);
 
   const Icon = statIcon(selection.prop);
-  const step = (delta) => {
-    const next = (numericLine ?? 0) + delta;
-    onChange(selection.key, { line: String(Math.max(0, Math.round(next * 2) / 2)) });
-  };
 
   return (
     <li className="border-t border-line px-4 py-3 first:border-t-0">
@@ -110,31 +109,24 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
       <div className="mt-2.5 flex items-center justify-between gap-2 pl-[3.25rem]">
         <DirectionToggle size="sm" value={selection.direction}
                          onChange={(direction) => onChange(selection.key, { direction })} />
-        <div className="flex items-center rounded-lg border border-line bg-canvas">
-          <button type="button" onClick={() => step(-0.5)} aria-label="Lower the line by half a point"
-                  className="rounded-l-lg p-1.5 text-subtle hover:bg-elevated hover:text-content">
-            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <label htmlFor={`line-${selection.key}`} className="sr-only">
-            Line for {selection.subjectName} {marketLabel(selection.prop)}
-          </label>
-          <input
+        <div className="flex items-center gap-2">
+          {fairLine != null && numericLine !== fairLine ? (
+            <button type="button" onClick={() => onChange(selection.key, { line: String(fairLine) })}
+                    className="tnum rounded px-1 text-2xs text-subtle hover:text-accent-text"
+                    title="The line the model calls 50/50">
+              fair {fairLine}
+            </button>
+          ) : null}
+          <LineStepper
             id={`line-${selection.key}`}
-            type="number"
-            step="0.5"
-            inputMode="decimal"
+            label={`Line for ${selection.subjectName} ${marketLabel(selection.prop)}`}
+            size="sm"
             value={selection.line}
-            placeholder="Line"
-            aria-invalid={numericLine == null || undefined}
-            onChange={(e) => onChange(selection.key, { line: e.target.value })}
-            className={cn("tnum h-7 w-16 border-x border-line bg-transparent text-center text-sm font-semibold text-content",
-                          "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                          numericLine == null && "text-negative")}
+            onChange={(line) => onChange(selection.key, { line })}
+            ladder={ladder}
+            allowNegative={selection.prop === "SPREAD"}
+            invalid={numericLine == null}
           />
-          <button type="button" onClick={() => step(0.5)} aria-label="Raise the line by half a point"
-                  className="rounded-r-lg p-1.5 text-subtle hover:bg-elevated hover:text-content">
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
         </div>
       </div>
     </li>

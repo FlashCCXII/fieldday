@@ -7,6 +7,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../services/api.js";
+import { describeLikelihood, ladderLookup } from "../utils/lines.js";
 
 const qs = (params) =>
   new URLSearchParams(
@@ -75,12 +76,13 @@ export function useProjectionDetail({
   propType,
   line,
   direction,
+  enabled = true,
 }) {
   const subjectParam = mode === "player" ? { player_id: subject?.id } : { team_id: subject?.id };
   const numericLine = line !== "" && line !== null && !Number.isNaN(Number(line)) ? line : null;
 
   return useQuery({
-    enabled: Boolean(propType && subject && opponent),
+    enabled: Boolean(enabled && propType && subject && opponent),
     // Including line/direction in the key means TanStack Query caches each
     // variation and dedupes repeat requests as the user adjusts the line.
     queryKey: ["detail", league, mode, subject?.id, opponent?.id, isHome, propType, numericLine, direction],
@@ -98,4 +100,82 @@ export function useProjectionDetail({
       ),
     placeholderData: (previous) => previous, // avoid flicker while re-fetching
   });
+}
+
+// --- Pricing a line: the fair line and the ladder ------------------------------
+//
+// The detail endpoint, asked WITHOUT a line, returns the projection plus
+// `fair_line` (the half-point line closest to 50/50) and `ladder` (displayed
+// over/under percentages at every half-point line), both computed server-side
+// by the same function that prices a single line. So stepping the line is a
+// lookup - no request per step, and no second copy of the probability maths
+// in JavaScript. Only a line OFF the ladder (a whole number, or a team market,
+// which has no ladder) falls back to asking the server for that exact line.
+
+export function usePricedLine({
+  league,
+  mode,
+  subject,
+  opponent,
+  isHome,
+  propType,
+  line,
+  direction,
+  enabled = true,
+}) {
+  const numericLine =
+    line !== "" && line !== null && line !== undefined && !Number.isNaN(Number(line))
+      ? Number(line)
+      : null;
+
+  const base = useProjectionDetail({
+    league, mode, subject, opponent, isHome, propType,
+    line: null, direction: null, enabled,
+  });
+  // placeholderData keeps the PREVIOUS market's response on screen while the
+  // new one loads; its ladder belongs to a different market, so never price
+  // from it.
+  const fresh = base.isSuccess && !base.isPlaceholderData;
+  const ladder = fresh ? base.data?.ladder ?? null : null;
+  const rung = ladderLookup(ladder, numericLine);
+  const needsRequest = numericLine != null && !rung && (fresh || base.isError);
+
+  const priced = useProjectionDetail({
+    league, mode, subject, opponent, isHome, propType,
+    line: numericLine, direction, enabled: enabled && needsRequest,
+  });
+
+  let pOver = null;
+  let pUnder = null;
+  if (rung) {
+    pOver = rung.over;
+    pUnder = rung.under;
+  } else if (needsRequest && priced.data?.likelihood) {
+    // The server priced the chosen side; the other is its complement.
+    const p = priced.data.likelihood.percentage;
+    pOver = direction === "UNDER" ? 100 - p : p;
+    pUnder = direction === "UNDER" ? p : 100 - p;
+  }
+  const pct = numericLine == null ? null : direction === "UNDER" ? pUnder : pOver;
+
+  return {
+    data: base.data,
+    fresh,
+    fairLine: fresh ? base.data?.fair_line ?? null : null,
+    ladder,
+    numericLine,
+    pOver,
+    pUnder,
+    pct,
+    pctText: describeLikelihood(pct),
+    pending: numericLine != null && pct == null && (base.isPending || priced.isFetching || priced.isPending),
+    isLoading: base.isLoading,
+    isError: base.isError || (needsRequest && priced.isError),
+    error: base.error || priced.error,
+    isFetching: base.isFetching || priced.isFetching,
+    refetch: () => {
+      base.refetch();
+      if (needsRequest) priced.refetch();
+    },
+  };
 }

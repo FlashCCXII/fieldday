@@ -197,6 +197,19 @@ class Likelihood(BaseModel):
 
 
 
+
+class ProbabilityLadder(BaseModel):
+    """Displayed hit percentages at every half-point line: over_pct[i] and
+    under_pct[i] are for the line start + i*step.
+    Built by core.projection_math.probability_ladder, so the client's line
+    stepper is a lookup, not a second copy of the probability maths."""
+    fair_line: float
+    fair_p_over: float
+    start: float
+    step: float
+    over_pct: List[int]
+    under_pct: List[int]
+
 class TopPick(BaseModel):
     """
     One ranked suggestion for the Top Picks screen.

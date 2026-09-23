@@ -23,6 +23,7 @@ from sqlalchemy import desc, or_
 from basketball.models import Player, Team, Game, PlayerGameStats
 from core.projection_math import (
     as_likelihood,
+    probability_ladder,
     combine_weights,
     decayed_mean,
     decayed_weights,
@@ -384,11 +385,16 @@ def get_player_projection(
                             market=(prop_type or "").upper())
         )
 
+    ladder = probability_ladder(projected, sd, skewed=config.skewed_probability,
+                                market=(prop_type or "").upper())
+
     return {
         "projected_stat": round(projected, 1),
         "upper_bound": round(projected + sd, 1),
         "lower_bound": round(max(0, projected - sd), 1),
         "likelihood": likelihood,
+        "fair_line": ladder["fair_line"] if ladder else None,
+        "ladder": ladder,
         "analysis": {
             "recent_avg": result["recent_avg"],
             "vs_opponent_avg": result["vs_opponent_avg"],

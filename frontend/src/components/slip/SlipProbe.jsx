@@ -6,22 +6,19 @@
 // both from one request.
 
 import { useEffect } from "react";
-import { useProjectionDetail } from "../../hooks/useProjections.js";
+import { usePricedLine } from "../../hooks/useProjections.js";
 
 export default function SlipProbe({ selection, onProbability }) {
-  const line =
-    selection.line !== "" && !Number.isNaN(Number(selection.line)) ? Number(selection.line) : null;
-  const detail = useProjectionDetail({
+  const { pct } = usePricedLine({
     league: selection.league,
     mode: selection.kind === "team" ? "team" : "player",
     subject: { id: selection.subjectId },
     opponent: { id: selection.opponentTeamId },
     isHome: selection.isHome,
     propType: selection.prop,
-    line,
+    line: selection.line,
     direction: selection.direction,
   });
-  const pct = line == null ? null : detail.data?.likelihood?.percentage ?? null;
   useEffect(() => {
     onProbability(selection.key, pct);
   }, [selection.key, pct, onProbability]);

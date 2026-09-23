@@ -4,7 +4,6 @@ import { AlertCircle } from "lucide-react";
 
 import Card, { CardBody } from "./ui/Card.jsx";
 import Button from "./ui/Button.jsx";
-import Input from "./ui/Input.jsx";
 import EmptyState from "./ui/EmptyState.jsx";
 import StatTile from "./data/StatTile.jsx";
 import RangeBar from "./data/RangeBar.jsx";
@@ -13,6 +12,8 @@ import BreakdownRow from "./data/BreakdownRow.jsx";
 import { formatNumber, formatSignedLine, formatStatValue } from "../utils/format.js";
 import AvailabilityNotice from "./data/AvailabilityNotice";
 import { DirectionToggle } from "./data/DirectionTag.jsx";
+import LineStepper from "./data/LineStepper.jsx";
+import FairLine from "./data/FairLine.jsx";
 
 const STAT_LABELS = {
   team: {
@@ -206,6 +207,14 @@ export default function ProjectionResultDisplay({
               />
             ) : detailData ? (
               <>
+                <FairLine
+                  market={selectedProp}
+                  fairLine={detailQuery.fairLine}
+                  mean={detailQuery.fresh ? detailData.projected_stat : null}
+                  onUse={isLoggedIn ? setLine : undefined}
+                  isCurrent={numericLineEntered && Number(line) === detailQuery.fairLine}
+                />
+
                 <AvailabilityNotice
                   status={detailData.analysis?.availability_status}
                   multiplier={detailData.analysis?.availability_multiplier}
@@ -231,8 +240,12 @@ export default function ProjectionResultDisplay({
                   />
                 )}
 
-                {detailData.likelihood ? (
-                  <HitRateMeter likelihood={detailData.likelihood} lineLabel={lineLabel} direction={betDirection} />
+                {detailQuery.pct != null ? (
+                  <HitRateMeter
+                    likelihood={{ percentage: detailQuery.pct, text: detailQuery.pctText }}
+                    lineLabel={lineLabel}
+                    direction={betDirection}
+                  />
                 ) : null}
 
                 <div>
@@ -274,33 +287,32 @@ export default function ProjectionResultDisplay({
                 {isLoggedIn ? (
                   <div className="border-t border-line pt-5">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                      <Input
-                        // A spread is entered as a MARGIN, not the way a book
-                        // quotes it. "+7.5" means this team wins by 8 or more;
-                        // a negative number means they lose by that much.
-                        //
-                        // Worth being explicit about, because the two read
-                        // opposite ways round: a book writes a favourite as
-                        // -7.5. Storing it as a margin is what lets spreads
-                        // settle themselves, since OVER/UNDER then means the
-                        // same thing it means on every other market.
-                        label={selectedProp === "SPREAD" ? "Margin" : "Betting line"}
-                        hint={
-                          selectedProp === "SPREAD"
-                            ? "Positive means this team wins by that much"
-                            : undefined
-                        }
-                        type="text"
-                        inputMode="decimal"
-                        value={line}
-                        onChange={(e) => setLine(e.target.value)}
-                        placeholder={selectedProp === "SPREAD" ? "+7.5" : "25.5"}
-                        error={
-                          line !== "" && Number.isNaN(Number(line))
-                            ? "Enter a number"
-                            : undefined
-                        }
-                      />
+                      {/*
+                        A spread is entered as a MARGIN, not the way a book
+                        quotes it. "+7.5" means this team wins by 8 or more;
+                        a negative number means they lose by that much. The
+                        two read opposite ways round (a book writes a
+                        favourite as -7.5); storing a margin is what lets
+                        spreads settle themselves, since OVER/UNDER then means
+                        what it means on every other market.
+                      */}
+                      <div>
+                        <p className="mb-1.5 text-sm font-medium text-muted">
+                          {selectedProp === "SPREAD" ? "Margin" : "Your line"}
+                        </p>
+                        <LineStepper
+                          id="projection-line"
+                          label={selectedProp === "SPREAD" ? "Margin" : "Your line"}
+                          value={line}
+                          onChange={setLine}
+                          ladder={detailQuery.ladder}
+                          allowNegative={selectedProp === "SPREAD"}
+                          invalid={line !== "" && Number.isNaN(Number(line))}
+                        />
+                        {selectedProp === "SPREAD" ? (
+                          <p className="mt-1 text-xs text-subtle">Positive means this team wins by that much</p>
+                        ) : null}
+                      </div>
                       <DirectionToggle value={betDirection} onChange={setBetDirection} />
                     </div>
 

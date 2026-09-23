@@ -234,6 +234,8 @@ The slip is mounted once in the shell, so it's visible from every screen.
 | `PlayerAvatar` | A player (initials or licensed headshot) |
 | `DirectionTag` / `DirectionToggle` | A side of a line / choosing one |
 | `ProbabilityBar` | Hit probability, in the side's direction colour |
+| `FairLine` | The headline number for a market: the 50/50 line, average second |
+| `LineStepper` | The one line input: steps between half-point ladder rungs, priced instantly |
 | `StatusBadge` | Bet status, icon + word + outcome colour |
 | `PickCard` | A Top Pick (Home and Picks) |
 | `GameRow` | A fixture with badges, kickoff, spread and total (Home and Games) |

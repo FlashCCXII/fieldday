@@ -324,3 +324,75 @@ def describe_likelihood(percentage: int) -> str:
 def as_likelihood(probability: float):
     percentage = round(max(1, min(99, probability * 100)))
     return {"percentage": percentage, "text": describe_likelihood(percentage)}
+
+
+# --- Fair line and probability ladder ---------------------------------------
+#
+# The frontend used to headline the MEAN and pre-fill the line with it. For a
+# right-skewed stat the median sits below the mean, so a receiver projected
+# for 62 yards is more likely than not to finish UNDER 62 - the app showed
+# "projects 62" next to "63% under" at the same number, which reads as a bug.
+#
+# The fair line is the half-point line closest to a coin flip: the number a
+# book would hang if it agreed with us. It's what gets headlined now, with the
+# mean second.
+#
+# The ladder is P(over) at every half-point line across the plausible range,
+# computed HERE with the same function that prices a single line, so the
+# client's line stepper is a lookup and never a second implementation of the
+# probability maths. (Two implementations disagreeing is exactly how the old
+# "model leans here" bug happened.)
+
+LADDER_STEP = 1.0          # between .5 lines: 60.5, 61.5, 62.5 ...
+LADDER_TAIL = 0.03         # stop once P(over) is within 3% of 0 or 1
+LADDER_MAX_POINTS = 241    # passing yards (sd ~70) needs ~230 at step 1
+
+
+def _half_point(x: float) -> float:
+    """The .5 line at or just below x (never below 0.5)."""
+    return max(0.5, math.floor(x) + 0.5) if x >= 0.5 else 0.5
+
+
+def probability_ladder(mean: float, sd: float, skewed: bool = True,
+                       market: str = None):
+    """
+    {"fair_line", "fair_p_over", "start", "step", "over_pct", "under_pct"},
+    or None when there's nothing to price (no mean, or a zero/negative
+    projection).
+
+    over_pct[i] / under_pct[i] are the displayed percentages for the line
+    start + i*step, produced by as_likelihood - the same function that prices
+    a single line - so a rung and a request for that exact line can never
+    differ, not even by a rounding rule (Python rounds half to even,
+    JavaScript half up; shipping finished integers sidesteps that). Lines are
+    all .5, so there are no pushes on integer stats.
+    """
+    if mean is None or sd is None or mean <= 0:
+        return None
+
+    def p(line):
+        return over_probability(mean, sd, line, skewed=skewed, market=market)
+
+    centre = _half_point(mean)
+    lo = centre
+    while lo > 0.5 and p(lo) < 1 - LADDER_TAIL and (centre - lo) / LADDER_STEP < LADDER_MAX_POINTS // 2:
+        lo -= LADDER_STEP
+    hi = centre
+    while p(hi) > LADDER_TAIL and (hi - centre) / LADDER_STEP < LADDER_MAX_POINTS // 2:
+        hi += LADDER_STEP
+
+    n = int(round((hi - lo) / LADDER_STEP)) + 1
+    lines = [lo + i * LADDER_STEP for i in range(n)]
+    probs = [p(line) for line in lines]
+
+    # Closest to 50/50. On a tie (exactly symmetric around two lines) take the
+    # lower line, i.e. the one where over is the (slight) favourite.
+    best = min(range(n), key=lambda i: (abs(probs[i] - 0.5), lines[i]))
+    return {
+        "fair_line": lines[best],
+        "fair_p_over": round(probs[best], 3),
+        "start": lines[0],
+        "step": LADDER_STEP,
+        "over_pct": [as_likelihood(x)["percentage"] for x in probs],
+        "under_pct": [as_likelihood(1 - x)["percentage"] for x in probs],
+    }

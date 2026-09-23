@@ -21,7 +21,8 @@ import ProjectionResultDisplay from "../components/ProjectionResultDisplay.jsx";
 import MatchupSubjectPicker from "../components/matchup/MatchupSubjectPicker.jsx";
 import { cn } from "../utils/cn.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
-import { useRosters, useProjectionSummary, useProjectionDetail } from "../hooks/useProjections.js";
+import { useRosters, useProjectionSummary, usePricedLine } from "../hooks/useProjections.js";
+import { priceLine, toHalfPoint } from "../utils/lines.js";
 import { useTrackBet } from "../hooks/useBets.js";
 
 const DEBOUNCE_MS = 400;
@@ -43,6 +44,7 @@ export default function ProjectionPage({ league }) {
   const [line, setLine] = useState("");
   const [debouncedLine, setDebouncedLine] = useState("");
   const [betDirection, setBetDirection] = useState("OVER");
+  const [awaitingFairLine, setAwaitingFairLine] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [formError, setFormError] = useState(null);
   const [toast, setToast] = useState(null);
@@ -105,16 +107,26 @@ export default function ProjectionPage({ league }) {
     enabled: submitted,
   });
 
-  const detail = useProjectionDetail({
+  const detail = usePricedLine({
     league,
     mode,
     subject,
     opponent,
     isHome,
     propType: selectedProp,
-    line: debouncedLine,
+    line: priceLine(line, debouncedLine),
     direction: betDirection,
   });
+
+  // Fill the line with the fair line once it arrives (see FairLine.jsx for
+  // why not the average). Team markets have no ladder: fall back to the
+  // average on a half-point.
+  useEffect(() => {
+    if (!awaitingFairLine || !detail.fresh) return;
+    setAwaitingFairLine(false);
+    if (detail.fairLine != null) setLine(String(detail.fairLine));
+    else setLine((cur) => cur || toHalfPoint(detail.data?.projected_stat));
+  }, [awaitingFairLine, detail.fresh, detail.fairLine, detail.data]);
 
   const handleModeChange = (nextMode) => {
     setMode(nextMode);
@@ -144,7 +156,19 @@ export default function ProjectionPage({ league }) {
   };
 
   const handlePropSelect = (propKey) => {
-    setSelectedProp((current) => (current === propKey ? null : propKey));
+    if (propKey === selectedProp) {
+      setSelectedProp(null);
+      return;
+    }
+    setSelectedProp(propKey);
+    // Anytime TD's line is always 0.5; everything else waits for its fair line.
+    if (propKey === "ANYTIME_TD") {
+      setLine("0.5");
+      setAwaitingFairLine(false);
+    } else {
+      setLine("");
+      setAwaitingFairLine(true);
+    }
   };
 
   const handleTrackBet = async () => {

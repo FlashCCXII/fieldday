@@ -63,9 +63,11 @@ function Side({ label, probability, Icon, selected, favoured, side }) {
  * @param projected  projected stat value
  * @param line       the line the user entered
  * @param pOver      probability of going over that line, 0-100
+ * @param pUnder     probability of going under, 0-100 (defaults to 100 - pOver;
+ *                   the ladder sends both, each rounded the server's way)
  * @param selected   the side the user has chosen ("OVER" | "UNDER")
  */
-export default function OverUnderCall({ projected, line, pOver, selected }) {
+export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn, selected }) {
   if (line === null || line === undefined || line === "" || Number.isNaN(Number(line))) {
     return (
       <div className="rounded-lg border border-dashed border-line px-4 py-3 text-sm text-subtle">
@@ -76,7 +78,7 @@ export default function OverUnderCall({ projected, line, pOver, selected }) {
 
   const numericLine = Number(line);
   const edge = projected - numericLine;
-  const pUnder = pOver == null ? null : 100 - pOver;
+  const pUnder = pUnderIn ?? (pOver == null ? null : 100 - pOver);
 
   // Which side the model leans is decided by the PROBABILITY, not by whether
   // the projection sits above the line. Those are different claims, and for
