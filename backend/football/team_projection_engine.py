@@ -26,17 +26,18 @@ W_DEFENSE = 0.50
 DEFENSE_CLIP = (0.80, 1.25)
 
 
-def _team_defense_multiplier(db: Session, opponent_team_id: int, stat_col: str) -> float:
+def _team_defense_multiplier(db: Session, opponent_team_id: int, stat_col: str, as_of=None) -> float:
     column = defense.NFL_TEAM_DEFENSE_COLUMN.get(stat_col)
     if column is None:
         return 1.0
     return defense_factor(
-        defense.nfl_allowed(db, opponent_team_id, column, DEFENSE_GAMES),
-        defense.nfl_league_average(db, column),
+        defense.nfl_allowed(db, opponent_team_id, column, DEFENSE_GAMES, as_of=as_of),
+        defense.nfl_league_average(db, column, as_of=as_of),
         k=K_DEFENSE, weight=W_DEFENSE, clip=DEFENSE_CLIP,
     )
 
-def get_nfl_team_projection_points_only(db: Session, team_id: int, opponent_team_id: int, is_home: bool = True):
+def get_nfl_team_projection_points_only(db: Session, team_id: int, opponent_team_id: int,
+                                        is_home: bool = True, as_of=None):
     """
     Team points projection, without re-entering get_nfl_team_projection.
 
@@ -57,24 +58,30 @@ def get_nfl_team_projection_points_only(db: Session, team_id: int, opponent_team
             # A session object that won't take attributes - skip caching
             # rather than fail.
             cache = None
-    key = (team_id, opponent_team_id, bool(is_home))
+    key = (team_id, opponent_team_id, bool(is_home), as_of)
     if cache is not None and key in cache:
         return cache[key]
 
-    result = _compute_nfl_points_only(db, team_id, opponent_team_id, is_home)
+    result = _compute_nfl_points_only(db, team_id, opponent_team_id, is_home, as_of=as_of)
     if cache is not None:
         cache[key] = result
     return result
 
 
-def _compute_nfl_points_only(db: Session, team_id: int, opponent_team_id: int, is_home: bool = True):
-    base_query = db.query(NFLTeamGameStats).filter(NFLTeamGameStats.team_id == team_id)
+def _compute_nfl_points_only(db: Session, team_id: int, opponent_team_id: int, is_home: bool = True,
+                             as_of=None):
+    # `as_of`: only games strictly before this date - the walk-forward
+    # discipline the game-lines backtest needs (analysis/backtest_game_lines.py).
+    # None in live use, which is unchanged.
+    base_query = db.query(NFLTeamGameStats).join(NFLGame).filter(NFLTeamGameStats.team_id == team_id)
+    if as_of is not None:
+        base_query = base_query.filter(NFLGame.game_date < as_of)
 
     # joinedload, because the home/away split below reads `s.game.*` on every
     # row. Without it SQLAlchemy lazy-loads each game one at a time - ten extra
     # round trips per call, on a call the summary endpoint makes repeatedly.
     recent_games = (
-        base_query.join(NFLGame)
+        base_query
         .options(joinedload(NFLTeamGameStats.game))
         .order_by(desc(NFLGame.game_date))
         .limit(10)
@@ -116,7 +123,7 @@ def _compute_nfl_points_only(db: Session, team_id: int, opponent_team_id: int, i
         )
 
     opponent_games = (
-        base_query.join(NFLGame)
+        base_query
         .filter(or_(NFLGame.home_team_abbr == opponent_abbr, NFLGame.away_team_abbr == opponent_abbr))
         .order_by(desc(NFLGame.game_date))
         .limit(4)
@@ -153,7 +160,7 @@ def _compute_nfl_points_only(db: Session, team_id: int, opponent_team_id: int, i
 
     # Scale for how the opponent has actually been playing lately. Applied last
     # and multiplicatively so it scales the level rather than shifting it.
-    projected = max(0.0, projected * _team_defense_multiplier(db, opponent_team_id, "points_for"))
+    projected = max(0.0, projected * _team_defense_multiplier(db, opponent_team_id, "points_for", as_of=as_of))
 
     stdev = statistics.stdev(recent_values) if len(recent_values) > 1 else 0
     lower, upper = max(0, projected - stdev), projected + stdev
