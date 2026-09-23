@@ -381,9 +381,10 @@ class NFLProjectionConfig:
     # be stronger than 0.8%/mph - but raising it would be fitting, and needs a
     # season split (fit 2021-23, test 2024-25), not a sweep on the same games.
     #
-    # LIVE CAVEAT: the backtest reads game-time wind. For upcoming games the
-    # nflverse schedule may carry no wind until the game is played, in which
-    # case this is the identity in production until a forecast source exists.
+    # LIVE CAVEAT, CONFIRMED (22 Sept 2026): the backtest reads game-time
+    # wind, and nflverse only fills `wind` after a game is played - 0 of 240
+    # upcoming games had it. So in production this is the identity until a
+    # forecast source writes wind onto upcoming fixtures.
     #
     # This was the change with the best mechanism - the first input describing
     # a game before it is played - and it joins shrinkage, recency decay,
