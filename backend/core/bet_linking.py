@@ -44,7 +44,8 @@ from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
 from basketball.models import Game, PlayerGameStats
-from core.models import Bet, Sport
+from core import leagues
+from core.models import Bet
 from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
 
 LOOKAHEAD_DAYS = 14
@@ -55,7 +56,8 @@ SOURCE_LATE = "inferred_late"     # matched afterwards from the placement date
 
 
 def _has_game(bet: Bet) -> bool:
-    return bet.nfl_game_id is not None or bet.basketball_game_id is not None
+    return (bet.game_ref is not None or bet.nfl_game_id is not None
+            or bet.basketball_game_id is not None)
 
 
 # --- NFL --------------------------------------------------------------------
@@ -143,19 +145,43 @@ def _nba_match(db: Session, bet: Bet, start, end, unplayed_only) -> Optional[int
 
 # --- Public -----------------------------------------------------------------
 
+# Per-league matchers and game setters, keyed by league id (core/leagues.py).
+# A new league registers its own here instead of adding a branch. A league
+# with no matcher simply can't be auto-linked, which leaves its bets
+# manual-only rather than failing.
+MATCHERS = {
+    "nfl": _nfl_match,
+    "nba": _nba_match,
+}
+
+
+def _set_legacy_nfl(bet: Bet, game_id) -> None:
+    bet.nfl_game_id = game_id
+
+
+def _set_legacy_nba(bet: Bet, game_id) -> None:
+    bet.basketball_game_id = game_id
+
+
+# Leagues that still carry per-league game columns. New leagues have none and
+# store only the generic game_ref.
+LEGACY_GAME_SETTERS = {
+    "nfl": _set_legacy_nfl,
+    "nba": _set_legacy_nba,
+}
+
+
 def _match(db: Session, bet: Bet, start, end, unplayed_only) -> Optional[int]:
-    if bet.sport == Sport.FOOTBALL:
-        return _nfl_match(db, bet, start, end, unplayed_only)
-    if bet.sport == Sport.BASKETBALL:
-        return _nba_match(db, bet, start, end, unplayed_only)
-    return None
+    matcher = MATCHERS.get(leagues.league_id_for_bet(bet))
+    return matcher(db, bet, start, end, unplayed_only) if matcher else None
 
 
 def _set_game(bet: Bet, game_id: int, source: str) -> None:
-    if bet.sport == Sport.FOOTBALL:
-        bet.nfl_game_id = game_id
-    else:
-        bet.basketball_game_id = game_id
+    league_id = leagues.league_id_for_bet(bet)
+    setter = LEGACY_GAME_SETTERS.get(league_id)
+    if setter:
+        setter(bet, game_id)
+    bet.game_ref = str(game_id)
     bet.game_link_source = source
 
 

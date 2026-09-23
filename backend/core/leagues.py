@@ -1,0 +1,178 @@
+"""
+The league registry: one entry per league, and the only place that knows
+which leagues exist.
+
+Why LEAGUE and not sport
+------------------------
+Everything used to branch on `Sport.FOOTBALL` / `Sport.BASKETBALL`. That was
+fine while each sport had exactly one league. College football breaks it on
+day one - "FOOTBALL" no longer says which tables to read, which markets exist,
+when the season is, or how a bet settles - and soccer (EPL + UCL, one sport,
+two competitions with different calendars) breaks it again. So the unit is the
+league. `Sport` survives only as the legacy column on old bets, mapped here.
+
+Adding a league should mean adding an entry here plus the league's own data,
+engine and settlement function - not another `elif` in main.py, bet linking,
+bet resolution, the refresh workflow and the frontend. See
+docs/EXPANSION-2026-09.md.
+
+Status
+------
+`live` leagues are served by the API and listed by GET /leagues. `planned`
+leagues are declared (so their calendars, odds keys and jobs are reviewable in
+one place) but hidden until their data and engine exist.
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Dict, Optional, Tuple
+
+from .models import Bet, Sport
+
+# (month, day) -> (month, day). Windows may wrap the new year.
+SeasonWindow = Tuple[Tuple[int, int], Tuple[int, int]]
+
+
+@dataclass(frozen=True)
+class RefreshJob:
+    """
+    A data job for one league.
+
+    cadence:
+      "daily"    - once a day with the main refresh (results, box scores,
+                   settlement). Every league has one.
+      "pregame"  - inputs that only exist shortly before start: MLB lineups
+                   and probable pitchers (~2-4h), soccer team sheets (~1h).
+                   `lead_hours` says how far ahead of the first start to run.
+      "cron"     - a fixed schedule of its own (NFL injury reports, which are
+                   published on a weekly rhythm), in `cron`.
+    """
+    name: str
+    cadence: str
+    lead_hours: Optional[float] = None
+    cron: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class League:
+    id: str                       # URL and storage key: "nfl", "cfb", "epl"...
+    name: str                     # "NFL", "College Football"
+    sport: str                    # "football", "basketball", "baseball", "soccer"
+    status: str                   # "live" | "planned"
+    season: SeasonWindow          # regular season through the final, roughly
+    # Market families this league offers. "player" means player props exist.
+    markets: Tuple[str, ...]
+    jobs: Tuple[RefreshJob, ...]
+    # The Odds API sport key. Coverage differs per league (props are
+    # per-event and not carried everywhere), so which markets the provider
+    # has lives here as data, not as an `if` in the ingestion job.
+    odds_key: Optional[str] = None
+    odds_markets: Tuple[str, ...] = ("h2h", "spreads", "totals")
+    # Legacy Sport enum value on bets placed before `league` existed.
+    legacy_sport: Optional[Sport] = None
+    notes: str = ""
+
+    def in_season(self, on: date) -> bool:
+        (sm, sd), (em, ed) = self.season
+        start, end, today = (sm, sd), (em, ed), (on.month, on.day)
+        if start <= end:
+            return start <= today <= end
+        return today >= start or today <= end        # wraps the new year
+
+    @property
+    def has_player_markets(self) -> bool:
+        return "player" in self.markets
+
+
+DAILY = RefreshJob("results", "daily")
+
+LEAGUES: Dict[str, League] = {
+    "nfl": League(
+        id="nfl", name="NFL", sport="football", status="live",
+        season=((9, 1), (2, 15)),
+        markets=("player", "team"),
+        jobs=(DAILY,
+              # The injury report moves Wed-Sat and again before Sunday games.
+              RefreshJob("injuries", "cron", cron="0 22 * * 3,4,5,6"),
+              RefreshJob("injuries", "cron", cron="0 15 * * 0")),
+        odds_key="americanfootball_nfl",
+        legacy_sport=Sport.FOOTBALL,
+    ),
+    "nba": League(
+        id="nba", name="NBA", sport="basketball", status="live",
+        season=((10, 20), (6, 20)),
+        markets=("player", "team"),
+        jobs=(DAILY,),
+        odds_key="basketball_nba",
+        legacy_sport=Sport.BASKETBALL,
+    ),
+    # --- Planned: declared so calendars, jobs and odds keys are reviewable in
+    # one place. Not served until their data and engines exist. -------------
+    "cfb": League(
+        id="cfb", name="College Football", sport="football", status="planned",
+        season=((8, 20), (1, 20)),
+        markets=("team",),                      # game lines only, by decision
+        jobs=(DAILY,),
+        odds_key="americanfootball_ncaaf",
+        notes="Game lines from opponent-adjusted ratings; data from CFBD.",
+    ),
+    "mlb": League(
+        id="mlb", name="MLB", sport="baseball", status="planned",
+        season=((3, 20), (11, 5)),
+        markets=("player", "team"),
+        jobs=(DAILY,
+              # Lineups and probable pitchers land 2-4h before first pitch.
+              RefreshJob("lineups", "pregame", lead_hours=3)),
+        odds_key="baseball_mlb",
+        notes="Built for the 2027 season; 2026 postseason is a pipeline test only.",
+    ),
+    "epl": League(
+        id="epl", name="Premier League", sport="soccer", status="planned",
+        season=((8, 10), (5, 31)),
+        markets=("team",),                      # 1X2, totals, BTTS first
+        jobs=(DAILY,),
+        odds_key="soccer_epl",
+        odds_markets=("h2h", "totals"),
+        notes="Poisson / Dixon-Coles goal model; data from football-data.org.",
+    ),
+    "ucl": League(
+        id="ucl", name="Champions League", sport="soccer", status="planned",
+        season=((9, 10), (6, 5)),
+        markets=("team",),
+        jobs=(DAILY,),
+        odds_key="soccer_uefa_champs_league",
+        odds_markets=("h2h", "totals"),
+        notes="Shares team strengths with EPL via a cross-league rating.",
+    ),
+}
+
+LEGACY_SPORT_TO_LEAGUE = {lg.legacy_sport: lg.id for lg in LEAGUES.values() if lg.legacy_sport}
+
+
+def get(league_id: str) -> League:
+    try:
+        return LEAGUES[(league_id or "").lower()]
+    except KeyError:
+        raise ValueError(f"Unknown league {league_id!r}") from None
+
+
+def live() -> Tuple[League, ...]:
+    return tuple(lg for lg in LEAGUES.values() if lg.status == "live")
+
+
+def is_live(league_id: str) -> bool:
+    lg = LEAGUES.get((league_id or "").lower())
+    return bool(lg and lg.status == "live")
+
+
+def league_id_for_bet(bet: Bet) -> Optional[str]:
+    """The bet's league: the `league` column, else derived from legacy `sport`."""
+    if getattr(bet, "league", None):
+        return bet.league
+    sport = bet.sport
+    if isinstance(sport, str):
+        try:
+            sport = Sport(sport)
+        except ValueError:
+            return None
+    return LEGACY_SPORT_TO_LEAGUE.get(sport)

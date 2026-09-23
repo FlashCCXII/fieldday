@@ -32,7 +32,8 @@ from football.projection_engine import (
 )
 from football.team_projection_engine import NFL_VALID_TEAM_STATS
 
-from .models import Bet, BetDirection, BetStatus, Sport
+from . import leagues
+from .models import Bet, BetDirection, BetStatus
 
 # NBA team markets that map to a single TeamGameStats column.
 NBA_TEAM_STATS = {
@@ -311,6 +312,15 @@ def _spread_verdict(bet, team_id, home_id, away_id, home_score, away_score) -> V
 
 # --- Public API -------------------------------------------------------------
 
+# Per-league settlement: (find the bet's game, is it final, what was the
+# actual value). Keyed by league id (core/leagues.py); a new league adds an
+# entry rather than a branch in resolve_bet.
+SETTLERS = {
+    "nba": (_nba_game, _nba_final, _nba_actual),
+    "nfl": (_nfl_game, _nfl_final, _nfl_actual),
+}
+
+
 def resolve_bet(db: Session, bet: Bet) -> Verdict:
     """
     Decide what a pending bet should become. Read-only; caller persists.
@@ -335,22 +345,16 @@ def resolve_bet(db: Session, bet: Bet) -> Verdict:
             "this line is unknown - confirm the result manually."
         )
 
-    if bet.sport == Sport.BASKETBALL:
-        game = _nba_game(db, bet)
-        if game is None:
-            return _pending("No game linked to this bet.")
-        if not _nba_final(game):
-            return _pending("Game hasn't finished yet.")
-        outcome = _nba_actual(db, bet, game, prop)
-    elif bet.sport == Sport.FOOTBALL:
-        game = _nfl_game(db, bet)
-        if game is None:
-            return _pending("No game linked to this bet.")
-        if not _nfl_final(game):
-            return _pending("Game hasn't finished yet.")
-        outcome = _nfl_actual(db, bet, game, prop)
-    else:
-        return _pending(f"Unsupported sport {bet.sport!r}.")
+    settler = SETTLERS.get(leagues.league_id_for_bet(bet))
+    if settler is None:
+        return _pending(f"Automatic settlement isn't available for {bet.league or bet.sport!r} yet.")
+    find_game, is_final, actual = settler
+    game = find_game(db, bet)
+    if game is None:
+        return _pending("No game linked to this bet.")
+    if not is_final(game):
+        return _pending("Game hasn't finished yet.")
+    outcome = actual(db, bet, game, prop)
 
     # Markets that settle themselves (moneyline, DNP voids) come back with a
     # status already decided.

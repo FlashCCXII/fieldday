@@ -264,6 +264,10 @@ backtest (draw calibration is where these models go wrong).
 
 ## 6. Build order and the decisions that are yours
 
+**Decided 22 Sept 2026:** MLB is built for 2027, with this postseason as a
+pipeline smoke test only. EPL/UCL comes next after CFB. The foundations
+(steps 1–2) have started.
+
 | Step | What | Effort | Why here |
 |---|---|---|---|
 | 1 | League registry, generic bets, `/{league}` routes, per-league jobs | ~1 wk | Every sport after this is additive, not another branch |

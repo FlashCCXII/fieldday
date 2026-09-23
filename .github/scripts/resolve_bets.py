@@ -87,7 +87,7 @@ def main() -> int:
             db.rollback()
 
         for bet in linked:
-            game = bet.nfl_game_id or bet.basketball_game_id
+            game = bet.game_ref or bet.nfl_game_id or bet.basketball_game_id
             print(f"  linked #{bet.id} {bet.prop_type} -> game {game} (inferred from placement date)")
 
         for bet, verdict in settled:
@@ -113,7 +113,10 @@ def main() -> int:
 
 
 def _has_game(bet) -> bool:
-    return bet.basketball_game_id is not None or bet.nfl_game_id is not None
+    # game_ref is the league-generic link (core/models.py); the legacy
+    # columns cover rows the backfill hasn't reached.
+    return (bet.game_ref is not None or bet.basketball_game_id is not None
+            or bet.nfl_game_id is not None)
 
 
 def _summarise(checked: int, settled: int, manual: int, dry_run: bool) -> None:

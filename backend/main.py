@@ -49,12 +49,13 @@ from core.bet_resolution import (
     resolve_bet,
 )
 from core.projection_math import hit_probability
-from core import branding, sport_registry, top_picks
+from core import branding, leagues, sport_registry, top_picks
 from core.model_version import model_version
 from core.bet_linking import link_after_the_fact, link_at_placement
 
 # Schemas
 from core.schemas import (
+    TeamBrand,
     BetBatchCreate, BetCreate, BetOut, BetResolveResult, BetStatusUpdate,
     Likelihood, MatchupOut, MatchupRoster, RosterPlayer, TopPick,
 )
@@ -193,31 +194,39 @@ def serialize_bet(db: Session, bet: Bet) -> BetOut:
     `bet.sport` is non-null on every row, so there is never a reason to guess.
     """
     out = BetOut.model_validate(bet)
-    sport = bet.sport
+    # Keyed on LEAGUE, never on sport with an `else` - a CFB bet is sport
+    # FOOTBALL and would otherwise have been named from the NFL tables.
+    league_id = leagues.league_id_for_bet(bet)
+    out.league = league_id
 
-    if sport == Sport.BASKETBALL:
+    if league_id == "nba":
         player_id, team_id, game_id = (
             bet.basketball_player_id, bet.basketball_team_id, bet.basketball_game_id
         )
-    else:
+    elif league_id == "nfl":
         player_id, team_id, game_id = (
             bet.nfl_player_id, bet.nfl_team_id, bet.nfl_game_id
         )
+    else:
+        player_id = bet.subject_ref if bet.subject_kind == "player" else None
+        team_id = bet.subject_ref if bet.subject_kind == "team" else None
+        game_id = bet.game_ref
 
-    if player_id is not None:
-        out.player_name = sport_registry.player_name(db, sport, player_id) or "Unknown player"
-    if team_id is not None:
-        out.team_name = sport_registry.team_name(db, sport, team_id) or "Unknown team"
-    if bet.opponent_team_id is not None:
-        out.opponent_name = (
-            sport_registry.team_name(db, sport, bet.opponent_team_id) or "Unknown opponent"
-        )
-
-    if game_id is not None:
-        tables = sport_registry.tables_for(sport)
-        game = db.query(tables.game_model).filter(tables.game_model.id == game_id).first()
-        if game is not None:
-            out.game_date = game.game_date
+    has_tables = league_id in sport_registry.LEAGUE_TABLES
+    if has_tables:
+        if player_id is not None:
+            out.player_name = sport_registry.player_name(db, league_id, player_id) or "Unknown player"
+        if team_id is not None:
+            out.team_name = sport_registry.team_name(db, league_id, team_id) or "Unknown team"
+        if bet.opponent_team_id is not None:
+            out.opponent_name = (
+                sport_registry.team_name(db, league_id, bet.opponent_team_id) or "Unknown opponent"
+            )
+        if game_id is not None:
+            tables = sport_registry.tables_for(league_id)
+            game = db.query(tables.game_model).filter(tables.game_model.id == game_id).first()
+            if game is not None:
+                out.game_date = game.game_date
 
     out.auto_resolvable = auto_resolvable(bet, has_game=game_id is not None)
     _attach_imagery(db, bet, out)
@@ -231,7 +240,8 @@ def _attach_imagery(db: Session, bet: Bet, out: BetOut) -> None:
     must render even if a player has since left the reference tables.
     """
     try:
-        if bet.sport == Sport.FOOTBALL:
+        league_id = leagues.league_id_for_bet(bet)
+        if league_id == "nfl":
             if bet.nfl_player_id:
                 player = db.query(NFLPlayer).filter(NFLPlayer.id == bet.nfl_player_id).first()
                 out.headshot_url = branding.nfl_headshot(player)
@@ -239,8 +249,8 @@ def _attach_imagery(db: Session, bet: Bet, out: BetOut) -> None:
                 team = db.query(NFLTeam).filter(NFLTeam.team_abbr == abbr).first() if abbr else None
             else:
                 team = db.query(NFLTeam).filter(NFLTeam.id == bet.nfl_team_id).first()
-            out.team_brand = branding.nfl_team_brand(team) if team else None
-        else:
+            out.team_brand = TeamBrand(**branding.nfl_team_brand(team)) if team else None
+        elif league_id == "nba":
             team_id = bet.basketball_team_id
             if bet.basketball_player_id:
                 out.headshot_url = branding.nba_headshot(bet.basketball_player_id)
@@ -251,7 +261,7 @@ def _attach_imagery(db: Session, bet: Bet, out: BetOut) -> None:
                            .filter(PlayerGameStats.player_id == bet.basketball_player_id)
                            .order_by(desc(Game.game_date)).limit(1).scalar())
             team = db.query(Team).filter(Team.id == team_id).first() if team_id else None
-            out.team_brand = branding.nba_team_brand(team) if team else None
+            out.team_brand = TeamBrand(**branding.nba_team_brand(team)) if team else None
     except Exception as exc:  # noqa: BLE001 - imagery must never break history
         print(f"⚠️  imagery skipped for bet {bet.id}: {type(exc).__name__}")
 
@@ -264,6 +274,20 @@ def _validate_bet_payload(bet: BetCreate) -> None:
     """
     nba_ids = (bet.basketball_player_id, bet.basketball_team_id, bet.basketball_game_id)
     nfl_ids = (bet.nfl_player_id, bet.nfl_team_id, bet.nfl_game_id)
+
+    # League: must be one we actually serve, and agree with the legacy sport.
+    legacy_league = leagues.LEGACY_SPORT_TO_LEAGUE.get(bet.sport)
+    if bet.league is not None:
+        if not leagues.is_live(bet.league):
+            raise HTTPException(400, f"Bets on '{bet.league}' aren't supported yet.")
+        if bet.league in ("nfl", "nba") and bet.league != legacy_league:
+            raise HTTPException(400, f"League '{bet.league}' doesn't match sport {bet.sport.value}.")
+    league_id = bet.league or legacy_league
+    if league_id not in ("nfl", "nba"):
+        # Newer leagues carry only generic refs; nothing below applies to them.
+        if not bet.subject_ref or bet.subject_kind not in ("player", "team"):
+            raise HTTPException(400, "Bet must name a player or a team (subject_kind/subject_ref).")
+        return
 
     if bet.sport == Sport.BASKETBALL and any(v is not None for v in nfl_ids):
         raise HTTPException(400, "Basketball bet carries NFL ids.")
@@ -314,8 +338,8 @@ def _snapshot_model(db: Session, bet: Bet) -> None:
     """
     try:
         line, direction = bet.line, getattr(bet.direction, "value", bet.direction)
-        if bet.sport == Sport.FOOTBALL:
-            league = "nfl"
+        league = leagues.league_id_for_bet(bet)
+        if league == "nfl":
             if bet.nfl_player_id:
                 proj = get_nfl_player_projection(
                     db, str(bet.nfl_player_id), bet.opponent_team_id, bet.prop_type,
@@ -326,8 +350,7 @@ def _snapshot_model(db: Session, bet: Bet) -> None:
                     bool(bet.is_home), line, direction)
             else:
                 return
-        else:
-            league = "nba"
+        elif league == "nba":
             if bet.basketball_player_id:
                 proj = get_player_projection(
                     db, bet.basketball_player_id, bet.opponent_team_id, bet.prop_type,
@@ -338,6 +361,9 @@ def _snapshot_model(db: Session, bet: Bet) -> None:
                     bool(bet.is_home), line, direction)
             else:
                 return
+        else:
+            # No engine registered for this league's snapshot yet.
+            return
 
         projected = projection_field(proj, "projected_stat")
         upper = projection_field(proj, "upper_bound")
@@ -722,10 +748,32 @@ def _nba_usage(db: Session, player_ids, before_date):
 
 
 def _league_or_400(league: str):
-    sport = sport_registry.LEAGUE_TO_SPORT.get((league or "").lower())
-    if sport is None:
-        raise HTTPException(400, f"Unknown league '{league}'. Use 'nba' or 'nfl'.")
+    league_id = (league or "").lower()
+    sport = sport_registry.LEAGUE_TO_SPORT.get(league_id)
+    if sport is None or not leagues.is_live(league_id):
+        names = ", ".join(f"'{lg.id}'" for lg in leagues.live())
+        raise HTTPException(400, f"Unknown league '{league}'. Use one of {names}.")
     return sport
+
+
+@app.get("/leagues")
+def list_leagues():
+    """
+    The leagues this server serves, from core/leagues.py - so the frontend's
+    league switcher is a list it's given, not literals it has to keep in step.
+    Planned leagues are omitted until their data and engines exist.
+    """
+    today = date.today()
+    return [
+        {
+            "id": lg.id,
+            "name": lg.name,
+            "sport": lg.sport,
+            "in_season": lg.in_season(today),
+            "markets": list(lg.markets),
+        }
+        for lg in leagues.live()
+    ]
 
 
 def _nba_matchup(db: Session, game: Game, team_names: dict) -> MatchupOut:

@@ -78,12 +78,18 @@ LEAGUE_TO_SPORT = {
     "nfl": Sport.FOOTBALL,
 }
 
+# The same tables keyed by LEAGUE, which is what code should key on (see
+# core/leagues.py): once CFB exists, Sport.FOOTBALL no longer identifies a
+# table set. Leagues added later register here.
+LEAGUE_TABLES = {league: REGISTRY[sport] for league, sport in LEAGUE_TO_SPORT.items()}
 
-def tables_for(sport: Sport) -> SportTables:
-    try:
-        return REGISTRY[sport]
-    except KeyError:
-        raise ValueError(f"No table mapping registered for sport {sport!r}") from None
+
+def tables_for(key) -> SportTables:
+    """Tables for a league id ("nfl") or, for legacy callers, a Sport."""
+    table = LEAGUE_TABLES.get(key) if isinstance(key, str) else REGISTRY.get(key)
+    if table is None:
+        raise ValueError(f"No table mapping registered for {key!r}")
+    return table
 
 
 def team_name(db: Session, sport: Sport, team_id) -> Optional[str]:

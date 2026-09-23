@@ -137,6 +137,23 @@ class Bet(Base):
     # match is never mistaken for one the user chose.
     game_link_source = Column(String, nullable=True)
 
+    # --- League-generic references (docs/EXPANSION-2026-09.md) ---
+    #
+    # The per-league columns above (basketball_*, nfl_*) mean every new league
+    # adds three more nullable columns and another branch wherever bets are
+    # read. These four replace that shape: a bet is on a SUBJECT (a player or
+    # a team, by the league's own id) in a GAME, in a LEAGUE. Strings, because
+    # ids differ in type per league (nflverse player ids are strings).
+    #
+    # For NFL and NBA they are DERIVED from the legacy columns on every write
+    # (see _sync_generic_refs below), so no write path can forget them and the
+    # legacy columns stay authoritative until they're retired. New leagues use
+    # only these.
+    league = Column(String, nullable=True, index=True)
+    game_ref = Column(String, nullable=True)
+    subject_kind = Column(String, nullable=True)      # "player" | "team"
+    subject_ref = Column(String, nullable=True)
+
     # --- Settlement ---
     # The stat the player/team actually recorded, kept so the history screen can
     # show "27.5 -> 31" rather than just a colour, and so a settled bet doesn't
@@ -171,3 +188,39 @@ class Bet(Base):
     # nfl_player = relationship("NFLPlayer", foreign_keys=[nfl_player_id])
     # nfl_team = relationship("NFLTeam", foreign_keys=[nfl_team_id])
 
+
+# --- Keep the generic references in step with the legacy columns ----------
+from sqlalchemy import event  # noqa: E402
+
+_LEGACY_LEAGUE = {Sport.FOOTBALL: "nfl", Sport.BASKETBALL: "nba"}
+
+
+def sync_generic_refs(bet: "Bet") -> None:
+    """Derive league / game_ref / subject_* from the legacy per-league columns.
+
+    Only fills from legacy data when the bet is on a legacy league; a bet
+    written directly with generic refs (a new league) is left alone.
+    """
+    sport = bet.sport if not isinstance(bet.sport, str) else Sport(bet.sport)
+    legacy = _LEGACY_LEAGUE.get(sport)
+    if legacy is None:
+        return
+    if bet.league is None:
+        bet.league = legacy
+    if bet.league != legacy:
+        return
+    if legacy == "nfl":
+        game, player, team = bet.nfl_game_id, bet.nfl_player_id, bet.nfl_team_id
+    else:
+        game, player, team = bet.basketball_game_id, bet.basketball_player_id, bet.basketball_team_id
+    bet.game_ref = str(game) if game is not None else None
+    if player is not None:
+        bet.subject_kind, bet.subject_ref = "player", str(player)
+    elif team is not None:
+        bet.subject_kind, bet.subject_ref = "team", str(team)
+
+
+@event.listens_for(Bet, "before_insert")
+@event.listens_for(Bet, "before_update")
+def _sync_generic_refs(mapper, connection, bet):  # noqa: ARG001
+    sync_generic_refs(bet)

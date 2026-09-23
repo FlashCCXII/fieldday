@@ -31,6 +31,14 @@ class BetCreate(BaseModel):
     basketball_game_id: Optional[int] = Field(None)
     nfl_game_id: Optional[int] = Field(None)
 
+    # The league (core/leagues.py). Optional for NFL/NBA, where it's derived
+    # from `sport`; required for any league added after them, whose bets
+    # carry only the generic refs below.
+    league: Optional[str] = Field(None)
+    game_ref: Optional[str] = Field(None)
+    subject_kind: Optional[str] = Field(None)
+    subject_ref: Optional[str] = Field(None)
+
     model_config = ConfigDict(populate_by_name=True)
 
 
@@ -70,6 +78,7 @@ class BetOut(BaseModel):
     id: int
     user_id: int
     sport: Sport
+    league: Optional[str] = None
     prop_type: str
     line: float
     direction: BetDirection

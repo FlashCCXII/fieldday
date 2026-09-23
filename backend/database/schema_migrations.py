@@ -38,6 +38,11 @@ ADDITIVE_COLUMNS = [
     ("bets", "model_p_hit", "DOUBLE PRECISION"),
     ("bets", "model_recent_avg", "DOUBLE PRECISION"),
     ("bets", "model_version", "VARCHAR"),
+    # League-generic references (core/models.py, docs/EXPANSION-2026-09.md).
+    ("bets", "league", "VARCHAR"),
+    ("bets", "game_ref", "VARCHAR"),
+    ("bets", "subject_kind", "VARCHAR"),
+    ("bets", "subject_ref", "VARCHAR"),
     # Game environment from the nflverse schedule. Added here as well as in the
     # models so the API boots against a database seeded before they existed -
     # otherwise every game query fails with UndefinedColumn until a reseed.
@@ -139,6 +144,31 @@ ENUM_VALUES = [
 ]
 
 
+# One-off data backfills. Idempotent (every one is guarded by IS NULL), so
+# running them on every boot costs a no-op UPDATE once they've applied.
+#
+# Existing bets predate the league-generic references in core/models.py. New
+# writes fill them via a before_insert/before_update hook, but that only fires
+# on rows being written - old rows need this. Plain SQL that works on both
+# Postgres (where `sport` is an enum compared to a text literal) and SQLite.
+BACKFILLS = [
+    "UPDATE bets SET league = CASE WHEN sport = 'FOOTBALL' THEN 'nfl' "
+    "WHEN sport = 'BASKETBALL' THEN 'nba' END WHERE league IS NULL",
+    "UPDATE bets SET game_ref = CAST(nfl_game_id AS VARCHAR) "
+    "WHERE league = 'nfl' AND game_ref IS NULL AND nfl_game_id IS NOT NULL",
+    "UPDATE bets SET game_ref = CAST(basketball_game_id AS VARCHAR) "
+    "WHERE league = 'nba' AND game_ref IS NULL AND basketball_game_id IS NOT NULL",
+    "UPDATE bets SET subject_kind = 'player', subject_ref = nfl_player_id "
+    "WHERE league = 'nfl' AND subject_ref IS NULL AND nfl_player_id IS NOT NULL",
+    "UPDATE bets SET subject_kind = 'team', subject_ref = CAST(nfl_team_id AS VARCHAR) "
+    "WHERE league = 'nfl' AND subject_ref IS NULL AND nfl_team_id IS NOT NULL",
+    "UPDATE bets SET subject_kind = 'player', subject_ref = CAST(basketball_player_id AS VARCHAR) "
+    "WHERE league = 'nba' AND subject_ref IS NULL AND basketball_player_id IS NOT NULL",
+    "UPDATE bets SET subject_kind = 'team', subject_ref = CAST(basketball_team_id AS VARCHAR) "
+    "WHERE league = 'nba' AND subject_ref IS NULL AND basketball_team_id IS NOT NULL",
+]
+
+
 def run_migrations(engine) -> None:
     """
     Apply additive schema fixes. Never raises - a failure here should surface as
@@ -168,6 +198,9 @@ def run_migrations(engine) -> None:
                 # and the local docker-compose image are well past that.
                 *(f"ALTER TYPE {t} ADD VALUE IF NOT EXISTS '{v}'"
                   for t, v in ENUM_VALUES),
+                "CREATE INDEX IF NOT EXISTS ix_bets_league_game ON bets (league, game_ref)",
+                # After the columns exist, which the ALTERs above guarantee.
+                *BACKFILLS,
             ]
             for statement in statements:
                 try:
