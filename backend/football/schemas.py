@@ -88,6 +88,14 @@ class NFLTeamProjectionResponse(BaseModel):
     lower_bound: float
     analysis: NFLTeamAnalysis
     likelihood: Optional[Likelihood] = None
+    # Game markets (football/game_lines.py). `line_source` says where the
+    # headline number came from: "market" (the posted line - the backtest
+    # showed the model can't beat it) or "model" (no line posted yet).
+    fair_line: Optional[float] = None
+    ladder: Optional[ProbabilityLadder] = None
+    line_source: Optional[str] = None
+    market_line: Optional[float] = None
+    model_estimate: Optional[float] = None
 
 
 # --- Summary Response Models ---

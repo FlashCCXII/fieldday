@@ -348,13 +348,16 @@ LADDER_TAIL = 0.03         # stop once P(over) is within 3% of 0 or 1
 LADDER_MAX_POINTS = 241    # passing yards (sd ~70) needs ~230 at step 1
 
 
-def _half_point(x: float) -> float:
-    """The .5 line at or just below x (never below 0.5)."""
-    return max(0.5, math.floor(x) + 0.5) if x >= 0.5 else 0.5
+def _half_point(x: float, min_line=0.5) -> float:
+    """The .5 line at or just below x (never below `min_line`, if one is set)."""
+    line = math.floor(x) + 0.5
+    if line > x:
+        line -= 1.0
+    return line if min_line is None else max(min_line, line)
 
 
 def probability_ladder(mean: float, sd: float, skewed: bool = True,
-                       market: str = None):
+                       market: str = None, min_line=0.5):
     """
     {"fair_line", "fair_p_over", "start", "step", "over_pct", "under_pct"},
     or None when there's nothing to price (no mean, or a zero/negative
@@ -367,15 +370,19 @@ def probability_ladder(mean: float, sd: float, skewed: bool = True,
     JavaScript half up; shipping finished integers sidesteps that). Lines are
     all .5, so there are no pushes on integer stats.
     """
-    if mean is None or sd is None or mean <= 0:
+    if mean is None or sd is None:
+        return None
+    # Counting stats can't be negative, so a zero projection has nothing to
+    # price. A spread (margin) can: pass min_line=None and negatives are fine.
+    if min_line is not None and mean <= 0:
         return None
 
     def p(line):
         return over_probability(mean, sd, line, skewed=skewed, market=market)
 
-    centre = _half_point(mean)
+    centre = _half_point(mean, min_line)
     lo = centre
-    while lo > 0.5 and p(lo) < 1 - LADDER_TAIL and (centre - lo) / LADDER_STEP < LADDER_MAX_POINTS // 2:
+    while (min_line is None or lo > min_line) and p(lo) < 1 - LADDER_TAIL and (centre - lo) / LADDER_STEP < LADDER_MAX_POINTS // 2:
         lo -= LADDER_STEP
     hi = centre
     while p(hi) > LADDER_TAIL and (hi - centre) / LADDER_STEP < LADDER_MAX_POINTS // 2:

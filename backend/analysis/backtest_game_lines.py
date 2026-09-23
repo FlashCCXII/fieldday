@@ -156,6 +156,20 @@ def side_record(model, book, actual, threshold):
     return wins, decided
 
 
+def market_residual_sds(lines: List[GameLine]) -> dict:
+    """
+    How far results land from the BOOK's number - the spreads the app uses
+    for its market-anchored probabilities (football/game_lines.py SD_*).
+    Team points are measured against the implied total (total/2 +- margin/2).
+    """
+    margin = [g.actual_margin - g.book_margin for g in lines]
+    total = [g.actual_total - g.book_total for g in lines]
+    home_pts = [(g.actual_total + g.actual_margin) / 2 - (g.book_total + g.book_margin) / 2 for g in lines]
+    away_pts = [(g.actual_total - g.actual_margin) / 2 - (g.book_total - g.book_margin) / 2 for g in lines]
+    sd = lambda xs: statistics.pstdev(xs) if len(xs) > 1 else float("nan")  # noqa: E731
+    return {"margin": sd(margin), "total": sd(total), "team_points": sd(home_pts + away_pts)}
+
+
 def report(lines: List[GameLine], out=print):
     n = len(lines)
     out(f"{n} games, walk-forward (each projected from games before its date)\n")
@@ -187,6 +201,12 @@ def report(lines: List[GameLine], out=print):
                 flag = "  <- above break-even by >2 SE" if rate - 2 * se_r > BREAK_EVEN_110 else ""
                 out(f"    disagree >= {t:>3}:  {w:>4}/{d:<4}  {rate:6.1%}  ± {2 * se_r:4.1%}{flag}")
         out("")
+
+    sds = market_residual_sds(lines)
+    out("=== Spread of results around the book's number ===")
+    out("  (the SDs football/game_lines.py prices market-anchored probabilities with)")
+    out(f"  margin {sds['margin']:.2f}   total {sds['total']:.2f}   team points {sds['team_points']:.2f}")
+    out("  in use: SD_MARGIN 12.5, SD_TOTAL 13.2, SD_TEAM_POINTS 9.1 - replace if these differ by >0.5")
 
 
 def main():

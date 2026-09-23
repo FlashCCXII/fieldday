@@ -258,6 +258,8 @@ export default function PlayerProjectionPanel({
               mean={priced.fresh ? detailData?.projected_stat : null}
               onUse={setLine}
               isCurrent={numericLine === priced.fairLine}
+              source={priced.fresh ? detailData?.line_source : null}
+              modelEstimate={priced.fresh ? detailData?.model_estimate : null}
             />
 
             <div>

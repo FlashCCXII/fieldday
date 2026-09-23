@@ -8,6 +8,7 @@ from football.models import NFLTeam, NFLGame, NFLTeamGameStats
 from football.schemas import NFLTeamProjectionResponse, NFLTeamAnalysis
 from core import defense
 from core.projection_math import defense_factor
+from football import game_lines
 
 # Opponent-defence adjustment.
 #
@@ -181,6 +182,70 @@ def _compute_nfl_points_only(db: Session, team_id: int, opponent_team_id: int, i
         ),
     )
 
+def _game_market(db, team_id, opponent_team_id, market, is_home, line, direction):
+    """
+    Spread, total, moneyline and team points, centred on the market line where
+    one is posted. The model's own number rides along as `model_estimate`.
+    """
+    team = get_nfl_team_projection_points_only(db, team_id, opponent_team_id, is_home)
+    opp = get_nfl_team_projection_points_only(db, opponent_team_id, team_id, not is_home)
+    model_team = getattr(team, "projected_stat", 0.0) or 0.0
+    model_opp = getattr(opp, "projected_stat", 0.0) or 0.0
+    model_margin, model_total = model_team - model_opp, model_team + model_opp
+
+    posted = game_lines.market_for(db, team_id, opponent_team_id, is_home)
+    if posted:
+        margin, total, source = posted["margin"], posted["total"], "market"
+    else:
+        margin, total, source = model_margin, model_total, "model"
+
+    priced = game_lines.price(market, margin, total, line, direction)
+    mean, sd = priced["mean"], priced["sd"]
+    model_value = {"SPREAD": model_margin, "COMBINED_SCORE": model_total,
+                   "TEAM_POINTS": model_team, "MONEYLINE": model_margin}[market]
+    market_value = None
+    if posted:
+        market_value = {"SPREAD": posted["margin"], "COMBINED_SCORE": posted["total"],
+                        "TEAM_POINTS": posted["team_points"], "MONEYLINE": posted["margin"]}[market]
+
+    team_pts = total / 2 + margin / 2
+    opp_pts = total / 2 - margin / 2
+    winner_name = None
+    if market == "MONEYLINE":
+        names = dict(db.query(NFLTeam.id, NFLTeam.team_name)
+                     .filter(NFLTeam.id.in_([team_id, opponent_team_id])).all())
+        winner_name = names.get(team_id) if margin >= 0 else names.get(opponent_team_id)
+
+    ladder = priced["ladder"]
+    # The fair line is where over/under is 50/50. With a posted spread or
+    # total that is, by definition, the posted number - use it exactly rather
+    # than the nearest half-point rung (a 3.0 spread would otherwise read 2.5).
+    fair = ladder["fair_line"] if ladder else None
+    if posted and market in ("SPREAD", "COMBINED_SCORE"):
+        fair = market_value
+    return NFLTeamProjectionResponse(
+        # MONEYLINE keeps its old shape (0.0 + winner_name) so the screens
+        # that read it are unchanged; the win probability is in `likelihood`.
+        projected_stat=round(mean, 1) if market != "MONEYLINE" else 0.0,
+        upper_bound=round(mean + sd, 1),
+        lower_bound=round(mean - sd, 1) if market == "SPREAD" else round(max(0.0, mean - sd), 1),
+        likelihood=priced["likelihood"],
+        fair_line=fair,
+        ladder=ladder,
+        line_source=source,
+        market_line=round(market_value, 1) if market_value is not None else None,
+        model_estimate=round(model_value, 1),
+        analysis=NFLTeamAnalysis(
+            recent_avg=getattr(getattr(team, "analysis", None), "recent_avg", None),
+            vs_opponent_avg="N/A",
+            games_in_pool=getattr(getattr(team, "analysis", None), "games_in_pool", 0),
+            team_projected_score=round(team_pts, 1),
+            opponent_projected_score=round(opp_pts, 1),
+            winner_name=winner_name,
+        ),
+    )
+
+
 # --- Team Valid Stats ---
 NFL_VALID_TEAM_STATS = {
     "TEAM_POINTS": "points_for",
@@ -204,55 +269,9 @@ def get_nfl_team_projection(db: Session, team_id: int, opponent_team_id: int, pr
     if not (stat_col or prop_type.upper() in ["COMBINED_SCORE", "SPREAD", "MONEYLINE"]):
         return {"error": f"Invalid prop_type '{prop_type}'."}
 
-    # Handle special cases that don't have database columns
-    if prop_type.upper() in ["COMBINED_SCORE", "SPREAD", "MONEYLINE"]:
-        # Get team and opponent projected scores for betting props (avoid recursion)
-        team_points_proj = get_nfl_team_projection_points_only(db, team_id, opponent_team_id, is_home)
-        opponent_points_proj = get_nfl_team_projection_points_only(db, opponent_team_id, team_id, not is_home)
-        
-        team_score = team_points_proj.projected_stat if hasattr(team_points_proj, 'projected_stat') else 0
-        opponent_score = opponent_points_proj.projected_stat if hasattr(opponent_points_proj, 'projected_stat') else 0
-        
-        if prop_type.upper() == "COMBINED_SCORE":
-            projected_stat = team_score + opponent_score
-        elif prop_type.upper() == "SPREAD":
-            projected_stat = team_score - opponent_score
-        elif prop_type.upper() == "MONEYLINE":
-            # Return team name for winner
-            team_name = db.query(NFLTeam.team_name).filter(NFLTeam.id == team_id).scalar()
-            opponent_name = db.query(NFLTeam.team_name).filter(NFLTeam.id == opponent_team_id).scalar()
-            winner_name = team_name if team_score > opponent_score else opponent_name
-            return NFLTeamProjectionResponse(
-                projected_stat=0.0,
-                upper_bound=0.0,
-                lower_bound=0.0,
-                analysis=NFLTeamAnalysis(
-                    recent_avg=0.0,
-                    vs_opponent_avg="N/A",
-                    home_avg=0.0,
-                    away_avg=0.0,
-                    games_in_pool=0,
-                    team_projected_score=team_score,
-                    opponent_projected_score=opponent_score,
-                    winner_name=winner_name,
-                ),
-            )
-        
-        return NFLTeamProjectionResponse(
-            projected_stat=round(projected_stat, 1),
-            upper_bound=round(projected_stat + 5, 1),  # Simple range
-            lower_bound=round(projected_stat - 5, 1),
-            analysis=NFLTeamAnalysis(
-                recent_avg=0.0,
-                vs_opponent_avg="N/A",
-                home_avg=0.0,
-                away_avg=0.0,
-                games_in_pool=0,
-                team_projected_score=team_score,
-                opponent_projected_score=opponent_score,
-                winner_name=None,
-            ),
-        )
+    # Game markets: anchored on the posted line (football/game_lines.py).
+    if prop_type.upper() in game_lines.MARKETS:
+        return _game_market(db, team_id, opponent_team_id, prop_type.upper(), is_home, line, direction)
 
     base_query = db.query(NFLTeamGameStats).filter(NFLTeamGameStats.team_id == team_id)
 

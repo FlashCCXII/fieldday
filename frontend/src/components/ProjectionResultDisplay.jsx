@@ -215,6 +215,8 @@ export default function ProjectionResultDisplay({
                   mean={detailQuery.fresh ? detailData.projected_stat : null}
                   onUse={isLoggedIn ? setLine : undefined}
                   isCurrent={numericLineEntered && Number(line) === detailQuery.fairLine}
+                  source={detailQuery.fresh ? detailData.line_source : null}
+                  modelEstimate={detailQuery.fresh ? detailData.model_estimate : null}
                 />
 
                 <AvailabilityNotice

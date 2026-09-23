@@ -277,6 +277,8 @@ pipeline smoke test only. EPL/UCL comes next after CFB.
 | Game-lines backtest vs closing line; NFL team engine gets `as_of` | Done (`b53d00b`). **Run it:** `python analysis/backtest_game_lines.py --league nfl` |
 | Refresh workflow planned from the registry; drift test | Done |
 | Frontend league switcher from `/leagues`; sport glyph fall-through fixed | Done |
+| First backtest result (NFL, 600 games) | Book beats model on spread (MAE 10.0 vs 10.9) and total (10.6 vs 11.5); model adds no information (slope ≈ 0); its side covers ~50% |
+| NFL game lines anchored on the posted line (`football/game_lines.py`) | Done: spread, total, team points, moneyline centre on the market; model shown as "our model"; probabilities from a normal around the market |
 | `/{league}/…` routes for schedule, roster, projections | Not started. Lands with CFB, whose screens use the generic game-lines routes |
 
 | Step | What | Effort | Why here |
