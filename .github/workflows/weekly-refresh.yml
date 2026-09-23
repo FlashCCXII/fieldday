@@ -135,6 +135,7 @@ jobs:
               nfl:results)  python database/data_seeder.py $FLAG ;;
               nfl:injuries) python database/data_seeder.py --injuries-only ;;
               nba:results)  python database/basketball_seeder.py ;;
+              cfb:results)  python database/cfb_seeder.py ;;
               *) echo "::error::No command for $JOB - add it here"; exit 1 ;;
             esac
             echo "::endgroup::"

@@ -1,0 +1,156 @@
+"""
+Game lines for league-generic leagues (CFB now): schedule, both sides of a
+game priced, and single-line pricing for the stepper, slip and bet snapshots.
+
+Same rule as the NFL (football/game_lines.py): where a line is posted, the
+market number is the centre - the NFL backtest showed a box-score model can't
+beat it - and the ratings model's number is returned beside it as
+`model_estimate`. With no posted line (common for FCS opponents and games far
+out), the model is the centre and says so (`line_source: "model"`).
+"""
+from datetime import date, timedelta
+from typing import List, Optional
+
+from sqlalchemy.orm import Session
+
+from core import branding
+from gamelines import data, pricing
+from gamelines.models import LeagueGame, LeagueTeam
+
+MARKETS = pricing.MARKETS
+
+
+def _brand(team: Optional[LeagueTeam]) -> dict:
+    if team is None:
+        return branding.team_brand(None)
+    return branding.team_brand(team.abbr or (team.name or "")[:4].upper(), team.color,
+                               team.alt_color, team.logo_url)
+
+
+def _teams(db: Session, ids) -> dict:
+    return {t.id: t for t in db.query(LeagueTeam).filter(LeagueTeam.id.in_(list(ids))).all()}
+
+
+def matchup(game: LeagueGame, teams: dict) -> dict:
+    home, away = teams.get(game.home_team_id), teams.get(game.away_team_id)
+    return {
+        "game_id": game.id, "league": game.league, "game_date": game.game_date,
+        "season": game.season, "week": game.week,
+        "home_team_id": game.home_team_id, "home_team_name": getattr(home, "name", None),
+        "home_team_abbr": getattr(home, "abbr", None), "home_score": game.home_score,
+        "away_team_id": game.away_team_id, "away_team_name": getattr(away, "name", None),
+        "away_team_abbr": getattr(away, "abbr", None), "away_score": game.away_score,
+        "is_final": game.home_score is not None and game.away_score is not None,
+        "home_brand": _brand(home), "away_brand": _brand(away),
+        "kickoff_time": game.start_time.strftime("%H:%M") if game.start_time else None,
+        # Same convention as the NFL's MatchupOut: HOME margin, positive =
+        # home favoured.
+        "spread_line": game.market_home_margin,
+        "total_line": game.market_total,
+    }
+
+
+def schedule(db: Session, league: str, days: int = 8, today: date = None) -> List[dict]:
+    """Upcoming games in the window; else the most recent completed slate."""
+    today = today or date.today()
+    q = db.query(LeagueGame).filter(LeagueGame.league == league)
+    games = (q.filter(LeagueGame.game_date >= today,
+                      LeagueGame.game_date <= today + timedelta(days=days))
+             .order_by(LeagueGame.game_date, LeagueGame.start_time).all())
+    if not games:
+        last = (q.filter(LeagueGame.home_score.isnot(None))
+                .order_by(LeagueGame.game_date.desc()).first())
+        if last is not None:
+            games = (q.filter(LeagueGame.game_date >= last.game_date - timedelta(days=6),
+                              LeagueGame.game_date <= last.game_date,
+                              LeagueGame.home_score.isnot(None))
+                     .order_by(LeagueGame.game_date).all())
+    teams = _teams(db, {g.home_team_id for g in games} | {g.away_team_id for g in games})
+    return [matchup(g, teams) for g in games]
+
+
+def _model(db: Session, league: str, game: LeagueGame) -> Optional[dict]:
+    # Rated as of the game's date: for a future game that's everything played
+    # so far; for a past one, what the model knew beforehand.
+    r = data.fitted(db, league, min(game.game_date, date.today() + timedelta(days=1)), game.season)
+    return r.predict(game.home_team_id, game.away_team_id, bool(game.neutral_site)) if r else None
+
+
+def price(db: Session, league: str, game: LeagueGame, team_id: int, market: str,
+          line=None, direction=None) -> Optional[dict]:
+    """One market from one team's side, market-anchored where a line exists."""
+    market = market.upper()
+    if market not in MARKETS or team_id not in (game.home_team_id, game.away_team_id):
+        return None
+    is_home = team_id == game.home_team_id
+    sign = 1.0 if is_home else -1.0
+    model = _model(db, league, game)
+    posted = game.market_home_margin is not None and game.market_total is not None
+    if posted:
+        margin, total, source = sign * game.market_home_margin, game.market_total, "market"
+    elif model:
+        margin, total, source = sign * model["margin"], model["total"], "model"
+    else:
+        return None
+
+    priced = pricing.price(league, market, margin, total, line, direction)
+    team_pts, opp_pts = total / 2 + margin / 2, total / 2 - margin / 2
+
+    def pick(m, t):
+        return {"SPREAD": m, "COMBINED_SCORE": t, "TEAM_POINTS": t / 2 + m / 2, "MONEYLINE": m}[market]
+
+    model_value = pick(sign * model["margin"], model["total"]) if model else None
+    market_value = pick(sign * game.market_home_margin, game.market_total) if posted else None
+    ladder = priced["ladder"]
+    fair = ladder["fair_line"] if ladder else None
+    if posted and market in ("SPREAD", "COMBINED_SCORE"):
+        fair = market_value                     # the posted number is the 50/50 line
+    teams = _teams(db, [game.home_team_id, game.away_team_id])
+    winner = None
+    if market == "MONEYLINE":
+        fav = team_id if margin >= 0 else (game.away_team_id if is_home else game.home_team_id)
+        winner = getattr(teams.get(fav), "name", None)
+
+    breakdown = None
+    if model and market == "SPREAD":
+        # "How we got here" for the model's number (core/breakdown.py shape).
+        own = model["home_rating"] if is_home else model["away_rating"]
+        opp = model["away_rating"] if is_home else model["home_rating"]
+        breakdown = [
+            {"key": "rating", "label": "Team rating", "kind": "start", "value": round(own, 2)},
+            {"key": "opponent", "label": "Opponent rating", "kind": "add", "delta": round(-opp, 2)},
+            {"key": "home", "label": "Home field" if is_home else "Road game",
+             "kind": "add", "delta": round(sign * model["hfa"], 2)},
+            {"key": "final", "label": "Model margin", "kind": "final",
+             "value": round(sign * model["margin"], 2)},
+        ]
+        breakdown = [s for s in breakdown if s["kind"] != "add" or abs(s["delta"]) > 1e-9]
+
+    return {
+        "projected_stat": round(priced["mean"], 1) if market != "MONEYLINE" else 0.0,
+        "upper_bound": round(priced["mean"] + priced["sd"], 1),
+        "lower_bound": round(priced["mean"] - priced["sd"], 1),
+        "likelihood": priced["likelihood"],
+        "fair_line": fair,
+        "ladder": ladder,
+        "line_source": source,
+        "market_line": round(market_value, 1) if market_value is not None else None,
+        "model_estimate": round(model_value, 1) if model_value is not None else None,
+        "breakdown": breakdown,
+        "analysis": {
+            "team_projected_score": round(team_pts, 1),
+            "opponent_projected_score": round(opp_pts, 1),
+            "winner_name": winner,
+        },
+    }
+
+
+def summary(db: Session, league: str, game: LeagueGame, team_id: int) -> dict:
+    """Headline number per market for one side (the market tiles)."""
+    out = {}
+    for m in MARKETS:
+        p = price(db, league, game, team_id, m)
+        if p is None:
+            continue
+        out[m] = p["analysis"]["winner_name"] if m == "MONEYLINE" else p["projected_stat"]
+    return out

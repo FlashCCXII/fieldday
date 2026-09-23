@@ -1,0 +1,153 @@
+"""
+CFB end to end through the HTTP API, on the league-generic path.
+
+  1. Gating: a planned league is invisible until previewed (or made live),
+     and NFL doesn't leak onto the generic routes.
+  2. Schedule and game: market-anchored, home-positive spread.
+  3. Pricing: market centre where a line is posted, model where not; every
+     ladder rung equals the single-line price.
+  4. A CFB bet: accepted with generic refs only, linked to the next meeting,
+     snapshotted by the CFB model, named from CFB tables (NOT the NFL ones -
+     the ids deliberately collide), and settled from the final score.
+"""
+import os
+import sys
+import types
+from datetime import date, timedelta
+
+DB = "/tmp/fieldday_cfbapi.db"
+os.environ["DATABASE_URL"] = f"sqlite:///{DB}"
+os.environ["FIELDDAY_PREVIEW_LEAGUES"] = "cfb"
+BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BACKEND)
+sys.modules.setdefault("nfl_data_py", types.ModuleType("nfl_data_py"))
+if os.path.exists(DB):
+    os.remove(DB)
+
+import random  # noqa: E402
+
+import main  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from core.models import User  # noqa: E402
+from database.base import Base  # noqa: E402
+from database.db_updater import SessionLocal, engine  # noqa: E402
+from football.models import NFLTeam  # noqa: E402
+from gamelines.models import LeagueGame, LeagueTeam  # noqa: E402
+
+PASS, FAIL = [], []
+
+
+def check(name, got, want):
+    (PASS if got == want else FAIL).append((name, got, want))
+
+
+Base.metadata.create_all(engine)
+db = SessionLocal()
+TODAY = date.today()
+db.add_all([User(id=1, email="t@example.com"),
+            # An NFL team with id 1 - the same id as a CFB team below. If any
+            # CFB path reads NFL tables, this name shows up.
+            NFLTeam(id=1, team_abbr="KC", team_name="Kansas City Chiefs")])
+rng = random.Random(5)
+TEAMS = {1: ("Alabama", "ALA", 14), 2: ("Auburn", "AUB", 6), 3: ("Georgia", "UGA", 16),
+         4: ("Vanderbilt", "VAN", -6), 5: ("Furman", None, -20)}
+for tid, (name, abbr, _) in TEAMS.items():
+    db.add(LeagueTeam(id=tid, league="cfb", ext_id=str(tid), name=name, abbr=abbr,
+                      classification="fcs" if tid == 5 else "fbs", color="#9e1b32"))
+gid = 0
+for season in (2025, 2026):
+    for week in range(10):
+        day = TODAY - timedelta(days=7 * (20 - week)) if season == 2025 else TODAY - timedelta(days=7 * (10 - week))
+        for h, a in ((1, 2), (3, 4), (2, 3), (4, 5), (1, 5), (3, 1)):
+            gid += 1
+            m = TEAMS[h][2] - TEAMS[a][2] + 3 + rng.gauss(0, 10)
+            db.add(LeagueGame(league="cfb", ext_id=f"g{gid}", season=season, week=week + 1,
+                              game_date=day, home_team_id=h, away_team_id=a,
+                              home_score=max(0, int(28 + m / 2)), away_score=max(0, int(28 - m / 2)),
+                              completed=True, market_home_margin=round((TEAMS[h][2] - TEAMS[a][2] + 3) * 2) / 2,
+                              market_total=55.5))
+# Upcoming: Alabama hosts Auburn with a line; Georgia hosts Vanderbilt without one.
+db.add(LeagueGame(id=900, league="cfb", ext_id="next1", season=2026, week=11,
+                  game_date=TODAY + timedelta(days=3), home_team_id=1, away_team_id=2,
+                  market_home_margin=7.0, market_total=52.5))
+db.add(LeagueGame(id=901, league="cfb", ext_id="next2", season=2026, week=11,
+                  game_date=TODAY + timedelta(days=3), home_team_id=3, away_team_id=4))
+db.commit()
+
+main.app.dependency_overrides[main.get_current_user] = lambda: db.query(User).get(1)
+client = TestClient(main.app)
+
+# === 1. Gating =======================================================================
+print("--- gating ---")
+check("previewed CFB is listed", "cfb" in [x["id"] for x in client.get("/leagues").json()], True)
+check("NFL isn't served on the generic routes", client.get("/leagues/nfl/schedule").status_code, 404)
+os.environ["FIELDDAY_PREVIEW_LEAGUES"] = ""
+check("without preview, CFB is hidden", client.get("/leagues/cfb/schedule").status_code, 404)
+check("and not listed", "cfb" in [x["id"] for x in client.get("/leagues").json()], False)
+os.environ["FIELDDAY_PREVIEW_LEAGUES"] = "cfb"
+
+# === 2. Schedule and game ============================================================
+print("--- schedule ---")
+sched = client.get("/leagues/cfb/schedule").json()
+up = {g["game_id"]: g for g in sched}
+check("upcoming games listed", sorted(up), [900, 901])
+check("spread is home-positive (Alabama -7 at home = +7)", up[900]["spread_line"], 7.0)
+check("names from CFB tables", up[900]["home_team_name"], "Alabama")
+game = client.get("/leagues/cfb/games/900").json()
+check("home spread tile = the market", game["home"]["SPREAD"], 7.0)
+check("away spread tile mirrors", game["away"]["SPREAD"], -7.0)
+check("moneyline tile names the favourite", game["home"]["MONEYLINE"], "Alabama")
+
+# === 3. Pricing ======================================================================
+print("--- pricing ---")
+def price(g, team, market, extra=""):
+    return client.post(f"/leagues/cfb/games/{g}/price?team_id={team}&market={market}{extra}").json()
+
+
+p = price(900, 1, "SPREAD")
+check("market-anchored", (p["line_source"], p["projected_stat"], p["fair_line"]), ("market", 7.0, 7.0))
+check("model estimate beside it", isinstance(p["model_estimate"], float), True)
+check("breakdown reconciles to the model margin",
+      round(p["breakdown"][0]["value"] + sum(s.get("delta", 0) for s in p["breakdown"][1:-1]), 1),
+      round(p["breakdown"][-1]["value"], 1))
+nol = price(901, 3, "SPREAD")
+check("no line -> the model is the centre", nol["line_source"], "model")
+check("Georgia (strong) favoured over Vanderbilt by the model", nol["projected_stat"] > 5, True)
+L = price(900, 2, "SPREAD")["ladder"]
+for idx in (0, len(L["over_pct"]) // 2, len(L["over_pct"]) - 1):
+    line = L["start"] + idx * L["step"]
+    single = price(900, 2, "SPREAD", f"&line={line}&direction=UNDER")
+    check(f"rung {line} UNDER == single-line price", single["likelihood"]["percentage"], L["under_pct"][idx])
+check("a team not in the game can't be priced",
+      client.post("/leagues/cfb/games/900/price?team_id=3&market=SPREAD").status_code, 404)
+
+# === 4. A CFB bet, end to end ========================================================
+print("--- bet ---")
+payload = dict(sport="FOOTBALL", league="cfb", prop_type="SPREAD", line=3.5, direction="OVER",
+               is_home=True, opponent_team_id=2, subject_kind="team", subject_ref="1")
+r = client.post("/bets", json=payload)
+check("CFB bet accepted", r.status_code, 200)
+bet = r.json()
+check("linked to the next meeting", (bet.get("league"), bet.get("game_link_source")), ("cfb", "inferred"))
+check("named from CFB tables, not NFL (ids collide on purpose)",
+      (bet["team_name"], bet["opponent_name"]), ("Alabama", "Auburn"))
+check("model snapshot taken", bet.get("model_p_hit") is not None, True)
+check("model version is CFB's", str(bet.get("model_version", "")).startswith("cfb-"), True)
+check("a player bet is refused (team markets only)",
+      client.post("/bets", json={**payload, "subject_kind": "player"}).status_code, 400)
+
+db.query(LeagueGame).filter(LeagueGame.id == 900).update({"home_score": 31, "away_score": 24,
+                                                          "completed": True})
+db.commit()
+res = client.post("/bets/resolve").json()
+settled = {b["id"]: b for b in res["bets"]}
+check("settled from the final score", settled.get(bet["id"], {}).get("status"), "WON")   # won by 7 > 3.5
+check("actual margin recorded", settled.get(bet["id"], {}).get("actual_value"), 7.0)
+
+db.close()
+print(f"\n{'=' * 60}")
+for name, got, want in FAIL:
+    print(f"FAIL  {name}\n        got {got!r}, want {want!r}")
+print(f"{len(PASS)} passed, {len(FAIL)} failed")
+os.remove(DB)
+sys.exit(1 if FAIL else 0)

@@ -114,18 +114,22 @@ check("backfill fills an old row", tuple(row), ("nfl", "555", "team", "17"))
 
 # === 3. A league with no settler is never routed to NFL ============================
 print("--- no fall-through ---")
-cfb_bet = Bet(sport=Sport.FOOTBALL, league="cfb", subject_kind="team", subject_ref="333",
+# A football league with no settler, tables or engine at all (not in the
+# registry). CFB itself now has all three (tests/test_cfb_api.py covers it);
+# this pins what happens to a league that has none: it's left alone, never
+# routed to the NFL code because it shares a sport.
+cfb_bet = Bet(sport=Sport.FOOTBALL, league="xfl", subject_kind="team", subject_ref="333",
               game_ref="7777", **{**common, "prop_type": "TEAM_POINTS"})
 db.add(cfb_bet)
 db.commit()
 check("the hook leaves a non-legacy league alone",
-      (cfb_bet.league, cfb_bet.subject_ref, cfb_bet.nfl_team_id), ("cfb", "333", None))
+      (cfb_bet.league, cfb_bet.subject_ref, cfb_bet.nfl_team_id), ("xfl", "333", None))
 verdict = resolve_bet(db, cfb_bet)
 check("resolution declines rather than using NFL tables",
       (verdict.status, "isn't available" in verdict.reason), (None, True))
 out = main.serialize_bet(db, cfb_bet)
 check("serialisation doesn't name it from NFL tables",
-      (out.league, out.team_name, out.opponent_name), ("cfb", None, None))
+      (out.league, out.team_name, out.opponent_name), ("xfl", None, None))
 
 # === 4. API ======================================================================
 print("--- API ---")

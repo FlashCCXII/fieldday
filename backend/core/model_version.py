@@ -26,7 +26,8 @@ ENGINE_REVISION = "2026.09.22"
 
 
 def _config_hash(config) -> str:
-    payload = asdict(config) if is_dataclass(config) else dict(vars(config))
+    payload = (asdict(config) if is_dataclass(config)
+               else dict(config) if isinstance(config, dict) else dict(vars(config)))
     blob = json.dumps(payload, sort_keys=True, default=str).encode()
     return hashlib.sha1(blob).hexdigest()[:8]
 
@@ -35,6 +36,15 @@ def model_version(league: str) -> str:
     """E.g. 'nfl-2026.09.22-3f9a1c0b'. Stable for as long as nothing changes."""
     if league == "nfl":
         from football.projection_engine import DEFAULT_CONFIG
-    else:
+    elif league == "nba":
         from basketball.projection_engine import DEFAULT_CONFIG
+    else:
+        # League-generic game lines: the ratings parameters and pricing SDs
+        # ARE the model, so they're what the hash covers.
+        from gamelines import pricing, ratings
+        DEFAULT_CONFIG = {
+            "margin_cap": ratings.MARGIN_CAP, "ridge": ratings.RIDGE,
+            "prior_season_weight": ratings.PRIOR_SEASON_WEIGHT,
+            "fcs_prior": ratings.FCS_PRIOR, "sds": pricing.SDS.get(league),
+        }
     return f"{league}-{ENGINE_REVISION}-{_config_hash(DEFAULT_CONFIG)}"

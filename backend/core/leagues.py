@@ -23,6 +23,7 @@ leagues are declared (so their calendars, odds keys and jobs are reviewable in
 one place) but hidden until their data and engine exist.
 """
 
+import os
 from dataclasses import dataclass
 from datetime import date
 from typing import Dict, Optional, Tuple
@@ -71,6 +72,10 @@ class League:
     odds_markets: Tuple[str, ...] = ("h2h", "spreads", "totals")
     # Legacy Sport enum value on bets placed before `league` existed.
     legacy_sport: Optional[Sport] = None
+    # Where its data lives: "legacy" = the NFL/NBA-shaped tables in football/
+    # and basketball/; "gamelines" = the league-generic tables and engine in
+    # gamelines/ (CFB, and the soccer/MLB game lines to come).
+    storage: str = "legacy"
     notes: str = ""
 
     def in_season(self, on: date) -> bool:
@@ -115,6 +120,7 @@ LEAGUES: Dict[str, League] = {
         markets=("team",),                      # game lines only, by decision
         jobs=(DAILY,),
         odds_key="americanfootball_ncaaf",
+        storage="gamelines",
         notes="Game lines from opponent-adjusted ratings; data from CFBD.",
     ),
     "mlb": League(
@@ -125,6 +131,7 @@ LEAGUES: Dict[str, League] = {
               # Lineups and probable pitchers land 2-4h before first pitch.
               RefreshJob("lineups", "pregame", lead_hours=3)),
         odds_key="baseball_mlb",
+        storage="gamelines",
         notes="Built for the 2027 season; 2026 postseason is a pipeline test only.",
     ),
     "epl": League(
@@ -133,6 +140,7 @@ LEAGUES: Dict[str, League] = {
         markets=("team",),                      # 1X2, totals, BTTS first
         jobs=(DAILY,),
         odds_key="soccer_epl",
+        storage="gamelines",
         odds_markets=("h2h", "totals"),
         notes="Poisson / Dixon-Coles goal model; data from football-data.org.",
     ),
@@ -142,6 +150,7 @@ LEAGUES: Dict[str, League] = {
         markets=("team",),
         jobs=(DAILY,),
         odds_key="soccer_uefa_champs_league",
+        storage="gamelines",
         odds_markets=("h2h", "totals"),
         notes="Shares team strengths with EPL via a cross-league rating.",
     ),
@@ -157,13 +166,24 @@ def get(league_id: str) -> League:
         raise ValueError(f"Unknown league {league_id!r}") from None
 
 
+def _preview() -> set:
+    """
+    Planned leagues to serve anyway, from FIELDDAY_PREVIEW_LEAGUES ("cfb" or
+    "cfb,epl"). For trying a league locally, or on a staging deploy, before
+    flipping its status to "live" for everyone.
+    """
+    raw = os.getenv("FIELDDAY_PREVIEW_LEAGUES", "")
+    return {x.strip().lower() for x in raw.split(",") if x.strip()}
+
+
 def live() -> Tuple[League, ...]:
-    return tuple(lg for lg in LEAGUES.values() if lg.status == "live")
+    preview = _preview()
+    return tuple(lg for lg in LEAGUES.values() if lg.status == "live" or lg.id in preview)
 
 
 def is_live(league_id: str) -> bool:
     lg = LEAGUES.get((league_id or "").lower())
-    return bool(lg and lg.status == "live")
+    return bool(lg and (lg.status == "live" or lg.id in _preview()))
 
 
 def league_id_for_bet(bet: Bet) -> Optional[str]:

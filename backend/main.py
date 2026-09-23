@@ -97,6 +97,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# --- League-generic game lines (CFB; later EPL/UCL, MLB game lines) ---------
+# Routes under /leagues/{league}/..., served only for live (or previewed)
+# leagues stored in the generic tables. Registered here, well before the SPA
+# catch-all at the bottom of this file.
+from gamelines import bets as gl_bets, engine as gl_engine, routes as gl_routes  # noqa: E402
+from gamelines.models import LeagueGame, LeagueTeam  # noqa: E402,F401  (create_all)
+
+app.include_router(gl_routes.router)
+gl_bets.register()
+
 # --- Startup Event ---
 @app.on_event("startup")
 async def startup_event():
@@ -212,6 +222,19 @@ def serialize_bet(db: Session, bet: Bet) -> BetOut:
         team_id = bet.subject_ref if bet.subject_kind == "team" else None
         game_id = bet.game_ref
 
+    if league_id in leagues.LEAGUES and leagues.get(league_id).storage == "gamelines":
+        # League-generic tables: ids are league_teams / league_games ids.
+        ids = [int(x) for x in (team_id, bet.opponent_team_id) if x is not None]
+        names = dict(db.query(LeagueTeam.id, LeagueTeam.name).filter(LeagueTeam.id.in_(ids)).all())
+        if team_id is not None:
+            out.team_name = names.get(int(team_id)) or "Unknown team"
+        if bet.opponent_team_id is not None:
+            out.opponent_name = names.get(int(bet.opponent_team_id)) or "Unknown opponent"
+        if game_id is not None:
+            g = db.query(LeagueGame).filter(LeagueGame.id == int(game_id)).first()
+            if g is not None:
+                out.game_date = g.game_date
+
     has_tables = league_id in sport_registry.LEAGUE_TABLES
     if has_tables:
         if player_id is not None:
@@ -287,6 +310,11 @@ def _validate_bet_payload(bet: BetCreate) -> None:
         # Newer leagues carry only generic refs; nothing below applies to them.
         if not bet.subject_ref or bet.subject_kind not in ("player", "team"):
             raise HTTPException(400, "Bet must name a player or a team (subject_kind/subject_ref).")
+        lg = leagues.get(league_id)
+        if bet.subject_kind == "player" and not lg.has_player_markets:
+            raise HTTPException(400, f"{lg.name} has team markets only.")
+        if any(v is not None for v in nba_ids + nfl_ids):
+            raise HTTPException(400, f"A {lg.name} bet can't carry NFL/NBA ids.")
         return
 
     if bet.sport == Sport.BASKETBALL and any(v is not None for v in nfl_ids):
@@ -360,6 +388,15 @@ def _snapshot_model(db: Session, bet: Bet) -> None:
                     db, bet.basketball_team_id, bet.opponent_team_id, bet.prop_type,
                     bool(bet.is_home), line, direction)
             else:
+                return
+        elif league in leagues.LEAGUES and leagues.get(league).storage == "gamelines":
+            if not (bet.game_ref and bet.subject_kind == "team" and bet.subject_ref):
+                return
+            game = db.query(LeagueGame).filter(LeagueGame.id == int(bet.game_ref)).first()
+            if game is None:
+                return
+            proj = gl_engine.price(db, league, game, int(bet.subject_ref), bet.prop_type, line, direction)
+            if proj is None:
                 return
         else:
             # No engine registered for this league's snapshot yet.
