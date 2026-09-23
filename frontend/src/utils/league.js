@@ -16,7 +16,9 @@
 // the user can switch, and the choice sticks.
 
 const STORAGE_KEY = "fieldday.league";
-const LEAGUES = ["nfl", "nba"];
+// Any plausible league id is remembered; whether the server still serves it
+// is checked once GET /leagues answers (App.jsx), not by a list kept here.
+const LEAGUE_ID = /^[a-z]{2,5}$/;
 
 /**
  * The league in season on `date`.
@@ -43,7 +45,7 @@ export function initialLeague() {
   // stop the app from rendering.
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (LEAGUES.includes(saved)) return saved;
+    if (saved && LEAGUE_ID.test(saved)) return saved;
   } catch {
     /* fall through to the calendar */
   }
@@ -51,7 +53,7 @@ export function initialLeague() {
 }
 
 export function rememberLeague(league) {
-  if (!LEAGUES.includes(league)) return;
+  if (!LEAGUE_ID.test(league || "")) return;
   try {
     window.localStorage.setItem(STORAGE_KEY, league);
   } catch {

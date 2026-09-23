@@ -265,8 +265,19 @@ backtest (draw calibration is where these models go wrong).
 ## 6. Build order and the decisions that are yours
 
 **Decided 22 Sept 2026:** MLB is built for 2027, with this postseason as a
-pipeline smoke test only. EPL/UCL comes next after CFB. The foundations
-(steps 1–2) have started.
+pipeline smoke test only. EPL/UCL comes next after CFB.
+
+**Progress:**
+
+| Piece | Status |
+|---|---|
+| League registry (`core/leagues.py`), `GET /leagues` | Done (`d728101`) |
+| Generic bet refs (`league`, `game_ref`, `subject_*`), write hook + backfill | Done (`d728101`); legacy columns still authoritative for NFL/NBA |
+| Settlement / linking dispatched by league; no sport `else` fall-through in bet paths | Done (`d728101`) |
+| Game-lines backtest vs closing line; NFL team engine gets `as_of` | Done (`b53d00b`). **Run it:** `python analysis/backtest_game_lines.py --league nfl` |
+| Refresh workflow planned from the registry; drift test | Done |
+| Frontend league switcher from `/leagues`; sport glyph fall-through fixed | Done |
+| `/{league}/…` routes for schedule, roster, projections | Not started. Lands with CFB, whose screens use the generic game-lines routes |
 
 | Step | What | Effort | Why here |
 |---|---|---|---|

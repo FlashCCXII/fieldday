@@ -768,6 +768,7 @@ def list_leagues():
         {
             "id": lg.id,
             "name": lg.name,
+            "short_name": lg.short_name,
             "sport": lg.sport,
             "in_season": lg.in_season(today),
             "markets": list(lg.markets),

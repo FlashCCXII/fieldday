@@ -46,11 +46,11 @@ on:
     - cron: "0 15 * * 0"       # Sunday before kickoffs: injuries only
   workflow_dispatch:
     inputs:
-      sport:
-        description: "Which sport to reseed"
+      target:
+        description: "What to refresh (leagues come from backend/core/leagues.py)"
         type: choice
-        options: [both, football, basketball, injuries]
-        default: both
+        options: [all, nfl, nba, nfl-injuries]
+        default: all
       mode:
         description: "auto = refresh the current season; full = rebuild every season"
         type: choice
@@ -73,19 +73,6 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
     steps:
-      - name: Pick sports for this run
-        id: plan
-        run: |
-          if [ -n "${{ inputs.sport }}" ]; then
-            CHOICE="${{ inputs.sport }}"
-          elif [ "${{ github.event.schedule }}" = "0 9 * * *" ]; then
-            CHOICE="both"        # daily full refresh
-          else
-            CHOICE="injuries"    # evening / Sunday-morning injury runs
-          fi
-          echo "choice=$CHOICE" >> "$GITHUB_OUTPUT"
-          echo "Reseeding: $CHOICE"
-
       - uses: actions/checkout@v4
 
       - name: Set up Python
@@ -99,6 +86,18 @@ jobs:
 
       - name: Install dependencies
         run: pip install -r backend/requirements.txt
+
+      - name: Plan this run from the league registry
+        id: plan
+        # Which league jobs this trigger runs comes from backend/core/leagues.py
+        # (.github/scripts/plan_refresh.py), not from sport names spelled out
+        # here. tests/test_refresh_plan.py keeps this file and the registry in
+        # step: every registry cron is scheduled above, and every job the plan
+        # can emit has a command in the Reseed step below.
+        run: |
+          python .github/scripts/plan_refresh.py \
+            --cron "${{ github.event.schedule }}" \
+            --target "${{ inputs.target }}"
 
       - name: Fail early if the database URL is missing
         # Without this the seeder raises deep in an import with a less obvious
@@ -115,15 +114,6 @@ jobs:
       - name: Reseed
         working-directory: backend
         run: |
-          CHOICE="${{ steps.plan.outputs.choice }}"
-          # verify_seed.py and the app check take SPORT names. An injuries-only
-          # run touches NFL tables, so it's verified as football.
-          if [ "$CHOICE" = "injuries" ]; then
-            echo "sports=football" >> "$GITHUB_ENV"
-          else
-            echo "sports=$CHOICE" >> "$GITHUB_ENV"
-          fi
-
           # Incremental by default: one season, written in place, nothing
           # deleted. A full rebuild re-downloads six seasons of play-by-play
           # and truncates first, so it is reserved for schema changes and
@@ -132,24 +122,20 @@ jobs:
           case "$MODE" in full) FLAG="--full" ;; *) FLAG="" ;; esac
           echo "Mode: ${MODE:-auto}"
 
-          # Each seeder exits non-zero on failure, so a crash fails the step
-          # rather than being swallowed. Run football first: it is the longer
-          # job and the one that matters most in season.
-          if [ "$CHOICE" = "injuries" ]; then
-            echo "::group::NFL injury report"
-            python database/data_seeder.py --injuries-only
+          # One case per league:job the registry can plan. Each seeder exits
+          # non-zero on failure, so a crash fails the step rather than being
+          # swallowed. Jobs run in registry order (NFL first: the longer job
+          # and the one that matters most in season).
+          for JOB in ${{ steps.plan.outputs.jobs }}; do
+            echo "::group::$JOB"
+            case "$JOB" in
+              nfl:results)  python database/data_seeder.py $FLAG ;;
+              nfl:injuries) python database/data_seeder.py --injuries-only ;;
+              nba:results)  python database/basketball_seeder.py ;;
+              *) echo "::error::No command for $JOB - add it here"; exit 1 ;;
+            esac
             echo "::endgroup::"
-          fi
-          if [ "$CHOICE" = "both" ] || [ "$CHOICE" = "football" ]; then
-            echo "::group::NFL"
-            python database/data_seeder.py $FLAG
-            echo "::endgroup::"
-          fi
-          if [ "$CHOICE" = "both" ] || [ "$CHOICE" = "basketball" ]; then
-            echo "::group::NBA"
-            python database/basketball_seeder.py
-            echo "::endgroup::"
-          fi
+          done
 
       - name: Verify the data landed
         working-directory: backend
@@ -157,13 +143,13 @@ jobs:
         # output. A seed that "succeeds" while writing nothing is this
         # project's signature failure - it has happened through a wrong
         # DATABASE_URL and through an OOM kill, and neither announced itself.
-        run: python ../.github/scripts/verify_seed.py "$sports"
+        run: python ../.github/scripts/verify_seed.py "${{ steps.plan.outputs.leagues }}"
 
       - name: Settle bets against the new box scores
         working-directory: backend
         # Not on injuries-only runs: no box scores land then, so there is
         # nothing new to settle.
-        if: steps.plan.outputs.choice != 'injuries'
+        if: steps.plan.outputs.settle == 'true'
         # Right after seeding, because that is when finished games acquire
         # scores - a bet is undecidable until its box score exists and
         # decidable the instant it does.
@@ -189,12 +175,7 @@ jobs:
             echo "APP_URL not set - skipping the app check."
             exit 0
           fi
-          for SPORT in $sports; do
-            case "$SPORT" in
-              football)   LEAGUE=nfl ;;
-              basketball) LEAGUE=nba ;;
-              *) continue ;;
-            esac
+          for LEAGUE in ${{ steps.plan.outputs.leagues }}; do
             # Free instances spin down; give it a moment to wake.
             for i in 1 2 3 4 5; do
               BODY=$(curl -s --max-time 90 "$APP_URL/schedule?league=$LEAGUE" || true)
@@ -213,7 +194,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Weekly refresh — ${{ steps.plan.outputs.choice }}"
+            echo "### Data refresh — ${{ steps.plan.outputs.jobs }}"
             echo ""
             echo "| | |"
             echo "|---|---|"

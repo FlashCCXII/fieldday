@@ -1,5 +1,5 @@
 // src/App.jsx
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { BrowserRouter as Router, Navigate, Route, Routes } from "react-router-dom";
 
 import AppShell from "./components/layout/AppShell.jsx";
@@ -17,7 +17,8 @@ import SettingsPage from "./pages/SettingsPage.jsx";
 import DesignSystemPage from "./pages/DesignSystemPage.jsx";
 
 import { useAuth } from "./contexts/AuthContext.jsx";
-import { initialLeague, rememberLeague } from "./utils/league.js";
+import { inSeasonLeague, initialLeague, rememberLeague } from "./utils/league.js";
+import { useLeagues } from "./hooks/useLeagues.js";
 
 const guarded = (el) => <ErrorBoundary>{el}</ErrorBoundary>;
 
@@ -30,6 +31,17 @@ export default function App() {
     setLeagueState(next);
     rememberLeague(next);
   }, []);
+
+  // A remembered league the server no longer serves (or never did) falls
+  // back to one it does: the in-season default if that's listed, else the
+  // first. Checked once the real list arrives, not against the fallback.
+  const { leagues, loaded } = useLeagues();
+  useEffect(() => {
+    if (!loaded || leagues.some((l) => l.id === league)) return;
+    const preferred = inSeasonLeague();
+    const next = leagues.some((l) => l.id === preferred) ? preferred : leagues[0]?.id;
+    if (next) setLeague(next);
+  }, [loaded, leagues, league, setLeague]);
 
   if (loading) return <Splash />;
 

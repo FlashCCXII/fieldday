@@ -133,6 +133,8 @@ main.app.dependency_overrides[main.get_current_user] = lambda: db.query(User).ge
 client = TestClient(main.app)
 r = client.get("/leagues")
 check("/leagues lists live leagues only", [x["id"] for x in r.json()], ["nfl", "nba"])
+check("/leagues carries the switcher label and sport",
+      [(x["short_name"], x["sport"]) for x in r.json()], [("NFL", "football"), ("NBA", "basketball")])
 r = client.get("/schedule?league=cfb")
 check("a planned league is a 400", r.status_code, 400)
 check("the error lists what IS served", "'nfl'" in r.json()["detail"] and "'nba'" in r.json()["detail"], True)

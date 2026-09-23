@@ -53,13 +53,29 @@ export function BasketballIcon(props) {
   );
 }
 
-/** The glyph for a league id ("nfl" | "nba") or a bet's sport enum. */
-export default function SportIcon({ league, ...props }) {
-  const l = String(league || "").toLowerCase();
-  const isNba = l === "nba" || l === "basketball";
-  return isNba ? (
-    <BasketballIcon title={props.title ?? "NBA"} {...props} />
-  ) : (
-    <FootballIcon title={props.title ?? "NFL"} {...props} />
+// League ids and legacy bet sport values -> sport. Keyed explicitly: this used
+// to be `isNba ? basketball : football`, which would have drawn a football for
+// every league that isn't the NBA - MLB and the Premier League included.
+const SPORT_OF = {
+  nfl: "football", cfb: "football", football: "football",
+  nba: "basketball", basketball: "basketball",
+  mlb: "baseball", baseball: "baseball",
+  epl: "soccer", ucl: "soccer", soccer: "soccer",
+};
+
+/** A neutral mark for a sport without its own glyph yet. */
+function GenericIcon(props) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="8" />
+    </Base>
   );
+}
+
+/** The glyph for a sport ("football"), a league id ("nfl") or a bet's sport enum. */
+export default function SportIcon({ sport, league, ...props }) {
+  const kind = SPORT_OF[String(sport || league || "").toLowerCase()];
+  if (kind === "basketball") return <BasketballIcon title={props.title ?? "Basketball"} {...props} />;
+  if (kind === "football") return <FootballIcon title={props.title ?? "Football"} {...props} />;
+  return <GenericIcon title={props.title ?? ""} {...props} />;
 }

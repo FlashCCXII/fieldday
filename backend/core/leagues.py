@@ -57,6 +57,7 @@ class RefreshJob:
 class League:
     id: str                       # URL and storage key: "nfl", "cfb", "epl"...
     name: str                     # "NFL", "College Football"
+    short_name: str               # "NFL", "CFB" - the league switcher label
     sport: str                    # "football", "basketball", "baseball", "soccer"
     status: str                   # "live" | "planned"
     season: SeasonWindow          # regular season through the final, roughly
@@ -88,7 +89,7 @@ DAILY = RefreshJob("results", "daily")
 
 LEAGUES: Dict[str, League] = {
     "nfl": League(
-        id="nfl", name="NFL", sport="football", status="live",
+        id="nfl", name="NFL", short_name="NFL", sport="football", status="live",
         season=((9, 1), (2, 15)),
         markets=("player", "team"),
         jobs=(DAILY,
@@ -99,7 +100,7 @@ LEAGUES: Dict[str, League] = {
         legacy_sport=Sport.FOOTBALL,
     ),
     "nba": League(
-        id="nba", name="NBA", sport="basketball", status="live",
+        id="nba", name="NBA", short_name="NBA", sport="basketball", status="live",
         season=((10, 20), (6, 20)),
         markets=("player", "team"),
         jobs=(DAILY,),
@@ -109,7 +110,7 @@ LEAGUES: Dict[str, League] = {
     # --- Planned: declared so calendars, jobs and odds keys are reviewable in
     # one place. Not served until their data and engines exist. -------------
     "cfb": League(
-        id="cfb", name="College Football", sport="football", status="planned",
+        id="cfb", name="College Football", short_name="CFB", sport="football", status="planned",
         season=((8, 20), (1, 20)),
         markets=("team",),                      # game lines only, by decision
         jobs=(DAILY,),
@@ -117,7 +118,7 @@ LEAGUES: Dict[str, League] = {
         notes="Game lines from opponent-adjusted ratings; data from CFBD.",
     ),
     "mlb": League(
-        id="mlb", name="MLB", sport="baseball", status="planned",
+        id="mlb", name="MLB", short_name="MLB", sport="baseball", status="planned",
         season=((3, 20), (11, 5)),
         markets=("player", "team"),
         jobs=(DAILY,
@@ -127,7 +128,7 @@ LEAGUES: Dict[str, League] = {
         notes="Built for the 2027 season; 2026 postseason is a pipeline test only.",
     ),
     "epl": League(
-        id="epl", name="Premier League", sport="soccer", status="planned",
+        id="epl", name="Premier League", short_name="EPL", sport="soccer", status="planned",
         season=((8, 10), (5, 31)),
         markets=("team",),                      # 1X2, totals, BTTS first
         jobs=(DAILY,),
@@ -136,7 +137,7 @@ LEAGUES: Dict[str, League] = {
         notes="Poisson / Dixon-Coles goal model; data from football-data.org.",
     ),
     "ucl": League(
-        id="ucl", name="Champions League", sport="soccer", status="planned",
+        id="ucl", name="Champions League", short_name="UCL", sport="soccer", status="planned",
         season=((9, 10), (6, 5)),
         markets=("team",),
         jobs=(DAILY,),

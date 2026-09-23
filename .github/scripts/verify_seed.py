@@ -50,6 +50,19 @@ def main() -> int:
     sports = (sys.argv[1] if len(sys.argv) > 1 else "both").split()
     if sports == ["both"]:
         sports = ["football", "basketball"]
+    # The workflow now passes LEAGUE ids from the registry (plan_refresh.py).
+    # Map the ones with checks below; a league without checks yet is skipped
+    # with a notice rather than silently verified as some other league.
+    league_checks = {"nfl": "football", "nba": "basketball"}
+    mapped = []
+    for s_ in sports:
+        if s_ in TABLES:
+            mapped.append(s_)
+        elif s_ in league_checks:
+            mapped.append(league_checks[s_])
+        else:
+            print(f"::notice::No seed checks for '{s_}' yet - skipped.")
+    sports = list(dict.fromkeys(mapped))
 
     url = os.environ.get("DATABASE_URL", "")
     if not url:
