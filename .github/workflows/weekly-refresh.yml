@@ -71,6 +71,9 @@ jobs:
       # The EXTERNAL database URL - the internal one is only routable from
       # inside Render's network. Needs ?sslmode=require.
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # CollegeFootballData.com API key, for the CFB seeder (not yet built).
+      # Free tier: 1,000 calls/month; the daily CFB job needs a handful.
+      CFBD_KEY: ${{ secrets.CFBD_KEY }}
 
     steps:
       - uses: actions/checkout@v4
