@@ -6,8 +6,7 @@ Normal around the centre, with each league's measured spread of results
 around the market number (analysis/backtest_game_lines.py prints them).
 
   nfl  measured 22 Sept 2026, 600 games: 12.68 / 13.46 / 9.25
-  cfb  PROVISIONAL, typical published figures for CFB closing lines -
-       replace with the backtest's measured values after the first seed.
+  cfb  measured 22 Sept 2026, 600 games (2024-26): 15.46 / 15.81 / 11.06
 """
 from statistics import NormalDist
 
@@ -16,7 +15,7 @@ from core.projection_math import as_likelihood, probability_ladder
 # (margin, total, team points)
 SDS = {
     "nfl": (12.68, 13.46, 9.25),
-    "cfb": (15.5, 16.5, 11.3),
+    "cfb": (15.46, 15.81, 11.06),
 }
 
 MARKETS = ("SPREAD", "COMBINED_SCORE", "MONEYLINE", "TEAM_POINTS")

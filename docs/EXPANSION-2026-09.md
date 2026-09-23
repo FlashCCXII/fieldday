@@ -281,7 +281,8 @@ pipeline smoke test only. EPL/UCL comes next after CFB.
 | First backtest result (NFL, 600 games) | Book beats model on spread (MAE 10.0 vs 10.9) and total (10.6 vs 11.5); model adds no information (slope ≈ 0); its side covers ~50% |
 | NFL game lines anchored on the posted line (`football/game_lines.py`) | Done: spread, total, team points, moneyline centre on the market; model shown as "our model"; probabilities from a normal around the market |
 | CFB data: generic tables + CFBD seeder (sign-checked) | Done (`0d8fd12`) |
-| CFB model: opponent-adjusted ratings + backtest loader | Done (`103c351`). **Needs a real run** (below) |
+| CFB model: opponent-adjusted ratings + backtest loader | Done (`103c351`) |
+| CFB backtest (600 games, 2024-26) | Book beats model on spread (MAE 12.2 vs 14.5), model adds no information; totals near-even (12.5 vs 12.8), slope CI includes 0. Prior-season weight 0.35/0.2/0.1: no measurable difference. SDs measured: 15.46 / 15.81 / 11.06 |
 | CFB routes, settlement, linking, screens | Done. Behind `FIELDDAY_PREVIEW_LEAGUES=cfb` until the backtest is reviewed |
 | `/{league}/…` routes for NFL/NBA | Not started; they keep their routes (generic leagues use `/leagues/{id}/…`) | Lands with CFB, whose screens use the generic game-lines routes |
 

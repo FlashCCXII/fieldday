@@ -36,6 +36,10 @@ import numpy as np
 
 MARGIN_CAP = 28.0
 RIDGE = 3.0
+# Tested 22 Sept 2026 (backtest --prior-weight, 600 games): 0.35 / 0.2 / 0.1
+# gave spread MAE 14.52 / 14.58 / 14.65 and total MAE 12.81 / 12.74 / 12.76 -
+# differences well inside the noise. The data can't tell them apart, so the
+# pre-set value stays.
 PRIOR_SEASON_WEIGHT = 0.35
 FCS_PRIOR = -18.0         # margin rating prior for FCS teams, points
 MIN_GAMES = 20            # below this the fit isn't attempted
