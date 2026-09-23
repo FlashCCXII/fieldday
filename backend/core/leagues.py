@@ -115,7 +115,7 @@ LEAGUES: Dict[str, League] = {
     # --- Planned: declared so calendars, jobs and odds keys are reviewable in
     # one place. Not served until their data and engines exist. -------------
     "cfb": League(
-        id="cfb", name="College Football", short_name="CFB", sport="football", status="planned",
+        id="cfb", name="College Football", short_name="CFB", sport="football", status="live",
         season=((8, 20), (1, 20)),
         markets=("team",),                      # game lines only, by decision
         jobs=(DAILY,),
