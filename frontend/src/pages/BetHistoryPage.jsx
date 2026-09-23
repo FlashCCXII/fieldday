@@ -58,7 +58,7 @@ function BetRow({ bet }) {
             <p className="type-title truncate">{bet.player_name || bet.team_name || "Unknown"}</p>
             {/* The sport as a glyph: team names alone used to be the only cue,
                 and they were being resolved from the wrong league. */}
-            <SportIcon league={bet.sport} size={14} className="shrink-0 text-subtle" />
+            <SportIcon league={bet.league ?? bet.sport} size={14} className="shrink-0 text-subtle" />
           </div>
           <p className="mt-0.5 flex items-center gap-1 text-sm text-muted">
             <StatIcon className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden="true" />

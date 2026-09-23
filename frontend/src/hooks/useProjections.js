@@ -8,6 +8,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../services/api.js";
 import { describeLikelihood, ladderLookup } from "../utils/lines.js";
+import { useLeagueMeta } from "./useLeagues.js";
 
 const qs = (params) =>
   new URLSearchParams(
@@ -50,20 +51,27 @@ export function useRosters(league) {
   return { teams, players };
 }
 
-export function useProjectionSummary({ league, mode, subject, opponent, isHome, enabled }) {
+export function useProjectionSummary({ league, mode, subject, opponent, isHome, enabled, gameId }) {
   const subjectParam = mode === "player" ? { player_id: subject?.id } : { team_id: subject?.id };
+  const { isGameLines } = useLeagueMeta(league);
 
   return useQuery({
-    enabled: Boolean(enabled && subject && opponent),
-    queryKey: ["summary", league, mode, subject?.id, opponent?.id, isHome],
-    queryFn: () =>
-      api.get(
+    enabled: Boolean(enabled && subject && opponent && (!isGameLines || gameId != null)),
+    queryKey: ["summary", league, mode, subject?.id, opponent?.id, isHome, isGameLines ? gameId : null],
+    queryFn: async () => {
+      if (isGameLines) {
+        // One request gives both sides' tiles; pick this subject's side.
+        const game = await api.get(`/leagues/${league}/games/${gameId}`);
+        return isHome ? game.home : game.away;
+      }
+      return api.get(
         `${summaryEndpoint({ league, mode })}?${qs({
           ...subjectParam,
           opponent_team_id: opponent?.id,
           is_home: isHome,
         })}`
-      ),
+      );
+    },
   });
 }
 
@@ -77,27 +85,39 @@ export function useProjectionDetail({
   line,
   direction,
   enabled = true,
+  gameId,
 }) {
   const subjectParam = mode === "player" ? { player_id: subject?.id } : { team_id: subject?.id };
   const numericLine = line !== "" && line !== null && !Number.isNaN(Number(line)) ? line : null;
+  const { isGameLines } = useLeagueMeta(league);
 
   return useQuery({
-    enabled: Boolean(enabled && propType && subject && opponent),
+    enabled: Boolean(enabled && propType && subject && opponent && (!isGameLines || gameId != null)),
     // Including line/direction in the key means TanStack Query caches each
     // variation and dedupes repeat requests as the user adjusts the line.
-    queryKey: ["detail", league, mode, subject?.id, opponent?.id, isHome, propType, numericLine, direction],
+    queryKey: ["detail", league, mode, subject?.id, opponent?.id, isHome, propType, numericLine, direction,
+               isGameLines ? gameId : null],
     queryFn: () =>
-      api.post(
-        `${detailEndpoint({ league, mode })}?${qs({
-          ...subjectParam,
-          opponent_team_id: opponent?.id,
-          prop_type: propType,
-          is_home: isHome,
-          ...(numericLine ? { line: numericLine, direction } : {}),
-        })}`,
-        // Params travel in the query string; the backend takes no JSON body here.
-        {}
-      ),
+      isGameLines
+        ? api.post(
+            `/leagues/${league}/games/${gameId}/price?${qs({
+              team_id: subject?.id,
+              market: propType,
+              ...(numericLine ? { line: numericLine, direction } : {}),
+            })}`,
+            {}
+          )
+        : api.post(
+            `${detailEndpoint({ league, mode })}?${qs({
+              ...subjectParam,
+              opponent_team_id: opponent?.id,
+              prop_type: propType,
+              is_home: isHome,
+              ...(numericLine ? { line: numericLine, direction } : {}),
+            })}`,
+            // Params travel in the query string; the backend takes no JSON body here.
+            {}
+          ),
     placeholderData: (previous) => previous, // avoid flicker while re-fetching
   });
 }
@@ -122,6 +142,7 @@ export function usePricedLine({
   line,
   direction,
   enabled = true,
+  gameId,
 }) {
   const numericLine =
     line !== "" && line !== null && line !== undefined && !Number.isNaN(Number(line))
@@ -130,7 +151,7 @@ export function usePricedLine({
 
   const base = useProjectionDetail({
     league, mode, subject, opponent, isHome, propType,
-    line: null, direction: null, enabled,
+    line: null, direction: null, enabled, gameId,
   });
   // placeholderData keeps the PREVIOUS market's response on screen while the
   // new one loads; its ladder belongs to a different market, so never price
@@ -142,7 +163,7 @@ export function usePricedLine({
 
   const priced = useProjectionDetail({
     league, mode, subject, opponent, isHome, propType,
-    line: numericLine, direction, enabled: enabled && needsRequest,
+    line: numericLine, direction, enabled: enabled && needsRequest, gameId,
   });
 
   let pOver = null;

@@ -40,6 +40,7 @@ function useRowProbability(selection) {
     propType: selection.prop,
     line: selection.line,
     direction: selection.direction,
+    gameId: selection.gameId,
   });
   return {
     numericLine: priced.numericLine,

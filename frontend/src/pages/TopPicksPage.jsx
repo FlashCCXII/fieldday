@@ -20,10 +20,25 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import PickCard from "../components/data/PickCard.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { useTopPicks } from "../hooks/useSchedule.js";
+import { useLeagueMeta } from "../hooks/useLeagues.js";
 
 export default function TopPicksPage({ league }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useTopPicks(league);
+  const meta = useLeagueMeta(league);
   const picks = data || [];
+
+  if (!meta.hasPlayers) {
+    // Top Picks are player props; this league has game lines only.
+    return (
+      <div className="space-y-4">
+        <PageHeader overline={meta.short_name} title="Top picks" />
+        <Card>
+          <EmptyState title={`${meta.name ?? meta.short_name} has game lines only`}
+                      description="Top picks are player props. Open a game from the Games tab for spreads, totals and moneylines." />
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <>

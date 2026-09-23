@@ -18,6 +18,7 @@ export default function SlipProbe({ selection, onProbability }) {
     propType: selection.prop,
     line: selection.line,
     direction: selection.direction,
+    gameId: selection.gameId,
   });
   useEffect(() => {
     onProbability(selection.key, pct);

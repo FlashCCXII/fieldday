@@ -42,7 +42,8 @@ export function formatSpread(game) {
   const s = game?.spread_line;
   if (s == null || Number.isNaN(Number(s))) return null;
   if (Number(s) === 0) return "PK";
-  const fav = s > 0 ? game.home_team_abbr : game.away_team_abbr;
+  // CFB's FCS teams often have no abbreviation; fall back to the name.
+  const fav = s > 0 ? game.home_team_abbr ?? game.home_team_name : game.away_team_abbr ?? game.away_team_name;
   return `${fav} −${Math.abs(Number(s))}`;
 }
 
@@ -64,6 +65,7 @@ export function gameMeta(game, { withDate = false } = {}) {
 /** Label for a slate: "Week 3" (NFL) or "Thu, Oct 22" (NBA). */
 export function slateLabel(games, league) {
   if (!games?.length) return null;
-  if (league === "nfl" && games[0].week != null) return `Week ${games[0].week}`;
+  // Football (NFL, CFB) runs in weeks; the NBA doesn't.
+  if (league !== "nba" && games[0].week != null) return `Week ${games[0].week}`;
   return formatDay(games[0].game_date, true);
 }

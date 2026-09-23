@@ -14,9 +14,11 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import GameRow from "../components/data/GameRow.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { useSchedule } from "../hooks/useSchedule.js";
+import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { formatDay, slateLabel } from "../utils/games.js";
 
 export default function MatchupsPage({ league }) {
+  const meta = useLeagueMeta(league);
   const { data, isLoading, isError, error, refetch } = useSchedule(league);
 
   const grouped = useMemo(() => {
@@ -35,7 +37,7 @@ export default function MatchupsPage({ league }) {
 
   const header = (
     <PageHeader
-      overline={league === "nfl" ? "NFL" : "NBA"}
+      overline={meta.short_name}
       title={slateLabel(data, league) || "Games"}
       subtitle={allFinal ? "Nothing scheduled in the next week - showing the most recent completed slate." : "Pick a game to see every player's projections."}
       actions={

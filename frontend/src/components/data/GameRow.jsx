@@ -17,7 +17,7 @@ function Side({ brand, abbr, name, score, won, final }) {
     <span className="flex min-w-0 items-center gap-2">
       <TeamBadge brand={brand} abbr={abbr} size="sm" />
       <span className={cn("truncate text-sm", final && !won ? "text-muted" : "font-semibold text-content")}>
-        <span className="sm:hidden">{abbr}</span>
+        <span className="sm:hidden">{abbr ?? name}</span>
         <span className="hidden sm:inline">{name || abbr}</span>
       </span>
       {final ? <span className={cn("tnum text-sm", won ? "font-semibold text-content" : "text-muted")}>{score}</span> : null}

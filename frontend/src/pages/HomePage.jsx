@@ -22,6 +22,7 @@ import TeamBadge from "../components/data/TeamBadge.jsx";
 import DirectionTag from "../components/data/DirectionTag.jsx";
 import StatusBadge from "../components/data/StatusBadge.jsx";
 import { useSchedule, useTopPicks } from "../hooks/useSchedule.js";
+import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { useBets } from "../hooks/useBets.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { marketLabel } from "../design/icons.js";
@@ -122,6 +123,7 @@ export default function HomePage({ league }) {
   // Same query key as the Picks screen (limit 25), so the two share one
   // cached request; Home just shows the top six.
   const picks = useTopPicks(league);
+  const meta = useLeagueMeta(league);
   const bets = useBets();
 
   const games = schedule.data ?? [];
@@ -133,7 +135,7 @@ export default function HomePage({ league }) {
     <div className="space-y-8">
       {/* Hero */}
       <section>
-        <p className="type-overline">{league === "nfl" ? "NFL" : "NBA"} · this week</p>
+        <p className="type-overline">{meta.short_name} · this week</p>
         <h1 className="type-hero mt-1">{schedule.isLoading ? " " : slate || "No games scheduled"}</h1>
         <p className="type-meta mt-1">
           {schedule.isLoading
@@ -174,7 +176,11 @@ export default function HomePage({ league }) {
           ) : (
             <Card className="flex items-center gap-3 p-4">
               <TrendingUp className="h-5 w-5 text-subtle" aria-hidden="true" />
-              <p className="type-body">No picks for this slate yet - the model agrees with recent form on every starter.</p>
+              <p className="type-body">
+                {meta.hasPlayers
+                  ? "No picks for this slate yet - the model agrees with recent form on every starter."
+                  : `${meta.name ?? meta.short_name} has game lines only - pick a game below for spreads, totals and moneylines.`}
+              </p>
             </Card>
           )}
         </section>

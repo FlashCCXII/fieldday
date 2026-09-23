@@ -10,9 +10,28 @@ import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useTrackBets } from "./useBets.js";
 
 /** One slip selection -> one /bets payload. Exported for tests and reuse. */
+// The bets table's legacy `sport` enum, from a league's sport.
+const SPORT_ENUM = { football: "FOOTBALL", basketball: "BASKETBALL" };
+
 export function toBetPayload(s) {
   const isNba = s.league === "nba";
   const isTeam = s.kind === "team";
+  if (s.league !== "nba" && s.league !== "nfl") {
+    // League-generic leagues (CFB): league + generic refs only. The server
+    // links, prices and settles from these (backend/gamelines/bets.py).
+    return {
+      sport: SPORT_ENUM[s.sport] ?? "FOOTBALL",
+      league: s.league,
+      prop_type: s.prop,
+      line: Number(s.line),
+      direction: s.direction,
+      is_home: s.isHome,
+      opponent_team_id: s.opponentTeamId,
+      subject_kind: s.kind,
+      subject_ref: String(s.subjectId),
+      ...(s.gameId != null ? { game_ref: String(s.gameId) } : {}),
+    };
+  }
   return {
     sport: isNba ? "BASKETBALL" : "FOOTBALL",
     prop_type: s.prop,

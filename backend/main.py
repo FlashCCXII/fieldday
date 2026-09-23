@@ -807,6 +807,7 @@ def list_leagues():
             "name": lg.name,
             "short_name": lg.short_name,
             "sport": lg.sport,
+            "storage": lg.storage,
             "in_season": lg.in_season(today),
             "markets": list(lg.markets),
         }

@@ -22,12 +22,36 @@ import MatchupSubjectPicker from "../components/matchup/MatchupSubjectPicker.jsx
 import { cn } from "../utils/cn.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useRosters, useProjectionSummary, usePricedLine } from "../hooks/useProjections.js";
+import { useLeagueMeta } from "../hooks/useLeagues.js";
+import { Link } from "react-router-dom";
 import { priceLine, toHalfPoint } from "../utils/lines.js";
 import { useTrackBet } from "../hooks/useBets.js";
 
 const DEBOUNCE_MS = 400;
 
+/**
+ * Rosters and free-form projections exist only for NFL/NBA. Without this the
+ * roster hooks below fall through to the NFL endpoints for any other league -
+ * CFB would have listed NFL teams.
+ */
 export default function ProjectionPage({ league }) {
+  const meta = useLeagueMeta(league);
+  if (meta.isGameLines) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="Find a projection" />
+        <Card>
+          <EmptyState title={`${meta.name ?? meta.short_name} has game lines only`}
+                      description="Open a game from the Games tab for its spread, total and moneyline."
+                      action={<Link to="/games" className="text-sm font-medium text-accent-text hover:underline">Go to Games</Link>} />
+        </Card>
+      </div>
+    );
+  }
+  return <ProjectionFinder league={league} />;
+}
+
+function ProjectionFinder({ league }) {
   const { isAuthenticated } = useAuth();
 
   const [mode, setMode] = useState("player");

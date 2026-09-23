@@ -279,7 +279,10 @@ pipeline smoke test only. EPL/UCL comes next after CFB.
 | Frontend league switcher from `/leagues`; sport glyph fall-through fixed | Done |
 | First backtest result (NFL, 600 games) | Book beats model on spread (MAE 10.0 vs 10.9) and total (10.6 vs 11.5); model adds no information (slope ≈ 0); its side covers ~50% |
 | NFL game lines anchored on the posted line (`football/game_lines.py`) | Done: spread, total, team points, moneyline centre on the market; model shown as "our model"; probabilities from a normal around the market |
-| `/{league}/…` routes for schedule, roster, projections | Not started. Lands with CFB, whose screens use the generic game-lines routes |
+| CFB data: generic tables + CFBD seeder (sign-checked) | Done (`0d8fd12`) |
+| CFB model: opponent-adjusted ratings + backtest loader | Done (`103c351`). **Needs a real run** (below) |
+| CFB routes, settlement, linking, screens | Done. Behind `FIELDDAY_PREVIEW_LEAGUES=cfb` until the backtest is reviewed |
+| `/{league}/…` routes for NFL/NBA | Not started; they keep their routes (generic leagues use `/leagues/{id}/…`) | Lands with CFB, whose screens use the generic game-lines routes |
 
 | Step | What | Effort | Why here |
 |---|---|---|---|
@@ -317,3 +320,17 @@ knowing before investing six weeks.
 - The Odds API plans and coverage: [the-odds-api.com](https://the-odds-api.com/); usage cost (markets × regions, props per event): [v4 docs](https://the-odds-api.com/liveapi/guides/v4/)
 - MLB Stats API terms: [MLBAM copyright notice](http://gdx.mlb.com/components/copyright.txt); wrapper: [MLB-StatsAPI](https://github.com/toddrob99/MLB-StatsAPI)
 - pybaseball maintenance: [jldbc/pybaseball](https://github.com/jldbc/pybaseball)
+
+
+## CFB: how to try it, and how it goes live
+
+1. **Seed locally** (needs `CFBD_KEY` in your shell; about 15 calls):
+   `python database/cfb_seeder.py --full`. Every season must pass the spread
+   sign check or it stops with an error and stores nothing.
+2. **Backtest**: `python analysis/backtest_game_lines.py --league cfb`. Copy
+   the measured SDs into `gamelines/pricing.py` (CFB's are provisional).
+3. **Preview** the screens locally: start the API with
+   `FIELDDAY_PREVIEW_LEAGUES=cfb` and CFB appears in the league switcher.
+4. **Go live**: set `status="live"` on CFB in `backend/core/leagues.py`. The
+   daily refresh then runs `cfb:results` (already wired) and the switcher
+   shows CFB for everyone. Nothing else changes.

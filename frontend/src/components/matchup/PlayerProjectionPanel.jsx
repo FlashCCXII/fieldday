@@ -107,6 +107,7 @@ export default function PlayerProjectionPanel({
     opponent,
     isHome: Boolean(player?.is_home),
     enabled: open,
+    gameId,
   });
 
   // Lines on the ladder price instantly, so only an off-ladder typed value
@@ -121,6 +122,7 @@ export default function PlayerProjectionPanel({
     propType: selectedProp,
     line: priceLine(line, debouncedLine),
     direction,
+    gameId,
   });
 
   // Pre-fill with the fair line once it arrives. Markets without a ladder

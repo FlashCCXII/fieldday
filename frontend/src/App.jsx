@@ -1,6 +1,6 @@
 // src/App.jsx
 import React, { useCallback, useEffect, useState } from "react";
-import { BrowserRouter as Router, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter as Router, Navigate, Route, Routes, useParams } from "react-router-dom";
 
 import AppShell from "./components/layout/AppShell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -18,9 +18,20 @@ import DesignSystemPage from "./pages/DesignSystemPage.jsx";
 
 import { useAuth } from "./contexts/AuthContext.jsx";
 import { inSeasonLeague, initialLeague, rememberLeague } from "./utils/league.js";
-import { useLeagues } from "./hooks/useLeagues.js";
+import { useLeagueMeta, useLeagues } from "./hooks/useLeagues.js";
+import GameLinesPage from "./pages/GameLinesPage.jsx";
 
 const guarded = (el) => <ErrorBoundary>{el}</ErrorBoundary>;
+
+/**
+ * One game: rosters + props for NFL/NBA, game lines only for league-generic
+ * leagues (CFB). Chosen from the league's registry entry, not its name.
+ */
+function MatchupRoute() {
+  const { league } = useParams();
+  const { isGameLines } = useLeagueMeta(league);
+  return isGameLines ? <GameLinesPage /> : <MatchupPage />;
+}
 
 export default function App() {
   const { loading } = useAuth();
@@ -53,7 +64,7 @@ export default function App() {
           <Route path="/games" element={guarded(<MatchupsPage league={league} />)} />
           {/* Old paths kept so bookmarks and links still land somewhere real. */}
           <Route path="/matchups" element={<Navigate to="/games" replace />} />
-          <Route path="/matchups/:league/:gameId" element={guarded(<MatchupPage />)} />
+          <Route path="/matchups/:league/:gameId" element={guarded(<MatchupRoute />)} />
           <Route path="/picks" element={guarded(<TopPicksPage league={league} />)} />
           <Route path="/top-picks" element={<Navigate to="/picks" replace />} />
           <Route path="/projections" element={guarded(<ProjectionPage league={league} />)} />

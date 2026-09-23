@@ -6,11 +6,15 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../services/api.js";
+import { useLeagueMeta } from "./useLeagues.js";
 
 export function useSchedule(league, days = 8) {
+  // League-generic leagues (CFB) have their own route; NFL/NBA keep /schedule.
+  const { isGameLines } = useLeagueMeta(league);
   return useQuery({
-    queryKey: ["schedule", league, days],
-    queryFn: () => api.get(`/schedule?league=${league}&days=${days}`),
+    queryKey: ["schedule", league, days, isGameLines],
+    queryFn: () =>
+      api.get(isGameLines ? `/leagues/${league}/schedule?days=${days}` : `/schedule?league=${league}&days=${days}`),
     // Fixtures move rarely; refetching on every mount would be noise.
     staleTime: 10 * 60 * 1000,
   });
@@ -57,8 +61,10 @@ export function usePlayerSummary({ league, playerId, opponentTeamId, isHome, ena
  * screens doesn't refetch and short enough that a fresh seed shows up.
  */
 export function useTopPicks(league, { days = 8, limit = 25 } = {}) {
+  // Top Picks are player props; a game-lines-only league (CFB) has none.
+  const { hasPlayers } = useLeagueMeta(league);
   return useQuery({
-    enabled: Boolean(league),
+    enabled: Boolean(league && hasPlayers),
     queryKey: ["top-picks", league, days, limit],
     queryFn: () => api.get(`/top-picks?league=${league}&days=${days}&limit=${limit}`),
     staleTime: 10 * 60 * 1000,
