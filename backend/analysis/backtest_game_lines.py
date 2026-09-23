@@ -206,7 +206,9 @@ def report(lines: List[GameLine], out=print):
     out("=== Spread of results around the book's number ===")
     out("  (the SDs football/game_lines.py prices market-anchored probabilities with)")
     out(f"  margin {sds['margin']:.2f}   total {sds['total']:.2f}   team points {sds['team_points']:.2f}")
-    out("  in use: SD_MARGIN 12.5, SD_TOTAL 13.2, SD_TEAM_POINTS 9.1 - replace if these differ by >0.5")
+    from football import game_lines as gl
+    out(f"  in use: SD_MARGIN {gl.SD_MARGIN}, SD_TOTAL {gl.SD_TOTAL}, "
+        f"SD_TEAM_POINTS {gl.SD_TEAM_POINTS} - update if these drift by >0.5")
 
 
 def main():

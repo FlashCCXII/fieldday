@@ -19,10 +19,10 @@ no line exists.
 
 Distribution
 ------------
-Normal around the market number. Provisional SDs derived from the same
-backtest's book MAE (for a normal, sd = MAE * sqrt(pi/2) = 1.2533 * MAE):
-margin 10.01 -> 12.5, total 10.57 -> 13.2. The backtest now prints the
-measured residual SDs directly; replace these with those numbers.
+Normal around the market number, with SDs MEASURED as the spread of results
+around the book's number (analysis/backtest_game_lines.py, 600 games, 22 Sept
+2026): margin 12.68, total 13.46, team points 9.25 (vs the implied team
+total). Re-run the backtest each season and update if they drift.
 
 Known simplification: NFL margins cluster on 3 and 7, which a normal ignores,
 so a spread of exactly 3 is priced a little too smoothly either side. Fine for
@@ -37,12 +37,9 @@ from sqlalchemy.orm import Session
 from core.projection_math import as_likelihood, probability_ladder
 from football.models import NFLGame, NFLTeam
 
-SD_MARGIN = 12.5
-SD_TOTAL = 13.2
-# A team's points = (total + margin) / 2. With total and margin residuals
-# roughly uncorrelated, sd = sqrt(13.2^2 + 12.5^2) / 2 ~ 9.1. Derived, not
-# measured - the backtest prints the measured one.
-SD_TEAM_POINTS = 9.1
+SD_MARGIN = 12.68
+SD_TOTAL = 13.46
+SD_TEAM_POINTS = 9.25
 
 MARKETS = ("SPREAD", "COMBINED_SCORE", "MONEYLINE", "TEAM_POINTS")
 
