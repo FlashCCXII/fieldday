@@ -157,6 +157,8 @@ except cfb_seeder.SignCheckFailed:
 check("and nothing from that season was stored",
       db.query(LeagueGame).filter_by(season=2024).count(), 0)
 
+check("full backfill is 3 seasons back + current (NIL-era turnover)",
+      cfb_seeder.full_seasons(__import__("datetime").date(2026, 9, 22)), [2023, 2024, 2025, 2026])
 check("season naming: January belongs to last autumn",
       (cfb_seeder.current_season(__import__("datetime").date(2027, 1, 5)),
        cfb_seeder.current_season(__import__("datetime").date(2026, 9, 22))), (2026, 2026))

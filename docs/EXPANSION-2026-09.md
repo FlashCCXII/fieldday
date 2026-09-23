@@ -131,12 +131,13 @@ seeded, and that's the first measurement of the existing game lines.
 **Data: CollegeFootballData (CFBD).** Free key at 1,000 calls/month includes
 games, team stats, historical **betting lines** and advanced metrics.
 Opponent-adjusted metrics and weather start at **$1/month** (5,000 calls). A
-daily refresh is a handful of calls, and a 5-season backfill is dozens, so the
+daily refresh is a handful of calls, and a 4-season backfill is a dozen, so the
 free tier fits and $1 buys the adjusted metrics. Official Python client:
 `cfbd`.
 
 **Volume: agreed, not a concern.** ~130 FBS teams × ~12 games is ~850 FBS
-games (~1,700 team-games) a season. With FCS opponents and 5 seasons of history it's low tens of
+games (~1,700 team-games) a season. With FCS opponents and 4 seasons of history (3 back + current: NIL and the
+portal turn rosters over too fast for older seasons to mean much) it's low tens of
 thousands of rows.
 
 **Model: opponent-adjusted ratings, not recency averages.** This is the part
@@ -327,7 +328,9 @@ knowing before investing six weeks.
 1. **Seed locally** (needs `CFBD_KEY` in your shell; about 15 calls):
    `python database/cfb_seeder.py --full`. Every season must pass the spread
    sign check or it stops with an error and stores nothing.
-2. **Backtest**: `python analysis/backtest_game_lines.py --league cfb`. Copy
+2. **Backtest**: `python analysis/backtest_game_lines.py --league cfb`, and
+   again with `--prior-weight 0.2` and `--prior-weight 0.1` to test how much
+   last season should count in the NIL/portal era. Copy
    the measured SDs into `gamelines/pricing.py` (CFB's are provisional).
 3. **Preview** the screens locally: start the API with
    `FIELDDAY_PREVIEW_LEAGUES=cfb` and CFB appears in the league switcher.

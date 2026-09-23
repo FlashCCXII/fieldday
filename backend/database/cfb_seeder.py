@@ -4,7 +4,7 @@ Seed college football (FBS) teams, games and closing lines from CFBD into the
 league-generic tables (gamelines/models.py).
 
   python database/cfb_seeder.py              current season (the daily job)
-  python database/cfb_seeder.py --full       2021 through the current season
+  python database/cfb_seeder.py --full       the last SEASONS_BACK seasons + this one
   python database/cfb_seeder.py --season 2024
 
 Upserts on (league, ext_id) and never truncates: bets reference games by
@@ -29,7 +29,12 @@ from gamelines import cfb_source as src  # noqa: E402
 from gamelines.models import LeagueGame, LeagueTeam  # noqa: E402
 
 LEAGUE = "cfb"
-FIRST_SEASON = 2021
+# How far back history goes. Kept short on purpose: with NIL and the transfer
+# portal, rosters turn over far faster than they used to, so a team three
+# years ago says little about the team now. The rating model itself only
+# reads this season and last (gamelines/ratings.py); the extra seasons exist
+# so the backtest has enough games to test on.
+SEASONS_BACK = 3
 MIN_SIGN_CORRELATION = 0.2     # real closing lines sit around 0.6
 
 
@@ -41,6 +46,11 @@ def current_season(today: date = None) -> int:
     today = today or date.today()
     # The season is named for the autumn it starts in; bowls run into January.
     return today.year if today.month >= 7 else today.year - 1
+
+
+def full_seasons(today: date = None) -> list:
+    now = current_season(today)
+    return list(range(now - SEASONS_BACK, now + 1))
 
 
 def _upsert(db, model, key_fields: dict, values: dict):
@@ -121,7 +131,8 @@ def seed_season(db, client, season: int, log=print) -> dict:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--full", action="store_true", help=f"Seasons {FIRST_SEASON} to now.")
+    parser.add_argument("--full", action="store_true",
+                        help=f"The last {SEASONS_BACK} seasons plus the current one.")
     parser.add_argument("--season", type=int)
     args = parser.parse_args()
 
@@ -129,8 +140,7 @@ def main():
     run_migrations(engine)
 
     now = current_season()
-    seasons = ([args.season] if args.season
-               else list(range(FIRST_SEASON, now + 1)) if args.full else [now])
+    seasons = [args.season] if args.season else full_seasons() if args.full else [now]
     client = src.CFBDClient()
     db = SessionLocal()
     print(f"CFB seed: seasons {seasons}")

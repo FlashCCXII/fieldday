@@ -252,7 +252,15 @@ def main():
     parser.add_argument("--league", default="nfl", choices=sorted(LOADERS))
     parser.add_argument("--games", type=int, default=600)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--prior-weight", type=float, default=None,
+                        help="CFB: weight on last season's games (gamelines/ratings.py "
+                             "PRIOR_SEASON_WEIGHT, default 0.35). NIL and the portal turn "
+                             "rosters over fast - compare e.g. 0.35 vs 0.2 vs 0.1.")
     args = parser.parse_args()
+    if args.prior_weight is not None:
+        from gamelines import ratings
+        ratings.PRIOR_SEASON_WEIGHT = args.prior_weight
+        print(f"prior-season weight: {args.prior_weight}")
 
     from database.db_updater import SessionLocal
     db = SessionLocal()
