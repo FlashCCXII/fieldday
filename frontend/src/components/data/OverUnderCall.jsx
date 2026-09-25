@@ -17,6 +17,7 @@ import React from "react";
 import { ArrowDown, ArrowUp, Minus } from "lucide-react";
 
 import { cn } from "../../utils/cn.js";
+import { bookFromMargin, formatBookSpread, isSpread } from "../../utils/spread.js";
 
 // Direction colours (teal over, orange under), NOT outcome green/red: an
 // under isn't "bad", and colouring it red said so before the model had spoken.
@@ -67,7 +68,8 @@ function Side({ label, probability, Icon, selected, favoured, side }) {
  *                   the ladder sends both, each rounded the server's way)
  * @param selected   the side the user has chosen ("OVER" | "UNDER")
  */
-export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn, selected }) {
+export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn, selected, market, subjectName }) {
+  const spread = isSpread(market);
   if (line === null || line === undefined || line === "" || Number.isNaN(Number(line))) {
     return (
       <div className="rounded-lg border border-dashed border-line px-4 py-3 text-sm text-subtle">
@@ -77,7 +79,9 @@ export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn
   }
 
   const numericLine = Number(line);
-  const edge = projected - numericLine;
+  // For spreads `line` is book style and `projected` a margin: compare like
+  // with like (a book -7 is a margin of +7).
+  const edge = projected - (spread ? -numericLine : numericLine);
   const pUnder = pUnderIn ?? (pOver == null ? null : 100 - pOver);
 
   // Which side the model leans is decided by the PROBABILITY, not by whether
@@ -120,7 +124,7 @@ export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn
     <div className="space-y-2">
       <div className="flex gap-2.5">
         <Side
-          label={`Over ${numericLine}`}
+          label={spread ? `${subjectName ?? "Team"} ${formatBookSpread(numericLine)} covers` : `Over ${numericLine}`}
           probability={pOver}
           Icon={ArrowUp}
           side="OVER"
@@ -128,7 +132,7 @@ export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn
           favoured={favoured === "OVER"}
         />
         <Side
-          label={`Under ${numericLine}`}
+          label={spread ? "Doesn't cover" : `Under ${numericLine}`}
           probability={pUnder}
           Icon={ArrowDown}
           side="UNDER"
@@ -137,6 +141,11 @@ export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn
         />
       </div>
 
+      {spread ? (
+        <p className="tnum px-1 text-xs text-muted">
+          Expected: {subjectName ?? "this team"} {formatBookSpread(bookFromMargin(projected))}
+        </p>
+      ) : (
       <p className="tnum flex items-center gap-1.5 px-1 text-xs text-muted">
         {onTheLine ? (
           <>
@@ -157,6 +166,7 @@ export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn
           </>
         )}
       </p>
+      )}
     </div>
   );
 }

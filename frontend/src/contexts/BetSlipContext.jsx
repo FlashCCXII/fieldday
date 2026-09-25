@@ -75,6 +75,23 @@ export function pruneSelections(selections, now = Date.now()) {
   return kept;
 }
 
+// Spread selections saved before 24 Sept 2026 hold a MARGIN (+7 = wins by 7);
+// the slip now holds spreads book style (-7 = favoured by 7) and converts on
+// submit. Flip the old ones once, and mark every spread with its basis.
+function migrateSpreads(selections) {
+  const out = {};
+  for (const [key, s] of Object.entries(selections)) {
+    if (String(s?.prop).toUpperCase() === "SPREAD" && s.lineBasis !== "book") {
+      const n = Number(s.line);
+      out[key] = { ...s, lineBasis: "book",
+                   line: s.line === "" || Number.isNaN(n) ? s.line : String(n === 0 ? 0 : -n) };
+    } else {
+      out[key] = s;
+    }
+  }
+  return out;
+}
+
 function readStored() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -83,7 +100,7 @@ function readStored() {
     // Anything that isn't a plain object is a different version's data or a
     // corrupted write. Starting empty beats crashing on load.
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return pruneSelections(parsed);
+    return migrateSpreads(pruneSelections(parsed));
   } catch {
     // Safari in private mode throws on localStorage access, and a malformed
     // JSON blob shouldn't take the app down. An empty slip is a safe default.
@@ -107,7 +124,10 @@ export function BetSlipProvider({ children }) {
     const key = selectionKey(selection);
     setSelections((current) => ({
       ...current,
-      [key]: { ...selection, key, addedAt: Date.now() },
+      [key]: {
+        ...selection, key, addedAt: Date.now(),
+        ...(String(selection.prop).toUpperCase() === "SPREAD" ? { lineBasis: "book" } : {}),
+      },
     }));
     return key;
   }, []);

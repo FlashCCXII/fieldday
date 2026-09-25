@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useTrackBets } from "./useBets.js";
+import { toApiLine } from "../utils/spread.js";
 
 /** One slip selection -> one /bets payload. Exported for tests and reuse. */
 // The bets table's legacy `sport` enum, from a league's sport.
@@ -23,7 +24,7 @@ export function toBetPayload(s) {
       sport: SPORT_ENUM[s.sport] ?? "FOOTBALL",
       league: s.league,
       prop_type: s.prop,
-      line: Number(s.line),
+      line: Number(toApiLine(s.prop, s.line)),
       direction: s.direction,
       is_home: s.isHome,
       opponent_team_id: s.opponentTeamId,
@@ -35,7 +36,8 @@ export function toBetPayload(s) {
   return {
     sport: isNba ? "BASKETBALL" : "FOOTBALL",
     prop_type: s.prop,
-    line: Number(s.line),
+    // Spreads sit in the slip book style; the API wants a margin.
+    line: Number(toApiLine(s.prop, s.line)),
     direction: s.direction,
     is_home: s.isHome,
     opponent_team_id: s.opponentTeamId,

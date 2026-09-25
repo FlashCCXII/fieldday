@@ -25,6 +25,7 @@ import { useRosters, useProjectionSummary, usePricedLine } from "../hooks/usePro
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { Link } from "react-router-dom";
 import { priceLine, toHalfPoint } from "../utils/lines.js";
+import { bookFromMargin, isSpread, toApiLine } from "../utils/spread.js";
 import { useTrackBet } from "../hooks/useBets.js";
 
 const DEBOUNCE_MS = 400;
@@ -149,7 +150,8 @@ function ProjectionFinder({ league }) {
     if (!awaitingFairLine || !detail.fresh) return;
     setAwaitingFairLine(false);
     if (detail.fairLine != null) setLine(String(detail.fairLine));
-    else setLine((cur) => cur || toHalfPoint(detail.data?.projected_stat));
+    else setLine((cur) => cur || toHalfPoint(isSpread(selectedProp)
+      ? bookFromMargin(detail.data?.projected_stat) : detail.data?.projected_stat));
   }, [awaitingFairLine, detail.fresh, detail.fairLine, detail.data]);
 
   const handleModeChange = (nextMode) => {
@@ -211,7 +213,8 @@ function ProjectionFinder({ league }) {
     const payload = {
       sport: league === "nba" ? "BASKETBALL" : "FOOTBALL",
       prop_type: selectedProp,
-      line: parseFloat(line),
+      // Spreads are typed book style; the API wants a margin (utils/spread.js).
+      line: parseFloat(toApiLine(selectedProp, line)),
       direction: betDirection,
       opponent_team_id: opponent.id,
       is_home: isHome,

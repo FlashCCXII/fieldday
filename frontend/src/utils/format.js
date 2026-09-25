@@ -3,6 +3,8 @@
 // Single place for number presentation. Previously formatting was inlined in
 // two components with ad-hoc Math.round(x * 10) / 10 calls.
 
+import { bookFromMargin, formatBookSpread } from "./spread.js";
+
 export function formatNumber(value, decimals = 1) {
   if (value === null || value === undefined || value === "") return "—";
   const num = Number(value);
@@ -22,7 +24,9 @@ export function formatStatValue(statKey, value) {
   // A zero spread or combined score means "not computed", not a real 0.
   if (num === 0 && (statKey === "COMBINED_SCORE" || statKey === "SPREAD")) return "—";
 
-  if (statKey === "SPREAD") return num > 0 ? `+${num.toFixed(1)}` : num.toFixed(1);
+  // Spread values from the API are margins; people read book style (-7 =
+  // favoured). See utils/spread.js.
+  if (statKey === "SPREAD") return formatBookSpread(bookFromMargin(num));
 
   // Rate markets carry a unit. Without the sign a projected 64.2 sits in the
   // same grid as 64.2 rushing yards and reads as a count.

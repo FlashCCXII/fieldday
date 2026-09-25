@@ -12,7 +12,7 @@ import { cn } from "../../utils/cn.js";
 /**
  * "▲ O 52.5 · 62%". `line` and `probability` are optional; `short` uses O/U.
  */
-export default function DirectionTag({ direction, line, probability, short = true, size = "sm", className }) {
+export default function DirectionTag({ direction, line, probability, short = true, size = "sm", labels, className }) {
   const d = DIRECTION[direction] || DIRECTION.OVER;
   const c = DIRECTION_CLASSES[direction] || DIRECTION_CLASSES.OVER;
   const Icon = d.icon;
@@ -27,7 +27,7 @@ export default function DirectionTag({ direction, line, probability, short = tru
     >
       <Icon className={size === "lg" ? "h-4 w-4" : "h-3 w-3"} aria-hidden="true" />
       <span>
-        {short ? d.short : d.label}
+        {labels ? labels[short ? `${direction}_SHORT` : direction] ?? d.label : short ? d.short : d.label}
         {line != null ? ` ${line}` : ""}
       </span>
       {probability != null ? <span className="opacity-80">· {Math.round(probability)}%</span> : null}
@@ -36,7 +36,7 @@ export default function DirectionTag({ direction, line, probability, short = tru
 }
 
 /** Two-way Over/Under control, used by the overlay and the slip. */
-export function DirectionToggle({ value, onChange, size = "md", labelledBy }) {
+export function DirectionToggle({ value, onChange, size = "md", labelledBy, labels }) {
   return (
     <div
       role="radiogroup"
@@ -62,7 +62,7 @@ export function DirectionToggle({ value, onChange, size = "md", labelledBy }) {
             )}
           >
             <Icon className={size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5"} aria-hidden="true" />
-            {size === "sm" ? d.short : d.label}
+            {labels ? labels[size === "sm" ? `${side}_SHORT` : side] : size === "sm" ? d.short : d.label}
           </button>
         );
       })}

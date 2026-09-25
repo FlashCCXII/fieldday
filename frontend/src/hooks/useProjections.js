@@ -8,6 +8,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../services/api.js";
 import { describeLikelihood, ladderLookup } from "../utils/lines.js";
+import { bookFromMargin, isSpread, toApiLine } from "../utils/spread.js";
 import { useLeagueMeta } from "./useLeagues.js";
 
 const qs = (params) =>
@@ -103,7 +104,7 @@ export function useProjectionDetail({
             `/leagues/${league}/games/${gameId}/price?${qs({
               team_id: subject?.id,
               market: propType,
-              ...(numericLine ? { line: numericLine, direction } : {}),
+              ...(numericLine != null ? { line: numericLine, direction } : {}),
             })}`,
             {}
           )
@@ -113,7 +114,7 @@ export function useProjectionDetail({
               opponent_team_id: opponent?.id,
               prop_type: propType,
               is_home: isHome,
-              ...(numericLine ? { line: numericLine, direction } : {}),
+              ...(numericLine != null ? { line: numericLine, direction } : {}),
             })}`,
             // Params travel in the query string; the backend takes no JSON body here.
             {}
@@ -144,10 +145,15 @@ export function usePricedLine({
   enabled = true,
   gameId,
 }) {
-  const numericLine =
+  // `line` arrives as the user sees it (book style for spreads); the API and
+  // the ladder work in margin. utils/spread.js.
+  const spread = isSpread(propType);
+  const uiLine =
     line !== "" && line !== null && line !== undefined && !Number.isNaN(Number(line))
       ? Number(line)
       : null;
+  const apiLine = uiLine == null ? null : Number(toApiLine(propType, uiLine));
+  const numericLine = apiLine;
 
   const base = useProjectionDetail({
     league, mode, subject, opponent, isHome, propType,
@@ -179,17 +185,25 @@ export function usePricedLine({
   }
   const pct = numericLine == null ? null : direction === "UNDER" ? pUnder : pOver;
 
+  const rawFair = fresh ? base.data?.fair_line ?? null : null;
+  const fairLine = spread ? bookFromMargin(rawFair) : rawFair;
+  const conv = (v) => (spread ? bookFromMargin(v) : v ?? null);
   return {
     data: base.data,
     fresh,
-    fairLine: fresh ? base.data?.fair_line ?? null : null,
-    ladder,
-    numericLine,
+    // Everything below is in the user's terms (book style for spreads).
+    fairLine,
+    // Only the step and the empty-field starting point are read from this by
+    // the stepper, so the fair line is flipped to match the displayed line.
+    ladder: ladder && spread ? { ...ladder, fair_line: fairLine } : ladder,
+    numericLine: uiLine,
+    marketLine: fresh ? conv(base.data?.market_line) : null,
+    modelEstimate: fresh ? conv(base.data?.model_estimate) : null,
     pOver,
     pUnder,
     pct,
     pctText: describeLikelihood(pct),
-    pending: numericLine != null && pct == null && (base.isPending || priced.isFetching || priced.isPending),
+    pending: uiLine != null && pct == null && (base.isPending || priced.isFetching || priced.isPending),
     isLoading: base.isLoading,
     isError: base.isError || (needsRequest && priced.isError),
     error: base.error || priced.error,

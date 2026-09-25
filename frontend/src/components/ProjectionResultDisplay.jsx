@@ -14,6 +14,7 @@ import AvailabilityNotice from "./data/AvailabilityNotice";
 import { DirectionToggle } from "./data/DirectionTag.jsx";
 import LineStepper from "./data/LineStepper.jsx";
 import FairLine from "./data/FairLine.jsx";
+import { directionLabels, isSpread } from "../utils/spread.js";
 import ProjectionBreakdown from "./data/ProjectionBreakdown.jsx";
 import RecentGamesChart from "./data/RecentGamesChart.jsx";
 
@@ -25,14 +26,14 @@ const STAT_LABELS = {
       PASSING_YARDS: "Pass Yds",
       RUSHING_YARDS: "Rush Yds",
       COMBINED_SCORE: "Total",
-      SPREAD: "Margin",
+      SPREAD: "Spread",
       MONEYLINE: "Winner",
     },
     nba: {
       TEAM_POINTS: "Points",
       TEAM_REB: "Rebounds",
       TEAM_AST: "Assists",
-      SPREAD: "Margin",
+      SPREAD: "Spread",
       MONEYLINE: "Winner",
       COMBINED_SCORE: "Total",
     },
@@ -216,7 +217,7 @@ export default function ProjectionResultDisplay({
                   onUse={isLoggedIn ? setLine : undefined}
                   isCurrent={numericLineEntered && Number(line) === detailQuery.fairLine}
                   source={detailQuery.fresh ? detailData.line_source : null}
-                  modelEstimate={detailQuery.fresh ? detailData.model_estimate : null}
+                  modelEstimate={detailQuery.modelEstimate}
                 />
 
                 <AvailabilityNotice
@@ -234,7 +235,7 @@ export default function ProjectionResultDisplay({
                       {detailData.analysis?.winner_name ?? "—"}
                     </p>
                   </div>
-                ) : (
+                ) : isSpread(selectedProp) ? null : (
                   <RangeBar
                     label="Projection range"
                     lower={detailData.lower_bound}
@@ -298,21 +299,19 @@ export default function ProjectionResultDisplay({
                   <div className="border-t border-line pt-5">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                       {/*
-                        A spread is entered as a MARGIN, not the way a book
-                        quotes it. "+7.5" means this team wins by 8 or more;
-                        a negative number means they lose by that much. The
-                        two read opposite ways round (a book writes a
-                        favourite as -7.5); storing a margin is what lets
-                        spreads settle themselves, since OVER/UNDER then means
-                        what it means on every other market.
+                        A spread is entered the way a book quotes it: -7.5
+                        means this team is favoured by 7.5. It's converted to
+                        a margin only at the API boundary (utils/spread.js),
+                        which is what lets spreads settle like any other
+                        over/under.
                       */}
                       <div>
                         <p className="mb-1.5 text-sm font-medium text-muted">
-                          {selectedProp === "SPREAD" ? "Margin" : "Your line"}
+                          {selectedProp === "SPREAD" ? "Spread" : "Your line"}
                         </p>
                         <LineStepper
                           id="projection-line"
-                          label={selectedProp === "SPREAD" ? "Margin" : "Your line"}
+                          label={selectedProp === "SPREAD" ? "Spread" : "Your line"}
                           value={line}
                           onChange={setLine}
                           ladder={detailQuery.ladder}
@@ -320,10 +319,11 @@ export default function ProjectionResultDisplay({
                           invalid={line !== "" && Number.isNaN(Number(line))}
                         />
                         {selectedProp === "SPREAD" ? (
-                          <p className="mt-1 text-xs text-subtle">Positive means this team wins by that much</p>
+                          <p className="mt-1 text-xs text-subtle">Book style: −7 means favoured by 7</p>
                         ) : null}
                       </div>
-                      <DirectionToggle value={betDirection} onChange={setBetDirection} />
+                      <DirectionToggle value={betDirection} onChange={setBetDirection}
+                                       labels={directionLabels(selectedProp)} />
                     </div>
 
                     <Button

@@ -9,6 +9,7 @@ import PlayerAvatar from "../components/data/PlayerAvatar.jsx";
 import TeamBadge from "../components/data/TeamBadge.jsx";
 import StatusBadge from "../components/data/StatusBadge.jsx";
 import DirectionTag from "../components/data/DirectionTag.jsx";
+import { bookFromMargin, directionLabels, formatBookSpread, isSpread } from "../utils/spread.js";
 import SportIcon from "../components/brand/SportIcon.jsx";
 import { marketLabel, statIcon } from "../design/icons.js";
 import { formatDay } from "../utils/games.js";
@@ -65,7 +66,10 @@ function BetRow({ bet }) {
             <span className="truncate">{marketLabel(bet.prop_type)}</span>
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <DirectionTag direction={bet.direction} line={bet.line} />
+            {/* Stored spreads are margins; show them the way a book quotes them. */}
+            <DirectionTag direction={bet.direction}
+                          line={isSpread(bet.prop_type) ? formatBookSpread(bookFromMargin(bet.line)) : bet.line}
+                          labels={directionLabels(bet.prop_type)} />
             {bet.actual_value != null ? (
               <span className="tnum text-sm text-content">
                 <span className="text-subtle">→</span> {bet.actual_value}

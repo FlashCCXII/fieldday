@@ -21,6 +21,7 @@ import { useBetSlip } from "../../contexts/BetSlipContext.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { usePricedLine } from "../../hooks/useProjections.js";
 import LineStepper from "../data/LineStepper.jsx";
+import { directionLabels } from "../../utils/spread.js";
 import { useSubmitSlip } from "../../hooks/useSubmitSlip.js";
 import { marketLabel, statIcon } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
@@ -108,14 +109,14 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
       </div>
 
       <div className="mt-2.5 flex items-center justify-between gap-2 pl-[3.25rem]">
-        <DirectionToggle size="sm" value={selection.direction}
+        <DirectionToggle size="sm" value={selection.direction} labels={directionLabels(selection.prop)}
                          onChange={(direction) => onChange(selection.key, { direction })} />
         <div className="flex items-center gap-2">
           {fairLine != null && numericLine !== fairLine ? (
             <button type="button" onClick={() => onChange(selection.key, { line: String(fairLine) })}
                     className="tnum rounded px-1 text-2xs text-subtle hover:text-accent-text"
                     title="The line the model calls 50/50">
-              fair {fairLine}
+              fair {selection.prop === "SPREAD" && fairLine > 0 ? `+${fairLine}` : fairLine}
             </button>
           ) : null}
           <LineStepper

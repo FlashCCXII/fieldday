@@ -33,6 +33,10 @@ export default function ProjectionBreakdown({ market, steps, className }) {
   const final = steps[steps.length - 1];
   const middle = steps.slice(1, -1);
   const biggest = Math.max(0.1, ...middle.map((s) => Math.abs(s.delta || 0)));
+  // Spread steps are the team's expected MARGIN (+ = wins by), not a book
+  // line - formatStatValue would flip them to book style, so show them signed.
+  const spread = String(market || "").toUpperCase() === "SPREAD";
+  const fmt = (v) => (spread ? signed(v) : formatStatValue(market, v));
 
   return (
     <div className={className}>
@@ -40,7 +44,7 @@ export default function ProjectionBreakdown({ market, steps, className }) {
       <ol className="divide-y divide-line rounded-lg border border-line">
         <li className="flex items-baseline justify-between gap-3 px-3 py-2">
           <span className="text-sm text-muted">{start.label}</span>
-          <span className="type-stat-md text-content">{formatStatValue(market, start.value)}</span>
+          <span className="type-stat-md text-content">{fmt(start.value)}</span>
         </li>
         {middle.map((s) => {
           const share = Math.abs(s.delta || 0) / biggest;
@@ -74,9 +78,10 @@ export default function ProjectionBreakdown({ market, steps, className }) {
         })}
         <li className="flex items-baseline justify-between gap-3 bg-surface px-3 py-2">
           <span className="text-sm font-semibold text-content">{final.label}</span>
-          <span className="type-stat-md text-content">{formatStatValue(market, final.value)}</span>
+          <span className="type-stat-md text-content">{fmt(final.value)}</span>
         </li>
       </ol>
+      {spread ? <p className="mt-1.5 text-2xs text-subtle">Expected winning margin: +7 means wins by 7 (a book writes that as −7).</p> : null}
     </div>
   );
 }

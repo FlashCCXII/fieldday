@@ -32,6 +32,7 @@ import TeamBadge from "../data/TeamBadge.jsx";
 import { DirectionToggle } from "../data/DirectionTag.jsx";
 import LineStepper from "../data/LineStepper.jsx";
 import FairLine from "../data/FairLine.jsx";
+import { bookFromMargin, directionLabels, formatBookSpread, isSpread } from "../../utils/spread.js";
 import ProjectionBreakdown from "../data/ProjectionBreakdown.jsx";
 import RecentGamesChart from "../data/RecentGamesChart.jsx";
 import { DIRECTION, marketLabel } from "../../design/icons.js";
@@ -131,7 +132,8 @@ export default function PlayerProjectionPanel({
     if (!awaitingFairLine || !priced.fresh) return;
     setAwaitingFairLine(false);
     if (priced.fairLine != null) setLine(String(priced.fairLine));
-    else setLine((cur) => cur || toHalfPoint(priced.data?.projected_stat));
+    else setLine((cur) => cur || toHalfPoint(isSpread(selectedProp)
+      ? bookFromMargin(priced.data?.projected_stat) : priced.data?.projected_stat));
   }, [awaitingFairLine, priced.fresh, priced.fairLine, priced.data]);
 
   if (!player || !matchup) return null;
@@ -261,7 +263,7 @@ export default function PlayerProjectionPanel({
               onUse={setLine}
               isCurrent={numericLine === priced.fairLine}
               source={priced.fresh ? detailData?.line_source : null}
-              modelEstimate={priced.fresh ? detailData?.model_estimate : null}
+              modelEstimate={priced.modelEstimate}
             />
 
             <div>
@@ -275,9 +277,11 @@ export default function PlayerProjectionPanel({
                   value={line}
                   onChange={setLine}
                   ladder={priced.ladder}
+                  allowNegative={isSpread(selectedProp)}
                   invalid={line !== "" && numericLine == null}
                 />
-                <DirectionToggle value={direction} onChange={setDirection} />
+                <DirectionToggle value={direction} onChange={setDirection}
+                                 labels={directionLabels(selectedProp)} />
               </div>
             </div>
 
@@ -301,15 +305,19 @@ export default function PlayerProjectionPanel({
                   pOver={priced.pOver}
                   pUnder={priced.pUnder}
                   selected={direction}
+                  market={selectedProp}
+                  subjectName={player.name}
                 />
 
-                <RangeBar
+                {/* A margin range against a book-style line would read
+                    backwards, so spreads skip it. */}
+                {isSpread(selectedProp) ? null : <RangeBar
                   label="Boom / bust range"
                   lower={detailData.lower_bound}
                   upper={detailData.upper_bound}
                   projected={detailData.projected_stat}
                   line={numericLine}
-                />
+                />}
 
                 <RecentGamesChart games={detailData.recent_games} line={line} />
 
@@ -356,7 +364,9 @@ export default function PlayerProjectionPanel({
                     disabled={numericLine == null}
                     onClick={handleAdd}
                   >
-                    Add {DIRECTION[direction].label.toLowerCase()} {numericLine ?? "—"} to slip
+                    {isSpread(selectedProp)
+                      ? `Add ${player.name} ${numericLine == null ? "—" : formatBookSpread(numericLine)}${direction === "UNDER" ? " (doesn't cover)" : ""} to slip`
+                      : `Add ${DIRECTION[direction].label.toLowerCase()} ${numericLine ?? "—"} to slip`}
                   </Button>
                 )}
               </>

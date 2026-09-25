@@ -10,6 +10,7 @@
 
 import React from "react";
 import { formatStatValue } from "../../utils/format.js";
+import { formatBookSpread, isSpread } from "../../utils/spread.js";
 
 export default function FairLine({ market, fairLine, mean, onUse, isCurrent, source, modelEstimate }) {
   if (fairLine == null) return null;
@@ -22,12 +23,14 @@ export default function FairLine({ market, fairLine, mean, onUse, isCurrent, sou
     <div className="flex items-end justify-between gap-4 rounded-lg border border-line bg-surface px-4 py-3">
       <div>
         <p className="type-overline">{title}</p>
-        <p className="type-stat-xl text-content">{fairLine}</p>
+        <p className="type-stat-xl text-content">{isSpread(market) ? formatBookSpread(fairLine) : fairLine}</p>
         <p className="tnum text-xs text-muted">
           {isMarket ? (
             <>
               Posted line
-              {modelEstimate != null ? <> · our model: {formatStatValue(market, modelEstimate)}</> : null}
+              {modelEstimate != null ? (
+                <> · our model: {isSpread(market) ? formatBookSpread(modelEstimate) : formatStatValue(market, modelEstimate)}</>
+              ) : null}
             </>
           ) : source === "model" ? (
             <>No line posted yet - our model's number</>

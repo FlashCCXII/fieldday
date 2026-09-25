@@ -23,6 +23,7 @@ import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { api } from "../services/api.js";
 import { gameMeta } from "../utils/games.js";
 import { formatSpread } from "../utils/games.js";
+import { bookFromMargin, formatBookSpread } from "../utils/spread.js";
 
 function side(matchup, isHome) {
   return {
@@ -45,7 +46,7 @@ function SideCard({ subject, tiles, onOpen, count }) {
         <p className="type-title truncate group-hover:text-accent-text">{subject.name}</p>
         <p className="tnum type-meta">
           {subject.is_home ? "Home" : "Away"}
-          {spread != null ? <> · spread {spread > 0 ? `+${spread}` : spread === 0 ? "PK" : spread}</> : null}
+          {spread != null ? <> · {formatBookSpread(bookFromMargin(spread))}</> : null}
           {tiles?.TEAM_POINTS != null ? <> · {tiles.TEAM_POINTS} pts</> : null}
           {count ? <> · {count} in slip</> : null}
         </p>
