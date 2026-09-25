@@ -124,6 +124,36 @@ for idx in (0, len(L["over_pct"]) // 2, len(L["over_pct"]) - 1):
 check("a team not in the game can't be priced",
       client.post("/leagues/cfb/games/900/price?team_id=3&market=SPREAD").status_code, 404)
 
+# === 3b. Slate board ================================================================
+print("--- board ---")
+# More upcoming games with lines so every section has something to show.
+db.add(LeagueGame(id=902, league="cfb", ext_id="next3", season=2026, week=11,
+                  game_date=TODAY + timedelta(days=4), home_team_id=4, away_team_id=3,
+                  market_home_margin=-2.0, market_total=61.5))
+db.add(LeagueGame(id=903, league="cfb", ext_id="next4", season=2026, week=11,
+                  game_date=TODAY + timedelta(days=4), home_team_id=5, away_team_id=1,
+                  market_home_margin=-30.0, market_total=44.5))
+db.commit()
+b = client.get("/leagues/cfb/board").json()
+sec = {x["key"]: x for x in b["sections"]}
+check("board has its five sections", list(sec), ["upsets", "coin_flips", "shootouts", "grinders", "model_gaps"])
+check("counts only upcoming games", (b["games"], b["priced_games"]), (4, 3))
+ups = sec["upsets"]["items"]
+check("upset watch lists underdogs only", all(
+    (i["side"] == "away") == (i["game"]["spread_line"] > 0) for i in ups), True)
+check("best upset chance first (Vanderbilt +2 at home)", ups[0]["team_name"], "Vanderbilt")
+check("a 30-point dog isn't an upset candidate", any(i["team_name"] == "Furman" for i in ups), False)
+check("coin flips are spreads <= 3.5", [i["game"]["game_id"] for i in sec["coin_flips"]["items"]], [902])
+check("shootouts: highest total first", sec["shootouts"]["items"][0]["game"]["total_line"], 61.5)
+check("defensive battles: lowest total first", sec["grinders"]["items"][0]["game"]["total_line"], 44.5)
+check("model gaps say plainly they are not an edge", "Not a betting edge" in sec["model_gaps"]["blurb"], True)
+check("every item can open its game on the right side",
+      all(i["side"] in ("home", "away") and i["market"] for s_ in b["sections"] for i in s_["items"]), True)
+check("NFL has no board (legacy league)", client.get("/leagues/nfl/board").status_code, 404)
+# Keep the bet test below independent of these extra games.
+db.query(LeagueGame).filter(LeagueGame.id.in_([902, 903])).delete()
+db.commit()
+
 # === 4. A CFB bet, end to end ========================================================
 print("--- bet ---")
 payload = dict(sport="FOOTBALL", league="cfb", prop_type="SPREAD", line=3.5, direction="OVER",

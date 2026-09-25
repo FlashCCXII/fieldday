@@ -21,6 +21,7 @@ import PickCard from "../components/data/PickCard.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { useTopPicks } from "../hooks/useSchedule.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
+import SlateBoard from "../components/data/SlateBoard.jsx";
 
 export default function TopPicksPage({ league }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useTopPicks(league);
@@ -28,14 +29,13 @@ export default function TopPicksPage({ league }) {
   const picks = data || [];
 
   if (!meta.hasPlayers) {
-    // Top Picks are player props; this league has game lines only.
+    // Game-lines leagues (CFB) have no player props to rank; the slate board
+    // sorts the week's games instead (components/data/SlateBoard.jsx).
     return (
       <div className="space-y-4">
-        <PageHeader overline={meta.short_name} title="Top picks" />
-        <Card>
-          <EmptyState title={`${meta.name ?? meta.short_name} has game lines only`}
-                      description="Top picks are player props. Open a game from the Games tab for spreads, totals and moneylines." />
-        </Card>
+        <PageHeader overline={meta.short_name} title="Slate board"
+                    subtitle="The week's games sorted by upset chances, close spreads and totals - read off the posted lines." />
+        <SlateBoard league={league} />
       </div>
     );
   }

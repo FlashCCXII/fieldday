@@ -23,6 +23,7 @@ import DirectionTag from "../components/data/DirectionTag.jsx";
 import StatusBadge from "../components/data/StatusBadge.jsx";
 import { useSchedule, useTopPicks } from "../hooks/useSchedule.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
+import SlateBoard from "../components/data/SlateBoard.jsx";
 import { useBets } from "../hooks/useBets.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { marketLabel } from "../design/icons.js";
@@ -160,8 +161,10 @@ export default function HomePage({ league }) {
         </section>
 
         <section className="min-w-0 lg:order-1 lg:col-span-2">
-          <SectionHeader title="Top picks" to="/picks" linkLabel="See all" />
-          {picks.isLoading ? (
+          <SectionHeader title={meta.hasPlayers ? "Top picks" : "Slate board"} to="/picks" linkLabel="See all" />
+          {!meta.hasPlayers ? (
+            <SlateBoard league={league} perSection={3} sections={["upsets", "coin_flips"]} />
+          ) : picks.isLoading ? (
             <div className="grid grid-cols-[repeat(3,15rem)] gap-3 overflow-hidden sm:grid-cols-2 sm:overflow-visible lg:grid-cols-2 2xl:grid-cols-3">
               {Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-48 rounded-card" />)}
             </div>

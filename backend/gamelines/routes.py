@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from core import leagues
 from database.db_updater import SessionLocal
-from gamelines import engine
+from gamelines import board as slate_board, engine
 from gamelines.models import LeagueGame
 
 router = APIRouter()
@@ -67,3 +67,10 @@ def price(league: str, game_id: int, team_id: int, market: str,
     if out is None:
         raise HTTPException(404, "Can't price that market for this game.")
     return out
+
+
+@router.get("/leagues/{league}/board")
+def board(league: str, days: int = Query(8, ge=1, le=21), db: Session = Depends(_db)):
+    """The slate board (gamelines/board.py) - what game-lines leagues show
+    in place of Top Picks."""
+    return slate_board.board(db, _league(league), days)
