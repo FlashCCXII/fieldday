@@ -1,6 +1,8 @@
 fastapi
 uvicorn
-sqlalchemy
+# 2.1 made psycopg (v3) the default postgresql:// driver; we ship psycopg2.
+# Unpinned, a routine rebuild pulled 2.1.0 and the app died at import (24 Sept 2026).
+sqlalchemy>=2.0,<2.1
 psycopg2-binary
 numpy<2
 pandas>=1.0,<2.0
