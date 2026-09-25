@@ -1,9 +1,14 @@
 # main.py
 # Fully updated FastAPI server with basketball & football support
 
+import os
+# Before anything imports numpy (see the Dockerfile): one BLAS thread, so
+# OpenBLAS doesn't allocate per-core buffers for every core on the host.
+for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
 import json
 import sys
-import os
 from fastapi import FastAPI, Depends, HTTPException, status, Query, Header
 from sqlalchemy.orm import Session
 from typing import List, Optional

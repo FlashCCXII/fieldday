@@ -40,9 +40,17 @@ RUN npm run build
 # 3.11 specifically: nfl_data_py needs pandas<2, which has no wheels for 3.12+.
 FROM python:3.11-slim
 
+# One BLAS/OpenMP thread. numpy's OpenBLAS otherwise starts a thread - each
+# with its own buffers - per core it can SEE, which on a shared host is far
+# more than this container's slice; on a 512MB instance that is an OOM kill
+# (the CFB game page returned 502 after ~25s). The app's linear algebra is
+# small enough that one thread is also the fastest option.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=8000
+    PORT=8000 \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1
 
 WORKDIR /app
 

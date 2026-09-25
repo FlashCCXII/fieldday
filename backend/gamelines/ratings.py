@@ -89,49 +89,71 @@ def fit(games: List[GameResult], as_of: date, season: int,
     teams = sorted({g.home for g in use} | {g.away for g in use})
     idx = {t: i for i, t in enumerate(teams)}
     n = len(teams)
-    w = np.array([1.0 if g.season == season else PRIOR_SEASON_WEIGHT for g in use])
+    w = np.array([1.0 if g.season == season else PRIOR_SEASON_WEIGHT for g in use], dtype=float)
+
+    # Normal equations are accumulated directly (A = X'WX, b = X'Wy) rather
+    # than building the dense design matrices: each game touches 3 (margin) or
+    # 4 (points) columns, so A is built in O(games) with no large arrays. The
+    # dense version allocated ~2,800 x 520 floats and leaned on BLAS; on the
+    # 512MB production instance that path died (a 502 after ~25s).
+    home = np.array([idx[g.home] for g in use])
+    away = np.array([idx[g.away] for g in use])
+    hfa_col = np.array([0.0 if g.neutral else 1.0 for g in use])
+    y = np.clip(np.array([g.home_pts - g.away_pts for g in use], dtype=float),
+                -MARGIN_CAP, MARGIN_CAP)
 
     # --- margin ratings + HFA ------------------------------------------------
-    X = np.zeros((len(use), n + 1))
-    y = np.zeros(len(use))
-    for k, g in enumerate(use):
-        X[k, idx[g.home]] = 1.0
-        X[k, idx[g.away]] = -1.0
-        X[k, n] = 0.0 if g.neutral else 1.0
-        y[k] = float(np.clip(g.home_pts - g.away_pts, -MARGIN_CAP, MARGIN_CAP))
+    # Row k: +1 at home, -1 at away, hfa at column n.
+    H = n
+    A = np.zeros((n + 1, n + 1))
+    bvec = np.zeros(n + 1)
+    np.add.at(A, (home, home), w)
+    np.add.at(A, (away, away), w)
+    np.add.at(A, (home, away), -w)
+    np.add.at(A, (away, home), -w)
+    np.add.at(A, (home, H), w * hfa_col)
+    np.add.at(A, (H, home), w * hfa_col)
+    np.add.at(A, (away, H), -w * hfa_col)
+    np.add.at(A, (H, away), -w * hfa_col)
+    A[H, H] += float(np.sum(w * hfa_col * hfa_col))
+    np.add.at(bvec, home, w * y)
+    np.add.at(bvec, away, -w * y)
+    bvec[H] += float(np.sum(w * hfa_col * y))
     prior_vec = np.array([priors.get(t, 0.0) for t in teams] + [0.0])
     penalty = np.full(n + 1, RIDGE)
-    penalty[n] = 0.0                       # HFA itself is not shrunk
-    beta = _ridge(X, y, w, penalty, prior_vec)
+    penalty[H] = 0.0                       # HFA itself is not shrunk
+    beta = np.linalg.solve(A + np.diag(penalty), bvec + penalty * prior_vec)
     margin = {t: float(beta[idx[t]]) for t in teams}
-    hfa = float(beta[n])
+    hfa = float(beta[H])
 
     # --- points: offence / defence + HFA -------------------------------------
-    rows = []
-    for g in use:
-        wt = 1.0 if g.season == season else PRIOR_SEASON_WEIGHT
-        rows.append((g.home, g.away, g.home_pts, 0.0 if g.neutral else 1.0, wt))
-        rows.append((g.away, g.home, g.away_pts, 0.0 if g.neutral else -1.0, wt))
-    P = np.zeros((len(rows), 2 * n + 2))
-    yp = np.zeros(len(rows))
-    wp = np.zeros(len(rows))
-    for k, (team, opp, pts, home_sign, wt) in enumerate(rows):
-        P[k, 0] = 1.0                      # mu
-        P[k, 1 + idx[team]] = 1.0          # offence
-        P[k, 1 + n + idx[opp]] = 1.0       # defence (points allowed, + = worse)
-        P[k, 1 + 2 * n] = home_sign / 2    # home adds hfa/2, away subtracts
-        yp[k] = pts
-        wp[k] = wt
-    pen = np.full(2 * n + 2, RIDGE)
-    pen[0] = 0.0
-    pen[1 + 2 * n] = 0.0
+    # Two rows per game (home scoring, away scoring). Columns: mu (0),
+    # offence (1..n), defence (n+1..2n), home half-HFA (2n+1).
+    m = 2 * n + 2
+    team = np.concatenate([home, away])
+    opp = np.concatenate([away, home])
+    pts = np.array([g.home_pts for g in use] + [g.away_pts for g in use], dtype=float)
+    hs = np.concatenate([hfa_col, -hfa_col]) / 2      # home adds hfa/2, away subtracts
+    wp = np.concatenate([w, w])
+    off_c, def_c, MU, HP = 1 + team, 1 + n + opp, 0, 2 * n + 1
+    Ap = np.zeros((m, m))
+    bp_vec = np.zeros(m)
+    cols = [(np.full(len(team), MU), np.ones(len(team))), (off_c, np.ones(len(team))),
+            (def_c, np.ones(len(team))), (np.full(len(team), HP), hs)]
+    for ci, vi in cols:
+        for cj, vj in cols:
+            np.add.at(Ap, (ci, cj), wp * vi * vj)
+        np.add.at(bp_vec, ci, wp * vi * pts)
+    pen = np.full(m, RIDGE)
+    pen[MU] = 0.0
+    pen[HP] = 0.0
     # FCS priors split between worse offence and worse defence.
-    pprior = np.zeros(2 * n + 2)
+    pprior = np.zeros(m)
     for t in teams:
         p = priors.get(t, 0.0)
         pprior[1 + idx[t]] = p / 2
         pprior[1 + n + idx[t]] = -p / 2
-    bp = _ridge(P, yp, wp, pen, pprior)
+    bp = np.linalg.solve(Ap + np.diag(pen), bp_vec + pen * pprior)
     off = {t: float(bp[1 + idx[t]]) for t in teams}
     deff = {t: float(bp[1 + n + idx[t]]) for t in teams}
 
