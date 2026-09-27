@@ -960,7 +960,9 @@ def main():
                 def subset(result, _flags=early_exit_flags):
                     snaps = [g.get("snaps") for g in result.get("recent_games") or []]
                     return any(_flags(snaps, 0.5))
-            if subset:
+            if args.only_after_exit:
+                print("  (restricted to players with a game cut short in their window)")
+            elif subset:
                 print("  (restricted to players who changed team or workload)")
 
             results = []
