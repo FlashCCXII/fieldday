@@ -19,6 +19,7 @@
  * report" - NOT "confirmed healthy". The component stays silent rather than
  * claiming the stronger thing.
  */
+import React from "react";
 export default function AvailabilityNotice({ status, multiplier, className = "" }) {
   if (!status) return null;
 

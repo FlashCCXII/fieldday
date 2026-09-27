@@ -30,6 +30,11 @@ export default defineConfig([
       // `icon: Icon` rendered as <Icon />) are reported as unused variables.
       'react/jsx-uses-vars': 'error',
       'react/jsx-uses-react': 'error',
+      // This build compiles JSX to React.createElement (no automatic runtime),
+      // so a file with JSX and no `import React` builds fine and then crashes
+      // with "React is not defined" when it renders - AvailabilityNotice did,
+      // only for players on the injury report (Sept 2026).
+      'react/react-in-jsx-scope': 'error',
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]', argsIgnorePattern: '^_' }],
     },
   },
