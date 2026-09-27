@@ -63,10 +63,12 @@ check("Dobbins on his current team",
       new[new.player_id == "DOBBINS"].team.iloc[0], "DEN")
 check("a player whose last season is older still resolves",
       new[new.player_id == "RETIRED"].team.iloc[0], "CHI")
-check("season column dropped", "season" in new.columns, False)
+check("season kept as roster_season", ("season" in new.columns, "roster_season" in new.columns), (False, True))
+check("a retired player's roster_season is his last one",
+      int(new[new.player_id == "RETIRED"].roster_season.iloc[0]), 2024)
 check("extra source columns dropped", "jersey_number" in new.columns, False)
 check("kept columns are what to_sql expects",
-      sorted(new.columns.tolist()), ["player_id", "player_name", "position", "team"])
+      sorted(new.columns.tolist()), ["player_id", "player_name", "position", "roster_season", "team"])
 
 print("--- order independence ---")
 # nflverse has changed row ordering before. The result must come from the
@@ -84,6 +86,35 @@ check("descending input gives the same answer",
       dedupe_to_latest_season(descending)
       .sort_values("player_id").team.tolist(),
       new.sort_values("player_id").team.tolist())
+
+# --- Weekly overlay: currency and status ------------------------------------------
+from database import data_seeder  # noqa: E402
+
+weekly = pd.DataFrame({
+    "season": [2026] * 5,
+    "week":   [3, 3, 3, 3, 3],
+    "player_id": ["LIKELY", "DOBBINS", "DOBBINS", "CUTME", "IRGUY"],
+    "team":   ["NYG", "BUF", "DEN", "KC", "DEN"],
+    # Dobbins cut by Buffalo and on Denver's roster the same week.
+    "status": ["ACT", "CUT", "ACT", "CUT", "RES"],
+})
+sys.modules["nfl_data_py"].import_weekly_rosters = lambda seasons: weekly
+data_seeder.nfl = sys.modules["nfl_data_py"]
+players = pd.DataFrame({
+    "id": ["LIKELY", "DOBBINS", "RETIRED", "CUTME", "IRGUY"],
+    "display_name": list("abcde"), "position": ["TE", "RB", "QB", "WR", "WR"],
+    "team_abbr": ["BAL", "BAL", "CHI", "KC", "DEN"],
+    "roster_season": [2025, 2025, 2024, 2026, 2026],
+})
+out = data_seeder._apply_current_rosters(players, 2026).set_index("id")
+check("same-week cut + signing: the signing wins",
+      (out.loc["DOBBINS", "team_abbr"], out.loc["DOBBINS", "roster_status"]), ("DEN", "ACT"))
+check("on this season's weekly roster -> roster_season is this season",
+      int(out.loc["LIKELY", "roster_season"]), 2026)
+check("absent from the weekly roster: season and status untouched",
+      (int(out.loc["RETIRED", "roster_season"]), out.loc["RETIRED", "roster_status"]), (2024, None))
+check("cut and IR statuses recorded", (out.loc["CUTME", "roster_status"], out.loc["IRGUY", "roster_status"]),
+      ("CUT", "RES"))
 
 print(f"\n{'='*60}")
 for name, got, want in FAIL:

@@ -63,6 +63,8 @@ ADDITIVE_COLUMNS = [
     ("nfl_teams", "team_logo_wikipedia", "VARCHAR"),
     ("nfl_teams", "team_logo_espn", "VARCHAR"),
     ("nfl_players", "headshot_url", "VARCHAR"),
+    ("nfl_players", "roster_season", "INTEGER"),
+    ("nfl_players", "roster_status", "VARCHAR"),
     ("nfl_games", "kickoff_time", "VARCHAR"),
     ("basketball_teams", "color", "VARCHAR"),
     ("basketball_teams", "alternate_color", "VARCHAR"),

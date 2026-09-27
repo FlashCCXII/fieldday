@@ -16,6 +16,7 @@ from datetime import datetime
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from database.base import Base
+from football.roster import DEPARTED_STATUSES  # not-playing weekly statuses
 from database.upsert import upsert_dataframe
 from database.schema_migrations import run_migrations
 from football.models import (
@@ -234,11 +235,16 @@ def dedupe_to_latest_season(rosters_df):
     cols = ['season', 'player_id', 'player_name', 'position', 'team']
     if 'headshot_url' in rosters_df.columns:
         cols.append('headshot_url')
+    # The season is KEPT, as roster_season: "Cleveland, 2021" and "Cleveland,
+    # now" are different answers, and only the second belongs on a matchup
+    # screen. A retired player keeps his last team here (his old games still
+    # feed backtests and bet history) but the roster endpoint hides him because
+    # his roster_season is behind the current one - see main.nfl_roster.
     return (
         rosters_df[cols]
         .sort_values('season')
         .drop_duplicates(subset=['player_id'], keep='last')
-        .drop(columns=['season'])
+        .rename(columns={'season': 'roster_season'})
         .reset_index(drop=True)
     )
 
@@ -327,10 +333,16 @@ def _apply_current_rosters(players_df, season):
         print(f"  (weekly roster for {season} unusable - using the seasonal snapshot)")
         return players_df
 
+    weekly = weekly.copy()
+    if 'status' not in weekly.columns:
+        weekly['status'] = None
+    # Within a week a player can appear twice (cut by one team, signed by
+    # another). Sort so the row that is still ON a roster wins the tie.
+    weekly['_departed'] = weekly['status'].astype(str).str.upper().isin(DEPARTED_STATUSES)
     latest = (
-        weekly.sort_values('week')
-        .drop_duplicates(subset=['player_id'], keep='last')[['player_id', 'team']]
-        .rename(columns={'player_id': 'id', 'team': '_current_team'})
+        weekly.sort_values(['week', '_departed'], ascending=[True, False])
+        .drop_duplicates(subset=['player_id'], keep='last')[['player_id', 'team', 'status']]
+        .rename(columns={'player_id': 'id', 'team': '_current_team', 'status': '_status'})
     )
     latest['_current_team'] = latest['_current_team'].replace(TEAM_ABBR_MAP)
 
@@ -339,10 +351,20 @@ def _apply_current_rosters(players_df, season):
         merged['_current_team'].notna()
         & (merged['_current_team'] != merged['team_abbr'])
     ).sum()
+    on_weekly = merged['_current_team'].notna()
     merged['team_abbr'] = merged['_current_team'].fillna(merged['team_abbr'])
+    # Currency: on this season's weekly roster -> this season, with his
+    # status. Everyone else keeps the season of his last seasonal roster.
+    merged.loc[on_weekly, 'roster_season'] = season
+    merged['roster_status'] = merged['_status'].where(on_weekly, None)
+    # Whole seasons, not 2026.0 - the column is INTEGER.
+    merged['roster_season'] = merged['roster_season'].map(
+        lambda v: None if pd.isna(v) else int(v)).astype(object)
     _WEEKLY_ROSTERS_APPLIED = True
-    print(f"  Updated {moved:,} players to their week-{int(weekly['week'].max())} team.")
-    return merged.drop(columns=['_current_team'])
+    gone = int(merged['roster_status'].astype(str).str.upper().isin(DEPARTED_STATUSES).sum())
+    print(f"  Updated {moved:,} players to their week-{int(weekly['week'].max())} team; "
+          f"{gone:,} carry a not-playing status (cut/retired/IR...).")
+    return merged.drop(columns=['_current_team', '_status'])
 
 
 def reconcile_player_teams():

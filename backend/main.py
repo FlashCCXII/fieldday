@@ -34,6 +34,7 @@ from database.schema_migrations import run_migrations
 from basketball.models import Player, Team, Game, PlayerGameStats, TeamGameStats
 from basketball.projection_engine import get_player_projection, VALID_STATS as PLAYER_VALID_STATS
 from basketball.team_projection_engine import get_team_projection, VALID_STATS as TEAM_VALID_STATS
+import football.roster as nfl_roster_rules
 from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
 from football.projection_engine import (
     get_nfl_player_projection,
@@ -1053,17 +1054,25 @@ def get_matchup_roster(
     teams_by_abbr = {t.team_abbr: t for t in db.query(NFLTeam).all()}
     matchup = _nfl_matchup(game, teams_by_abbr)
 
+    # Only players on a roster NOW (football/roster.py). nfl_players spans five
+    # seasons, so filtering on team alone listed retired players - Philip
+    # Rivers as the Colts' QB1.
+    current_season = db.query(func.max(NFLPlayer.roster_season)).scalar()
+
     def nfl_roster(abbr: str, is_home: bool) -> List[RosterPlayer]:
         team = teams_by_abbr.get(abbr)
-        rows = (
-            db.query(NFLPlayer)
-            .filter(
-                NFLPlayer.team_abbr == abbr,
-                NFLPlayer.position.in_(NFL_PROP_POSITIONS),
+        rows = [
+            p for p in (
+                db.query(NFLPlayer)
+                .filter(
+                    NFLPlayer.team_abbr == abbr,
+                    NFLPlayer.position.in_(NFL_PROP_POSITIONS),
+                )
+                .order_by(NFLPlayer.position, NFLPlayer.display_name)
+                .all()
             )
-            .order_by(NFLPlayer.position, NFLPlayer.display_name)
-            .all()
-        )
+            if nfl_roster_rules.is_current(p.roster_season, p.roster_status, current_season)
+        ]
         players = [
             RosterPlayer(id=p.id, name=p.display_name, position=p.position,
                          team_id=getattr(team, "id", None), team_abbr=abbr,

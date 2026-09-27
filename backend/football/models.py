@@ -38,6 +38,11 @@ class NFLPlayer(Base):
     # From nflverse rosters. Points at NFL.com (sometimes ESPN) photos, so it is
     # only ever SERVED when SHOW_PLAYER_HEADSHOTS is on - see core/branding.py.
     headshot_url = Column(String)
+    # Roster currency (football/roster.py): the newest season he was on a
+    # roster, and his weekly status in it. Hides retired/cut/IR players from
+    # matchup rosters without deleting the rows their old games point at.
+    roster_season = Column(Integer)
+    roster_status = Column(String)
 
 class NFLGame(Base):
     __tablename__ = "nfl_games"
