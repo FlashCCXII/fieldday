@@ -29,6 +29,7 @@ from core.projection_math import (
     probability_ladder,
     combine_weights,
     decayed_mean,
+    early_exit_flags,
     decayed_weights,
     defense_factor,
     dispersion,
@@ -491,6 +492,16 @@ class NFLProjectionConfig:
     # Floor so a single unusual game is discounted, never erased.
     usage_floor: float = 0.25
 
+    # --- Games cut short (injury, ejection, benching) ----------------------
+    #
+    # A game where his snaps fell below early_exit_ratio x his median snaps is
+    # counted at early_exit_weight instead of full weight, and left out of the
+    # spread (sd). None = off. Off until --early-exit-sweep says otherwise:
+    # the NFL usage weighting above looked obviously right too and measured
+    # worse on calibration. core/projection_math.early_exit_flags.
+    early_exit_ratio: float | None = None
+    early_exit_weight: float = 0.0
+
     # --- Opposing defence -------------------------------------------------
     #
     # Fitted on 2,419 held-out NFL player-games (--defense-sweep):
@@ -818,7 +829,11 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     ]
 
     snaps = [getattr(s, "offense_snaps", None) for s in recent]
-    recent_snaps = [u for u in snaps[: config.usage_reference_games] if u]
+    early_exits = early_exit_flags(snaps, config.early_exit_ratio)
+    # A game he left early isn't evidence of a smaller role, so it doesn't
+    # define "current" workload either.
+    recent_snaps = [u for u, cut in list(zip(snaps, early_exits))[: config.usage_reference_games]
+                    if u and not cut]
     usage_reference = statistics.mean(recent_snaps) if recent_snaps else None
     pool_snaps = [u for u in snaps if u]
     # >1 means the player is playing more now than over the window as a whole.
@@ -831,7 +846,12 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         decayed_weights(len(recent), config.half_life),
         team_weights(same_team_flags, config.team_change_discount),
         usage_weights(snaps, usage_reference, config.usage_scale, config.usage_floor),
+        [config.early_exit_weight if cut else 1.0 for cut in early_exits],
     )
+    if weights and not any(w > 0 for w in weights):
+        # Every game flagged can't happen with a median reference, but a
+        # projection must never vanish because of this rule.
+        weights = [1.0] * len(weights)
 
     baseline = weighted_mean(recent_values, weights)
     if baseline is None:
@@ -846,18 +866,26 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         role_note = "earlier games for another team count less"
     elif usage_shift is not None and abs(usage_shift - 1.0) > 0.1:
         role_note = f"playing {'more' if usage_shift > 1 else 'less'} lately ({usage_shift:.0%} of his usual snaps)"
+    n_cut = sum(early_exits)
+    if n_cut:
+        cut_note = (f"{n_cut} game{'s' if n_cut > 1 else ''} cut short "
+                    f"(left early) counted at {config.early_exit_weight:.0%}")
+        role_note = f"{role_note}; {cut_note}" if role_note else cut_note
     wf.to("form", "Recent games weighted up", baseline, note=role_note)
 
     vs_opponent = _fetch_vs_opponent(
         db, player_id, opponent_abbr, player_abbr, config.opponent_games, as_of
     )
-    opp_values = [get(s) for s in vs_opponent]
+    # Games cut short are left out of the context samples too, or the 18-yard
+    # game would come back in through "history vs" and home/away.
+    cut_game_ids = {s.game_id for s, cut in zip(recent, early_exits) if cut}
+    opp_values = [get(s) for s in vs_opponent if s.game_id not in cut_game_ids]
 
     # Home/away resolved per game from the team the player was actually on,
     # so a trade no longer misattributes his history.
     location_values = [
         get(s) for s in recent
-        if s.game and (
+        if s.game_id not in cut_game_ids and s.game and (
             (s.game.home_team_abbr == team_for(s)) if is_home
             else (s.game.away_team_abbr == team_for(s))
         )
@@ -945,7 +973,9 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
                       else "Injury report", max(0.0, projected * availability_multiplier),
                       factor=availability_multiplier)
 
-    sd = dispersion(recent_values, fallback_mean=projected) * config.sd_inflation
+    # A partial game says nothing about how widely his FULL games vary.
+    full_values = [v for v, cut in zip(recent_values, early_exits) if not cut] or recent_values
+    sd = dispersion(full_values, fallback_mean=projected) * config.sd_inflation
     sd = cv_corrected_sd(sd, projected, config)
 
     home_values = [get(s) for s in recent if s.game and s.game.home_team_abbr == team_for(s)]
@@ -972,9 +1002,13 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
                              else s.game.home_team_abbr) if s.game else None,
                 "is_home": bool(s.game and s.game.home_team_abbr == team_for(s)),
                 "value": round(float(get(s)), 1),
+                # Left early; counted at early_exit_weight (config).
+                "cut_short": bool(cut),
+                "snaps": getattr(s, "offense_snaps", None),
             }
-            for s in recent
+            for s, cut in zip(recent, early_exits)
         ],
+        "early_exits": n_cut,
         # Surfaced so the backtest can slice on "did this player actually move
         # or change role", which is the only population these adjustments can
         # affect. Averaged over everyone they are diluted to nothing.

@@ -41,10 +41,12 @@ export default function RecentGamesChart({ games, line, className }) {
                 <div
                   className={cn(
                     "w-full max-w-[1.75rem] rounded-t",
-                    numericLine == null ? "bg-content/25" : cleared ? "bg-over/70" : "bg-under/60"
+                    numericLine == null ? "bg-content/25" : cleared ? "bg-over/70" : "bg-under/60",
+                    // Left early (injury etc.) - counted at reduced weight by the model.
+                    g.cut_short && "opacity-40 outline-dashed outline-1 outline-content/40"
                   )}
                   style={{ height: `${Math.max(2, (g.value / top) * 100)}%` }}
-                  title={`${g.date ?? ""} ${g.is_home ? "vs" : "@"} ${g.opponent ?? ""}: ${g.value}`}
+                  title={`${g.date ?? ""} ${g.is_home ? "vs" : "@"} ${g.opponent ?? ""}: ${g.value}${g.cut_short ? " (left early - counted less)" : ""}`}
                 />
               </div>
             );

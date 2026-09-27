@@ -55,7 +55,7 @@ from football.projection_engine import (  # noqa: E402
     NFLProjectionConfig,
     project_nfl_player_stat,
 )
-from core.projection_math import over_probability  # noqa: E402
+from core.projection_math import early_exit_flags, over_probability  # noqa: E402
 
 MIN_PRIOR_GAMES = 8
 
@@ -756,6 +756,16 @@ NFL_SWEEP = [
 # row below changes exactly one thing. Same discipline as NFL_CV_SWEEP, and
 # for the same reason: scored against the full NFL_SWEEP baseline the
 # bootstrap would be answering a question about decay and weights too.
+# Games cut short (injury, ejection, benching). Judge on --only-after-exit:
+# over everyone the rule touches ~1 projection in 10 and is diluted.
+NFL_EARLY_EXIT_SWEEP = [
+    ("off (live)", NFLProjectionConfig()),
+    ("<50% of median snaps, drop", NFLProjectionConfig(early_exit_ratio=0.5, early_exit_weight=0.0)),
+    ("<50% of median snaps, x0.25", NFLProjectionConfig(early_exit_ratio=0.5, early_exit_weight=0.25)),
+    ("<35% of median snaps, drop", NFLProjectionConfig(early_exit_ratio=0.35, early_exit_weight=0.0)),
+    ("<65% of median snaps, x0.25", NFLProjectionConfig(early_exit_ratio=0.65, early_exit_weight=0.25)),
+]
+
 NFL_ENVIRONMENT_SWEEP = [
     ("live config (wind on)", NFLProjectionConfig()),
     # Implied team total, at increasing weight, on top of the live config.
@@ -807,6 +817,7 @@ LEAGUES = {
     "nfl": dict(stats=NFL_VALID_PLAYER_STATS, sweep=NFL_SWEEP, role_sweep=ROLE_SWEEP_NFL,
                 defense_sweep=DEFENSE_SWEEP_NFL, cv_sweep=NFL_CV_SWEEP,
                 environment_sweep=NFL_ENVIRONMENT_SWEEP,
+                early_exit_sweep=NFL_EARLY_EXIT_SWEEP,
                 default=NFLProjectionConfig(),
                 project=project_nfl_player_stat, default_stat="RECEIVING_YARDS"),
 }
@@ -835,6 +846,11 @@ def main():
                         help="Isolate the game-environment layer (implied team "
                              "total, wind) against the CURRENT default. Needs a "
                              "reseed first - the columns arrive empty.")
+    parser.add_argument("--early-exit-sweep", action="store_true", dest="early_exit_sweep",
+                        help="Down-weight games the player left early (injury etc.).")
+    parser.add_argument("--only-after-exit", action="store_true", dest="only_after_exit",
+                        help="Score only projections whose window holds a game cut short "
+                             "(decided from snaps at as_of, not hindsight).")
     parser.add_argument("--cv-sweep", action="store_true", dest="cv_sweep",
                         help="Isolate the cv-dependent sd correction against "
                              "the CURRENT default, changing nothing else. The "
@@ -913,7 +929,12 @@ def main():
             stat_col = league["stats"][stat_key]
             print(f"\n=== {stat_key.upper()} ===")
 
-            if args.environment_sweep:
+            if getattr(args, "early_exit_sweep", False):
+                configs = league.get("early_exit_sweep")
+                if not configs:
+                    print("  (no early-exit sweep defined for this league)")
+                    continue
+            elif args.environment_sweep:
                 configs = league.get("environment_sweep")
                 if not configs:
                     print("  (no environment sweep defined for this league)")
@@ -933,6 +954,12 @@ def main():
                 configs = [("default", league["default"])]
 
             subset = is_role_affected if args.only_moved else None
+            if args.only_after_exit:
+                # Flag with a fixed rule so every config is scored on the SAME
+                # games - the live config (off) reports no early exits.
+                def subset(result, _flags=early_exit_flags):
+                    snaps = [g.get("snaps") for g in result.get("recent_games") or []]
+                    return any(_flags(snaps, 0.5))
             if subset:
                 print("  (restricted to players who changed team or workload)")
 

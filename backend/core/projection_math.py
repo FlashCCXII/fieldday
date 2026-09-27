@@ -169,6 +169,31 @@ def defense_factor(allowed_values, league_average, k: float = 4.0, weight: float
     return max(clip[0], min(clip[1], shrunk))
 
 
+def early_exit_flags(usages, ratio):
+    """
+    Which games were cut short - the player left early (injury, ejection,
+    benching) and his line reflects a fraction of a game, not a bad game.
+
+    A game counts as cut short when his snaps fall below `ratio` x his MEDIAN
+    snaps over the window. Median, not mean or "last 3", so the short game
+    can't drag its own reference down. Rows with no snap count are never
+    flagged (coverage is ~82%; missing is not zero). `ratio` None -> no flags.
+
+    Different from usage_weights: that fades games at a different ROLE (a
+    backup's 20-snap games once he starts). This catches one-off partial games
+    for a player whose role hasn't changed - Kyler Murray's 18-yard game when
+    he got hurt in the first quarter (Sept 2026).
+    """
+    if ratio is None or ratio <= 0:
+        return [False] * len(usages)
+    known = sorted(u for u in usages if u is not None and u > 0)
+    if len(known) < 3:
+        return [False] * len(usages)
+    mid = len(known) // 2
+    median = known[mid] if len(known) % 2 else (known[mid - 1] + known[mid]) / 2
+    return [u is not None and u > 0 and u < ratio * median for u in usages]
+
+
 def combine_weights(*weight_lists):
     """Element-wise product of several weight vectors."""
     lists = [w for w in weight_lists if w]
