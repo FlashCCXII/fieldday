@@ -149,6 +149,10 @@ class MatchupOut(BaseModel):
     # posted spread (the HOME team's expected margin: positive = home
     # favoured, per nflverse) and total.
     kickoff_time: Optional[str] = None
+    # Kickoff/tip-off as a UTC instant ("2026-09-28T00:20:00Z"), every league
+    # where the source gives a time. The client shows it in the VIEWER's
+    # timezone; kickoff_time above is Eastern wall-clock (core/clock.py).
+    start_at: Optional[str] = None
     spread_line: Optional[float] = None
     total_line: Optional[float] = None
 

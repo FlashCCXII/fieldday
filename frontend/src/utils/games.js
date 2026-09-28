@@ -19,9 +19,8 @@ export function formatDay(iso, withDate = false) {
 }
 
 /**
- * "8:15p" from nflverse's "20:15". The schedule publishes kickoff in US
- * Eastern and so does this - it's labelled ET where space allows rather than
- * converted, because the API gives no timezone to convert FROM with certainty.
+ * "8:15p" from an Eastern wall-clock "20:15". Only used when a game has no
+ * start_at instant; it's then labelled ET, since it isn't the viewer's time.
  */
 export function formatKickoff(time) {
   const m = /^(\d{1,2}):(\d{2})/.exec(time || "");
@@ -30,6 +29,59 @@ export function formatKickoff(time) {
   const suffix = h >= 12 ? "p" : "a";
   h = h % 12 || 12;
   return `${h}:${m[2]}${suffix}`;
+}
+
+// --- Kickoff in the VIEWER's timezone -----------------------------------------
+//
+// The API sends `start_at` as a UTC instant ("2026-09-28T00:20:00Z") wherever
+// the source has a kickoff time (backend core/clock.py). Date and time are
+// shown in the browser's own zone, so SNF reads "Sun 5:20p" in California and
+// "Sun 8:20p" in New York. Without start_at we fall back to the Eastern date
+// and time, marked ET.
+
+export function startDate(game) {
+  if (!game?.start_at) return null;
+  const d = new Date(game.start_at);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function clock12(d) {
+  let h = d.getHours();
+  const suffix = h >= 12 ? "p" : "a";
+  h = h % 12 || 12;
+  return `${h}:${String(d.getMinutes()).padStart(2, "0")}${suffix}`;
+}
+
+/** The viewer-local calendar date of a game ("2026-09-27"), for grouping. */
+export function localDayKey(game) {
+  const d = startDate(game);
+  if (!d) return game?.game_date ?? null;
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** "Sun 5:20p" (local), or "Sun 8:20p ET" when only the Eastern time is known. */
+export function formatStart(game, withDate = false) {
+  const d = startDate(game);
+  if (d) {
+    return `${d.toLocaleDateString(undefined, withDate ? DATE : DAY)} ${clock12(d)}`;
+  }
+  const kick = formatKickoff(game?.kickoff_time);
+  return [formatDay(game?.game_date, withDate), kick ? `${kick} ET` : null].filter(Boolean).join(" ");
+}
+
+// How long after kickoff a game is presumed still in progress. Past this and
+// still without a score, it's "result pending" (scores arrive with the data
+// refresh, not live).
+const LIVE_HOURS = { nfl: 4, cfb: 4.5, nba: 3 };
+
+/** "final" | "live" | "pending" | "upcoming". */
+export function gameStatus(game, now = new Date()) {
+  if (game?.is_final) return "final";
+  const d = startDate(game);
+  if (!d || now < d) return "upcoming";
+  const hours = LIVE_HOURS[game?.league] ?? 4;
+  return now - d < hours * 3600000 ? "live" : "pending";
 }
 
 /**
@@ -54,11 +106,13 @@ export function formatTotal(game) {
 
 /** Everything after the teams, in one line. Skips what the data lacks. */
 export function gameMeta(game, { withDate = false } = {}) {
-  if (game?.is_final) {
+  const status = gameStatus(game);
+  if (status === "final") {
     return `Final · ${game.away_score}–${game.home_score}`;
   }
-  const kick = formatKickoff(game?.kickoff_time);
-  const when = [formatDay(game?.game_date, withDate), kick].filter(Boolean).join(" ");
+  const when = status === "live" ? `Live · started ${clock12(startDate(game))}`
+    : status === "pending" ? "Result pending"
+    : formatStart(game, withDate);
   return [when, formatSpread(game), formatTotal(game)].filter(Boolean).join(" · ");
 }
 

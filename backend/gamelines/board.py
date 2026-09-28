@@ -18,12 +18,13 @@ it by things that are TRUE about the games, read off the posted lines:
 Win probabilities come from the same normal model the rest of the app prices
 with (gamelines/pricing.py), centred on the market line.
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from statistics import NormalDist
 from typing import List
 
 from sqlalchemy.orm import Session
 
+from core import clock
 from gamelines import engine, pricing
 from gamelines.models import LeagueGame
 
@@ -38,7 +39,8 @@ def _win_prob(league: str, home_margin: float) -> float:
 
 
 def board(db: Session, league: str, days: int = 8, today: date = None) -> dict:
-    today = today or date.today()
+    today = today or clock.sports_today()
+    now = datetime.now(timezone.utc)
     games = (db.query(LeagueGame)
              .filter(LeagueGame.league == league, LeagueGame.home_score.is_(None),
                      LeagueGame.game_date >= today,
@@ -54,6 +56,9 @@ def board(db: Session, league: str, days: int = 8, today: date = None) -> dict:
                 "side": "home" if team_id == g.home_team_id else "away",
                 "market": market, "headline": headline, "detail": detail, "value": value}
 
+    # Games under way are priced off pre-game lines - not what a live bettor
+    # needs - so the board drops them at kickoff (they stay on the schedule).
+    games = [g for g in games if not (g.start_time and clock.has_started(clock.iso_utc(g.start_time), now))]
     priced = [g for g in games if g.market_home_margin is not None and g.market_total is not None]
     upsets, flips, totals, gaps = [], [], [], []
     for g in priced:

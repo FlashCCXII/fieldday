@@ -16,6 +16,7 @@ import Combobox from "../ui/Combobox.jsx";
 import Spinner from "../ui/Spinner.jsx";
 import { useMatchupRoster, useSchedule } from "../../hooks/useSchedule.js";
 import { cn } from "../../utils/cn.js";
+import { formatStart, gameStatus } from "../../utils/games.js";
 
 function matchupLabel(m) {
   const away = m.away_team_abbr || m.away_team_name || "TBC";
@@ -24,16 +25,11 @@ function matchupLabel(m) {
 }
 
 function matchupHint(m) {
-  if (!m.game_date) return m.is_final ? "Final" : "";
-  const [y, mo, d] = m.game_date.split("-").map(Number);
-  // Built as a local date: `new Date("2026-09-14")` is parsed as UTC midnight
-  // and renders as the previous day in every US timezone.
-  const day = new Date(y, mo - 1, d).toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-  return m.is_final ? `${day} · Final` : day;
+  const status = gameStatus(m);
+  if (status === "final") return `${formatStart(m, true) || "Final"} · Final`;
+  if (status === "live") return "Live now";
+  if (status === "pending") return "Result pending";
+  return formatStart(m, true);
 }
 
 export default function MatchupSubjectPicker({

@@ -11,9 +11,10 @@ out), the model is the centre and says so (`line_source: "model"`).
 from datetime import date, timedelta
 from typing import List, Optional
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from core import branding
+from core import branding, clock
 from gamelines import data, pricing
 from gamelines.models import LeagueGame, LeagueTeam
 
@@ -34,7 +35,10 @@ def _teams(db: Session, ids) -> dict:
 def matchup(game: LeagueGame, teams: dict) -> dict:
     home, away = teams.get(game.home_team_id), teams.get(game.away_team_id)
     return {
-        "game_id": game.id, "league": game.league, "game_date": game.game_date,
+        "game_id": game.id, "league": game.league,
+        # Eastern date from the kickoff where there is one (rows seeded before
+        # the fix hold the UTC date until the next refresh).
+        "game_date": clock.et_date(game.start_time) or game.game_date,
         "season": game.season, "week": game.week,
         "home_team_id": game.home_team_id, "home_team_name": getattr(home, "name", None),
         "home_team_abbr": getattr(home, "abbr", None), "home_score": game.home_score,
@@ -42,7 +46,11 @@ def matchup(game: LeagueGame, teams: dict) -> dict:
         "away_team_abbr": getattr(away, "abbr", None), "away_score": game.away_score,
         "is_final": game.home_score is not None and game.away_score is not None,
         "home_brand": _brand(home), "away_brand": _brand(away),
-        "kickoff_time": game.start_time.strftime("%H:%M") if game.start_time else None,
+        # start_time is UTC. kickoff_time is Eastern wall clock (it was the UTC
+        # hour, so a noon ET kickoff read "4:00p"); start_at lets the client
+        # show the viewer's own zone. core/clock.py.
+        "kickoff_time": clock.now_et(game.start_time).strftime("%H:%M") if game.start_time else None,
+        "start_at": clock.iso_utc(game.start_time),
         # Same convention as the NFL's MatchupOut: HOME margin, positive =
         # home favoured.
         "spread_line": game.market_home_margin,
@@ -52,10 +60,12 @@ def matchup(game: LeagueGame, teams: dict) -> dict:
 
 def schedule(db: Session, league: str, days: int = 8, today: date = None) -> List[dict]:
     """Upcoming games in the window; else the most recent completed slate."""
-    today = today or date.today()
+    today = today or clock.sports_today()
     q = db.query(LeagueGame).filter(LeagueGame.league == league)
-    games = (q.filter(LeagueGame.game_date >= today,
-                      LeagueGame.game_date <= today + timedelta(days=days))
+    # Unfinished games stay listed a day past their date (live / 2H bets).
+    games = (q.filter(LeagueGame.game_date >= clock.listing_floor(today),
+                      LeagueGame.game_date <= today + timedelta(days=days),
+                      or_(LeagueGame.game_date >= today, LeagueGame.home_score.is_(None)))
              .order_by(LeagueGame.game_date, LeagueGame.start_time).all())
     if not games:
         # The next scheduled slate (a week from its first date) before the
@@ -83,7 +93,7 @@ def schedule(db: Session, league: str, days: int = 8, today: date = None) -> Lis
 def _model(db: Session, league: str, game: LeagueGame) -> Optional[dict]:
     # Rated as of the game's date: for a future game that's everything played
     # so far; for a past one, what the model knew beforehand.
-    r = data.fitted(db, league, min(game.game_date, date.today() + timedelta(days=1)), game.season)
+    r = data.fitted(db, league, min(game.game_date, clock.sports_today() + timedelta(days=1)), game.season)
     return r.predict(game.home_team_id, game.away_team_id, bool(game.neutral_site)) if r else None
 
 

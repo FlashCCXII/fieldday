@@ -34,6 +34,8 @@ import re
 from datetime import datetime
 from typing import Dict, Iterable, List, Optional
 
+from core import clock
+
 BASE_URL = "https://api.collegefootballdata.com"
 
 # Which book's line to store when several are posted. Consensus first; then
@@ -135,13 +137,21 @@ def parse_fbs_teams(rows: Iterable[dict]) -> Dict[str, dict]:
 
 def parse_game(g: dict) -> dict:
     start = _parse_dt(g.get("startDate"))
+    # startDate is UTC. The game's DATE is its US Eastern date - a 7:30pm ET
+    # Saturday kickoff is 23:30 UTC, but 8pm ET is already Sunday in UTC, and
+    # reading the UTC date filed every Saturday night game under Sunday.
+    game_date = clock.et_date(start)
+    if g.get("startTimeTBD"):
+        # Kickoff not set yet; CFBD parks these at a placeholder hour, which
+        # would show as a real (wrong) time. Keep the date, drop the time.
+        start = None
     return {
         "ext_id": str(g["id"]),
         "season": g.get("season"),
         "week": g.get("week"),
         "season_type": g.get("seasonType"),
         "start_time": start,
-        "game_date": start.date() if start else None,
+        "game_date": game_date,
         "neutral_site": bool(g.get("neutralSite")),
         "conference_game": bool(g.get("conferenceGame")),
         "home_ext": str(g["homeId"]),

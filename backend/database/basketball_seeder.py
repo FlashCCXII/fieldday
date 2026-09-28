@@ -268,6 +268,45 @@ def _load_schedule(season):
     return None
 
 
+def _start_and_et_date(start_col, date_col):
+    """
+    (start_time UTC, game_date) from a schedule's timestamp and date columns.
+
+    game_date is the US EASTERN date of tip-off - how the league dates games.
+    A 10pm ET tip is 02:00 UTC the next day, and reading the UTC date (which
+    this did) filed late West Coast games a day late. core/clock.py.
+    """
+    from core.clock import ET
+    start = pd.to_datetime(start_col, errors="coerce", utc=True)
+    # A bare date ("2025-10-21") parses as midnight: that's a date, not a time.
+    raw = start_col.astype(str)
+    has_time = raw.str.contains(r"[T ]\d{1,2}:\d{2}", regex=True)
+    start = start.where(has_time)
+    et_dates = start.dt.tz_convert(ET).dt.date
+    fallback = pd.to_datetime(date_col, errors="coerce", utc=True).dt.tz_localize(None).dt.date
+    game_date = et_dates.where(start.notna(), fallback)
+    start_out = start.astype(object).where(start.notna(), None)
+    return start_out, game_date
+
+
+def _update_unplayed_times(games):
+    rows = [
+        {"id": int(r.id), "start_time": r.start_time.to_pydatetime(), "game_date": r.game_date}
+        for r in games.itertuples()
+        if r.start_time is not None and not pd.isna(r.start_time)
+    ]
+    if not rows:
+        return
+    with engine.connect() as connection:
+        with connection.begin():
+            for chunk in range(0, len(rows), 1000):
+                connection.execute(
+                    text("UPDATE basketball_games SET start_time = :start_time, game_date = :game_date "
+                         "WHERE id = :id AND home_team_score IS NULL"),
+                    rows[chunk:chunk + 1000])
+    print(f"  Tip-off times set/refreshed for up to {len(rows):,} unplayed games.")
+
+
 def _seed_upcoming_games(seasons):
     """
     Add games that haven't been played yet, so the app can show a schedule.
@@ -310,21 +349,29 @@ def _seed_upcoming_games(seasons):
         games = pd.DataFrame({
             "id": _pick(schedule, "game_id", "id"),
             "game_date": _pick(schedule, "game_date", "date", "start_date"),
+            # The tip-off INSTANT, where the file has one (ESPN's `date` is
+            # UTC, e.g. "2025-10-22T02:00Z"). Optional.
+            "_start": _pick(schedule, "game_date_time", "date", "start_date",
+                            required=False, default=None),
             "home_team_id": _pick(schedule, "home_id", "home_team_id"),
             "away_team_id": _pick(schedule, "away_id", "away_team_id"),
-        }).dropna()
+        }).dropna(subset=["id", "game_date", "home_team_id", "away_team_id"])
 
         games["id"] = games["id"].astype(int)
         games["home_team_id"] = games["home_team_id"].astype(int)
         games["away_team_id"] = games["away_team_id"].astype(int)
-        games["game_date"] = pd.to_datetime(
-            games["game_date"], errors="coerce", utc=True
-        ).dt.tz_localize(None).dt.date
+        games["start_time"], games["game_date"] = _start_and_et_date(games["_start"], games["game_date"])
+        games = games.drop(columns=["_start"])
         games = games.dropna(subset=["game_date"]).drop_duplicates(subset=["id"])
 
         # Scores stay NULL: that IS the "not played yet" marker.
         games["home_team_score"] = None
         games["away_team_score"] = None
+
+        # Tip-offs for games already in the table (earlier schedule loads, or
+        # box-score rows) - they were skipped below before start_time existed,
+        # and a rescheduled game must move. Only unplayed rows are touched.
+        _update_unplayed_times(games)
 
         with engine.connect() as connection:
             existing = {r[0] for r in connection.execute(text("SELECT id FROM basketball_games"))}

@@ -35,6 +35,7 @@ from basketball.models import Player, Team, Game, PlayerGameStats, TeamGameStats
 from basketball.projection_engine import get_player_projection, VALID_STATS as PLAYER_VALID_STATS
 from basketball.team_projection_engine import get_team_projection, VALID_STATS as TEAM_VALID_STATS
 import football.roster as nfl_roster_rules
+from core import clock
 from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
 from football.projection_engine import (
     get_nfl_player_projection,
@@ -806,7 +807,7 @@ def list_leagues():
     league switcher is a list it's given, not literals it has to keep in step.
     Planned leagues are omitted until their data and engines exist.
     """
-    today = date.today()
+    today = clock.sports_today()
     return [
         {
             "id": lg.id,
@@ -835,6 +836,9 @@ def _nba_matchup(db: Session, game: Game, team_names: dict) -> MatchupOut:
         away_team_abbr=team_names.get(game.away_team_id, {}).get("abbr"),
         away_score=game.away_team_score,
         is_final=game.home_team_score is not None and game.away_team_score is not None,
+        start_at=clock.iso_utc(getattr(game, "start_time", None)),
+        kickoff_time=(clock.now_et(game.start_time).strftime("%H:%M")
+                      if getattr(game, "start_time", None) else None),
         home_brand=team_names.get(game.home_team_id, {}).get("brand"),
         away_brand=team_names.get(game.away_team_id, {}).get("brand"),
     )
@@ -861,6 +865,9 @@ def _nfl_matchup(game: NFLGame, teams_by_abbr: dict) -> MatchupOut:
         home_brand=branding.nfl_team_brand(home) if home else branding.team_brand(game.home_team_abbr),
         away_brand=branding.nfl_team_brand(away) if away else branding.team_brand(game.away_team_abbr),
         kickoff_time=getattr(game, "kickoff_time", None),
+        # nflverse gives an Eastern date + wall clock; as a UTC instant the
+        # client can show it in the viewer's own zone.
+        start_at=clock.iso_utc(clock.start_utc(game.game_date, getattr(game, "kickoff_time", None))),
         spread_line=getattr(game, "spread_line", None),
         total_line=getattr(game, "total_line", None),
     )
@@ -882,8 +889,12 @@ def get_schedule(
     `is_final` and the dates tell the client which it got.
     """
     sport = _league_or_400(league)
-    today = date.today()
+    # Eastern, not the server's UTC date - see core/clock.py. And a game
+    # stays listed until it has a result (up to a day after its date), so a
+    # game in progress is still there for live / second-half bets.
+    today = clock.sports_today()
     horizon = today + timedelta(days=days)
+    floor = clock.listing_floor(today)
 
     if sport == Sport.BASKETBALL:
         teams = {
@@ -893,7 +904,8 @@ def get_schedule(
         }
         upcoming = (
             db.query(Game)
-            .filter(Game.game_date >= today, Game.game_date <= horizon)
+            .filter(Game.game_date >= floor, Game.game_date <= horizon,
+                    or_(Game.game_date >= today, Game.home_team_score.is_(None)))
             .order_by(asc(Game.game_date))
             .all()
         )
@@ -935,8 +947,9 @@ def get_schedule(
     teams_by_abbr = {t.team_abbr: t for t in db.query(NFLTeam).all()}
     upcoming = (
         db.query(NFLGame)
-        .filter(NFLGame.game_date >= today, NFLGame.game_date <= horizon)
-        .order_by(asc(NFLGame.game_date))
+        .filter(NFLGame.game_date >= floor, NFLGame.game_date <= horizon,
+                or_(NFLGame.game_date >= today, NFLGame.home_score.is_(None)))
+        .order_by(asc(NFLGame.game_date), asc(NFLGame.kickoff_time))
         .all()
     )
     if not upcoming:
@@ -1207,7 +1220,7 @@ def top_picks_route(
     db: Session = Depends(get_db),
 ):
     ttl = _top_picks_ttl()
-    key = (league, days, limit, date.today().isoformat())
+    key = (league, days, limit, clock.sports_today().isoformat())
     hit = _TOP_PICKS_CACHE.get(key)
     if ttl and hit and _time.monotonic() - hit[0] < ttl:
         return hit[1]
@@ -1252,8 +1265,10 @@ def get_top_picks(
     candidates = []
 
     for matchup in matchups:
-        # A finished game has nothing left to bet.
-        if matchup.home_score is not None:
+        # A finished game has nothing left to bet, and a game already under
+        # way is priced off pre-game projections - wrong for a live bet. It
+        # stays on the schedule (for 1H/2H lookups); it leaves Top Picks.
+        if matchup.home_score is not None or clock.has_started(matchup.start_at):
             continue
         label = f"{matchup.away_team_abbr} @ {matchup.home_team_abbr}"
         try:

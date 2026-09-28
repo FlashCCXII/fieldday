@@ -67,6 +67,7 @@ ADDITIVE_COLUMNS = [
     ("nfl_players", "roster_status", "VARCHAR"),
     ("nfl_games", "kickoff_time", "VARCHAR"),
     ("basketball_teams", "color", "VARCHAR"),
+    ("basketball_games", "start_time", "TIMESTAMP WITH TIME ZONE"),
     ("basketball_teams", "alternate_color", "VARCHAR"),
     ("basketball_teams", "logo_url", "VARCHAR"),
     # Kicking and target markets. Added here as well as in the seeder so the

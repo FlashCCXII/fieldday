@@ -15,7 +15,7 @@ import Button from "../ui/Button.jsx";
 import EmptyState from "../ui/EmptyState.jsx";
 import TeamBadge from "./TeamBadge.jsx";
 import { useBoard } from "../../hooks/useSchedule.js";
-import { formatDay } from "../../utils/games.js";
+import { formatStart } from "../../utils/games.js";
 import { cn } from "../../utils/cn.js";
 
 const ICONS = { upsets: Zap, coin_flips: Scale, shootouts: Flame, grinders: Shield, model_gaps: Swords };
@@ -34,7 +34,7 @@ function Item({ league, item }) {
           <p className="truncate text-sm font-semibold text-content group-hover:text-accent-text">
             {item.team_name} <span className="font-normal text-subtle">{item.side === "home" ? "vs" : "@"} {other}</span>
           </p>
-          <p className="truncate text-2xs text-subtle">{formatDay(g.game_date)} · {item.detail}</p>
+          <p className="truncate text-2xs text-subtle">{formatStart(g)} · {item.detail}</p>
         </div>
         <span className="tnum shrink-0 whitespace-nowrap text-sm font-semibold text-content">{item.headline}</span>
         <ChevronRight className="h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />

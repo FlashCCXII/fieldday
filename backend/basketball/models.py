@@ -2,6 +2,7 @@
 # This version adds an 'is_home' field to the stats tables.
 
 from sqlalchemy import (
+    DateTime,
     Column,
     Integer,
     String,
@@ -44,6 +45,9 @@ class Game(Base):
     away_team_id = Column(Integer, ForeignKey("basketball_teams.id"))
     home_team_score = Column(Integer)
     away_team_score = Column(Integer)
+    # Tip-off, UTC. From the schedule file; NULL for games seeded from box
+    # scores only. game_date is the US Eastern date (core/clock.py).
+    start_time = Column(DateTime(timezone=True))
 
     home_team = relationship("Team", foreign_keys=[home_team_id])
     away_team = relationship("Team", foreign_keys=[away_team_id])

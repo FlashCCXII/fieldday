@@ -15,7 +15,7 @@ import GameRow from "../components/data/GameRow.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { useSchedule } from "../hooks/useSchedule.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
-import { formatDay, slateLabel, isFarSlate, daysUntil } from "../utils/games.js";
+import { formatDay, slateLabel, isFarSlate, daysUntil, localDayKey } from "../utils/games.js";
 
 export default function MatchupsPage({ league }) {
   const meta = useLeagueMeta(league);
@@ -24,7 +24,9 @@ export default function MatchupsPage({ league }) {
   const grouped = useMemo(() => {
     const byDay = new Map();
     for (const m of data ?? []) {
-      const key = m.game_date ?? "tbc";
+      // The viewer's own calendar day (from the kickoff instant), not the
+      // Eastern date - SNF is Monday morning in London.
+      const key = localDayKey(m) ?? "tbc";
       if (!byDay.has(key)) byDay.set(key, []);
       byDay.get(key).push(m);
     }
