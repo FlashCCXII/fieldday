@@ -22,6 +22,7 @@ import StatTile from "../data/StatTile.jsx";
 import RangeBar from "../data/RangeBar.jsx";
 import BreakdownRow from "../data/BreakdownRow.jsx";
 import OverUnderCall from "../data/OverUnderCall.jsx";
+import ConsistencyBadge from "../data/ConsistencyBadge.jsx";
 import { formatStatValue } from "../../utils/format.js";
 import { useProjectionSummary, usePricedLine } from "../../hooks/useProjections.js";
 import { priceLine, toHalfPoint } from "../../utils/lines.js";
@@ -308,6 +309,7 @@ export default function PlayerProjectionPanel({
                   market={selectedProp}
                   subjectName={player.name}
                 />
+                <ConsistencyBadge consistency={priced.fresh ? detailData.consistency : null} className="mt-1.5" />
 
                 {/* A margin range against a book-style line would read
                     backwards, so spreads skip it. */}

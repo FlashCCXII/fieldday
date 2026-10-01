@@ -246,6 +246,16 @@ class RecentGame(BaseModel):
     opponent: Optional[str] = None
     is_home: Optional[bool] = None
     value: float
+    # NFL: the player left early and the game was down-weighted (only when the
+    # early-exit rule is switched on - football/projection_engine.py).
+    cut_short: Optional[bool] = None
+
+
+class Consistency(BaseModel):
+    """core/consistency.py. Absent for markets not validated by the backtest."""
+    level: str          # high | medium | low
+    label: str
+    cv: float
 
 
 class ProbabilityLadder(BaseModel):

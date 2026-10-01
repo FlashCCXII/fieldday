@@ -21,6 +21,7 @@ import { useBetSlip } from "../../contexts/BetSlipContext.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { usePricedLine } from "../../hooks/useProjections.js";
 import LineStepper from "../data/LineStepper.jsx";
+import ConsistencyBadge from "../data/ConsistencyBadge.jsx";
 import { directionLabels } from "../../utils/spread.js";
 import { useSubmitSlip } from "../../hooks/useSubmitSlip.js";
 import { marketLabel, statIcon } from "../../design/icons.js";
@@ -49,11 +50,12 @@ function useRowProbability(selection) {
     pct: priced.pct,
     ladder: priced.ladder,
     fairLine: priced.fairLine,
+    consistency: priced.fresh ? priced.data?.consistency ?? null : null,
   };
 }
 
 function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
-  const { numericLine, pending, pct, ladder, fairLine } = useRowProbability(selection);
+  const { numericLine, pending, pct, ladder, fairLine, consistency } = useRowProbability(selection);
   const reported = numericLine == null ? null : pct;
   // Report upwards for the expected-hits total. In an effect, not during
   // render: updating the parent mid-render is a React error.
@@ -87,6 +89,7 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
           {selection.matchupLabel ? (
             <p className="mt-0.5 truncate text-2xs text-subtle">{selection.matchupLabel}</p>
           ) : null}
+          <ConsistencyBadge consistency={consistency} compact className="mt-0.5" />
         </div>
         <div className="shrink-0 text-right">
           {numericLine == null ? (

@@ -41,6 +41,7 @@ from core.projection_math import (
 )
 from core import availability, defense, environment
 from core.request_cache import session_memo
+from core import consistency
 from core.breakdown import Waterfall
 
 # --- Player Valid Stats ---
@@ -1419,6 +1420,7 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
         likelihood=likelihood,
         fair_line=ladder["fair_line"] if ladder else None,
         ladder=ladder,
+        consistency=consistency.rate("nfl", prop, projected, sd),
         breakdown=result.get("breakdown"),
         recent_games=result.get("recent_games"),
         analysis=NFLPlayerAnalysis(

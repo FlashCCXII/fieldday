@@ -37,6 +37,7 @@ from core.projection_math import (
     weighted_mean,
 )
 from core import defense
+from core import consistency
 from core.breakdown import Waterfall
 from core.request_cache import session_memo
 
@@ -440,6 +441,7 @@ def get_player_projection(
         "likelihood": likelihood,
         "fair_line": ladder["fair_line"] if ladder else None,
         "ladder": ladder,
+        "consistency": consistency.rate("nba", (prop_type or "").upper(), projected, sd),
         "breakdown": result.get("breakdown"),
         "recent_games": result.get("recent_games"),
         "analysis": {
