@@ -12,6 +12,7 @@
 // and main rotation, real line sizes, one pick per player.
 
 import React from "react";
+import { useSearchParams } from "react-router-dom";
 import { AlertCircle, Info, TrendingUp } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
@@ -22,11 +23,35 @@ import PageHeader from "../components/layout/PageHeader.jsx";
 import { useTopPicks } from "../hooks/useSchedule.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import SlateBoard from "../components/data/SlateBoard.jsx";
+import { cn } from "../utils/cn.js";
+
+// Player leagues get both views: the model's player picks, and the slate
+// board every league has. ?view=board deep-links the second (Home uses it).
+function ViewTabs({ view, onChange }) {
+  return (
+    <div role="tablist" aria-label="Picks view" className="mb-4 flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
+      {[["picks", "Player picks"], ["board", "Slate board"]].map(([id, label]) => (
+        <button key={id} role="tab" type="button" aria-selected={view === id} onClick={() => onChange(id)}
+                className={cn("flex-1 rounded-md py-1.5 text-sm font-medium transition-colors",
+                  view === id ? "bg-accent text-accent-fg" : "text-muted hover:bg-elevated hover:text-content")}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function TopPicksPage({ league }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useTopPicks(league);
   const meta = useLeagueMeta(league);
   const picks = data || [];
+  const [params, setParams] = useSearchParams();
+  const view = params.get("view") === "board" ? "board" : "picks";
+  const setView = (v) => {
+    const next = new URLSearchParams(params);
+    if (v === "board") next.set("view", "board"); else next.delete("view");
+    setParams(next, { replace: true });
+  };
 
   if (!meta.hasPlayers) {
     // Game-lines leagues (CFB) have no player props to rank; the slate board
@@ -35,6 +60,17 @@ export default function TopPicksPage({ league }) {
       <div className="space-y-4">
         <PageHeader overline={meta.short_name} title="Slate board"
                     subtitle="The week's games sorted by upset chances, close spreads and totals - read off the posted lines." />
+        <SlateBoard league={league} />
+      </div>
+    );
+  }
+
+  if (view === "board") {
+    return (
+      <div className="space-y-4">
+        <PageHeader overline={meta.short_name} title="Slate board"
+                    subtitle="The week's games sorted by upset chances, close spreads and totals - read off the posted lines." />
+        <ViewTabs view={view} onChange={setView} />
         <SlateBoard league={league} />
       </div>
     );
@@ -49,12 +85,14 @@ export default function TopPicksPage({ league }) {
         actions={isFetching && !isLoading ? <span className="type-meta">Updating…</span> : null}
       />
 
+      <ViewTabs view={view} onChange={setView} />
+
       <Card className="mb-5 flex gap-3 p-4">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />
         <div className="space-y-1 text-xs text-muted">
           <p>
-            Lines are recent averages, not sportsbook prices - no odds feed is connected yet, so these
-            are not edges against a book.
+            The lines here are recent averages, not posted prices, so these are not edges against a
+            book. Open a player to see the lines PrizePicks and others have actually posted.
           </p>
           <p>
             Only players and lines a sportsbook would plausibly list, one pick per player. Picks above

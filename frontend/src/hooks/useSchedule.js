@@ -72,16 +72,15 @@ export function useTopPicks(league, { days = 8, limit = 25 } = {}) {
 }
 
 /**
- * The slate board for game-lines leagues (CFB): upsets, coin flips, totals,
- * and where the model disagrees - backend/gamelines/board.py. Shown where
- * NFL/NBA show Top Picks.
+ * The slate board, every league: upsets, coin flips, totals, and where the
+ * model disagrees - read off the posted lines (backend gamelines/board.py,
+ * served at /board for CFB, NFL and NBA alike).
  */
 export function useBoard(league, { days = 8 } = {}) {
-  const { isGameLines } = useLeagueMeta(league);
   return useQuery({
-    enabled: Boolean(league && isGameLines),
+    enabled: Boolean(league),
     queryKey: ["board", league, days],
-    queryFn: () => api.get(`/leagues/${league}/board?days=${days}`),
+    queryFn: () => api.get(`/board?league=${league}&days=${days}`),
     staleTime: 10 * 60 * 1000,
   });
 }

@@ -1,7 +1,7 @@
 // src/components/data/SlateBoard.jsx
 //
-// The slate board for game-lines leagues (CFB), in place of Top Picks.
-// Deliberately not "picks": the CFB backtest found the line beats our model,
+// The slate board, every league (CFB in place of Top Picks; NFL/NBA beside them).
+// Deliberately not "picks": the backtests found the line beats our model,
 // so this sorts the slate by facts read off the lines - upset chances, close
 // games, totals - and shows the model's disagreements with that caveat
 // attached (backend/gamelines/board.py).
@@ -65,8 +65,8 @@ export default function SlateBoard({ league, perSection, sections: only, classNa
   if (!sections.length) {
     return (
       <Card>
-        <EmptyState title="No lines posted for this week yet"
-                    description="The board fills in as books post spreads and totals, usually early in the week." />
+        <EmptyState title="No lines posted yet"
+                    description="The board fills in as books post spreads and totals for the coming games." />
       </Card>
     );
   }

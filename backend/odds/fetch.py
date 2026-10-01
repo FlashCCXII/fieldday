@@ -20,6 +20,9 @@ itself is free. Before every paid call the run checks the quota the API
 reports and stops at ODDS_RESERVE (default 40) remaining, so a busy week
 can't burn the month.
 
+Plus NBA GAME lines (spreads + totals, for the slate board): one call for
+the whole slate, 2 credits, ~60 a month. Total ~340 of 500.
+
 On a paid plan: ODDS_LEAGUES=nfl,nba, ODDS_REGIONS=us_dfs,us, more markets
 via ODDS_MARKETS, and a second daily run in the workflow.
 """
@@ -32,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import clock  # noqa: E402
 from odds import markets as mk  # noqa: E402
-from odds.client import BudgetExhausted, OddsClient, parse_props  # noqa: E402
+from odds.client import BudgetExhausted, OddsClient, consensus_game_line, parse_props  # noqa: E402
 from odds.matching import index_players, match_event, norm  # noqa: E402
 from odds.models import PropLine  # noqa: E402
 
@@ -154,6 +157,44 @@ def fetch_league(db, client, league, hours, markets, regions, reserve, now=None,
     return stats
 
 
+def fetch_nba_game_lines(db, client, reserve, now=None, log=print, dry_run=False):
+    """
+    NBA spreads + totals for every listed game in ONE call (2 credits), onto
+    basketball_games. The NFL gets these free from nflverse; the NBA has no
+    such source, and the slate board needs them.
+    """
+    from basketball.models import Game, Team
+    now = now or datetime.now(timezone.utc)
+    if client.remaining is not None and client.remaining - 2 < reserve:
+        raise BudgetExhausted("reserve reached")
+    if dry_run:
+        log("[nba lines] (dry run) would fetch spreads+totals for ~2 credits")
+        return {"games": 0}
+    events = client.odds("basketball_nba", ["spreads", "totals"], ["us"])
+    teams = {t.id: t.full_name for t in db.query(Team).all()}
+    days = [clock.et_date(_parse_ts(e.get("commence_time"))) for e in events if e.get("commence_time")]
+    if not days:
+        return {"games": 0}
+    games = (db.query(Game).filter(Game.game_date >= min(days) - timedelta(days=1),
+                                   Game.game_date <= max(days) + timedelta(days=1),
+                                   Game.home_team_score.is_(None)).all())
+
+    def name_of(g, side):
+        return teams.get(g.home_team_id if side == "home" else g.away_team_id)
+
+    n = 0
+    for e in events:
+        g = match_event(e, games, name_of, lambda ts: clock.et_date(_parse_ts(ts)))
+        margin, total = consensus_game_line(e)
+        if g is None or (margin is None and total is None):
+            continue
+        g.spread_line, g.total_line, g.lines_updated_at = margin, total, now
+        n += 1
+    db.commit()
+    log(f"[nba lines] {n} of {len(events)} games updated (credits left: {client.remaining})")
+    return {"games": n}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--leagues", default=os.getenv("ODDS_LEAGUES", "nfl"))
@@ -162,6 +203,9 @@ def main():
     ap.add_argument("--markets", default=os.getenv("ODDS_MARKETS", ""),
                     help="Comma list of OUR market keys; default per league in odds/markets.py")
     ap.add_argument("--reserve", type=int, default=int(os.getenv("ODDS_RESERVE", "40")))
+    ap.add_argument("--game-lines", default=os.getenv("ODDS_GAME_LINES", "nba"),
+                    help="Leagues to fetch spreads/totals for (2 credits a call). nba only - "
+                         "the NFL's come free from nflverse.")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -175,6 +219,11 @@ def main():
     regions = [r.strip() for r in args.regions.split(",") if r.strip()]
     db = SessionLocal()
     try:
+        if "nba" in args.game_lines:
+            try:
+                fetch_nba_game_lines(db, client, args.reserve, dry_run=args.dry_run)
+            except BudgetExhausted as exc:
+                print(f"::warning::{exc} - NBA game lines skipped")
         for league in [x.strip() for x in args.leagues.split(",") if x.strip()]:
             chosen = ([m.strip() for m in args.markets.split(",") if m.strip()]
                       or list(mk.DEFAULT_MARKETS[league]))

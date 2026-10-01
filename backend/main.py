@@ -47,7 +47,7 @@ from football.projection_engine import (
     NFL_DERIVED_STATS as NFL_DERIVED_STATS,
     NFL_ANYTIME_TD as NFL_ANYTIME_TD,
 )
-from football.team_projection_engine import get_nfl_team_projection, NFL_VALID_TEAM_STATS as NFL_VALID_TEAM_STATS
+from football.team_projection_engine import get_nfl_team_projection, get_nfl_team_projection_points_only, NFL_VALID_TEAM_STATS as NFL_VALID_TEAM_STATS
 from core.models import User, Bet, BetStatus, SeedRun, Sport
 from core.firebase_auth import FirebaseAuthService
 from core.bet_resolution import (
@@ -113,6 +113,7 @@ from gamelines import bets as gl_bets, engine as gl_engine, routes as gl_routes 
 from gamelines.models import LeagueGame, LeagueTeam  # noqa: E402,F401  (create_all)
 from odds.models import PropLine  # noqa: E402,F401  (create_all)
 from odds import lookup as odds_lookup  # noqa: E402
+from gamelines import board as slate_board  # noqa: E402
 from core.models import sync_generic_refs  # noqa: E402
 from core.schemas import MarketLine  # noqa: E402
 
@@ -879,6 +880,9 @@ def _nba_matchup(db: Session, game: Game, team_names: dict) -> MatchupOut:
         away_score=game.away_team_score,
         is_final=game.home_team_score is not None and game.away_team_score is not None,
         start_at=clock.iso_utc(getattr(game, "start_time", None)),
+        # From The Odds API (odds/fetch.py); home margin, + = home favoured.
+        spread_line=getattr(game, "spread_line", None),
+        total_line=getattr(game, "total_line", None),
         kickoff_time=(clock.now_et(game.start_time).strftime("%H:%M")
                       if getattr(game, "start_time", None) else None),
         home_brand=team_names.get(game.home_team_id, {}).get("brand"),
@@ -1157,6 +1161,66 @@ def get_matchup_roster(
         player_props=[*NFL_VALID_PLAYER_STATS.keys(), *NFL_DERIVED_STATS],
         team_props=list(NFL_VALID_TEAM_STATS.keys()),
     )
+
+
+# --- Slate board, every league ----------------------------------------------
+#
+# The week's games sorted by facts read off the posted lines (gamelines/board.py
+# builds it). CFB's rows come from league_games; NFL and NBA rows from the same
+# schedule the Games screen shows, with the team-points models for the "where
+# our model disagrees" section. Cached per league per day: two team
+# projections per game is the slow part.
+_BOARD_CACHE: dict = {}
+BOARD_TTL_SECONDS = 15 * 60
+
+
+def _model_margin(db, sport, home_id, away_id):
+    try:
+        if sport == Sport.FOOTBALL:
+            h = get_nfl_team_projection_points_only(db, home_id, away_id, True)
+            a = get_nfl_team_projection_points_only(db, away_id, home_id, False)
+            hp, ap = getattr(h, "projected_stat", None), getattr(a, "projected_stat", None)
+        else:
+            h = get_team_projection(db, home_id, away_id, "TEAM_POINTS", True)
+            a = get_team_projection(db, away_id, home_id, "TEAM_POINTS", False)
+            hp = h.get("projected_stat") if isinstance(h, dict) else getattr(h, "projected_stat", None)
+            ap = a.get("projected_stat") if isinstance(a, dict) else getattr(a, "projected_stat", None)
+        return float(hp) - float(ap) if hp is not None and ap is not None else None
+    except Exception as exc:  # noqa: BLE001 - a missing model number drops one row from one section
+        print(f"⚠️  board model margin skipped: {type(exc).__name__}: {exc}")
+        return None
+
+
+@app.get("/board")
+def get_board(
+    league: str = Query(...),
+    days: int = Query(8, ge=1, le=21),
+    db: Session = Depends(get_db),
+):
+    """The slate board for any live league. Not picks - see gamelines/board.py."""
+    if leagues.is_live(league) and leagues.get(league).storage == "gamelines":
+        return slate_board.board(db, league, days)
+    sport = _league_or_400(league)
+    key = (league, days, clock.sports_today().isoformat())
+    hit = _BOARD_CACHE.get(key)
+    if hit and _time.monotonic() - hit[0] < BOARD_TTL_SECONDS:
+        return hit[1]
+    matchups = [m for m in get_schedule(league=league, days=days, db=db)
+                if not m.is_final and not clock.has_started(m.start_at)]
+    rows = []
+    for m in matchups:
+        has_line = m.spread_line is not None and m.total_line is not None
+        rows.append({
+            "matchup": m.model_dump(), "home_id": m.home_team_id, "away_id": m.away_team_id,
+            "home_name": m.home_team_name, "away_name": m.away_team_name,
+            "margin": m.spread_line, "total": m.total_line,
+            "model_margin": _model_margin(db, sport, m.home_team_id, m.away_team_id) if has_line else None,
+        })
+    result = slate_board.build(league, rows, len(matchups), days)
+    for old in [k for k in _BOARD_CACHE if k[2] != key[2]]:
+        _BOARD_CACHE.pop(old, None)
+    _BOARD_CACHE[key] = (_time.monotonic(), result)
+    return result
 
 
 # --- Top picks --------------------------------------------------------------

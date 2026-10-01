@@ -55,6 +55,12 @@ class OddsClient:
     def events(self, sport: str) -> List[dict]:
         return self._get(f"/v4/sports/{sport}/events", dateFormat="iso")
 
+    def odds(self, sport: str, markets, regions) -> List[dict]:
+        """Featured markets for EVERY upcoming game in one call:
+        cost = [markets returned] x [regions] - 2 credits for spreads+totals, US."""
+        return self._get(f"/v4/sports/{sport}/odds", markets=",".join(markets),
+                         regions=",".join(regions), oddsFormat="american", dateFormat="iso")
+
     def event_odds(self, sport: str, event_id: str, markets, regions) -> dict:
         return self._get(f"/v4/sports/{sport}/events/{event_id}/odds",
                          markets=",".join(markets), regions=",".join(regions),
@@ -85,3 +91,24 @@ def parse_props(event_odds: dict):
                     rec["line"] = float(point)      # the Over's point is the line
                 rec[side] = o.get("price")
     return [(b, m, p, r["line"], r["over"], r["under"]) for (b, m, p), r in out.items()]
+
+
+def consensus_game_line(event: dict):
+    """
+    (home_margin, total) as the MEDIAN across books, or (None, None).
+
+    spreads outcomes are per team with a handicap `point`: the home team at
+    -7 is favoured by 7, so home margin = -point. totals: the Over's point.
+    """
+    import statistics
+    home = event.get("home_team")
+    margins, totals = [], []
+    for bm in event.get("bookmakers") or []:
+        for m in bm.get("markets") or []:
+            for o in m.get("outcomes") or []:
+                if m.get("key") == "spreads" and o.get("name") == home and o.get("point") is not None:
+                    margins.append(-float(o["point"]))
+                elif m.get("key") == "totals" and (o.get("name") or "").lower() == "over" and o.get("point") is not None:
+                    totals.append(float(o["point"]))
+    med = lambda xs: round(statistics.median(xs) * 2) / 2 if xs else None  # noqa: E731
+    return med(margins), med(totals)

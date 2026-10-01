@@ -71,6 +71,9 @@ ADDITIVE_COLUMNS = [
     ("nfl_games", "kickoff_time", "VARCHAR"),
     ("basketball_teams", "color", "VARCHAR"),
     ("basketball_games", "start_time", "TIMESTAMP WITH TIME ZONE"),
+    ("basketball_games", "spread_line", "DOUBLE PRECISION"),
+    ("basketball_games", "total_line", "DOUBLE PRECISION"),
+    ("basketball_games", "lines_updated_at", "TIMESTAMP WITH TIME ZONE"),
     ("basketball_teams", "alternate_color", "VARCHAR"),
     ("basketball_teams", "logo_url", "VARCHAR"),
     # Kicking and target markets. Added here as well as in the seeder so the

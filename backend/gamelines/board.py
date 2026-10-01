@@ -1,6 +1,7 @@
 """
-The slate board: what game-lines-only leagues (CFB) show where NFL/NBA show
-Top Picks.
+The slate board, for every league: the week's games sorted by facts read off
+the posted lines. CFB shows it in place of Top Picks; NFL and NBA show it
+beside them (football/board.py and basketball/board.py build the rows).
 
 Not picks. The CFB backtest (docs/EXPANSION-2026-09.md) found the closing
 line beats the ratings model on spreads, and the model's disagreements cover
@@ -28,63 +29,74 @@ from core import clock
 from gamelines import engine, pricing
 from gamelines.models import LeagueGame
 
+# Margin sd for the win probabilities. NFL and CFB are measured against
+# closing lines (gamelines/pricing.py). NBA is NOT measured here - we hold no
+# historical NBA lines - so it uses 12.0, the commonly cited residual of NBA
+# results around the closing spread. Upset percentages for the NBA carry
+# that assumption.
+SD_MARGIN = {"nfl": pricing.SDS["nfl"][0], "cfb": pricing.SDS["cfb"][0], "nba": 12.0}
+
+GAP_BLURB = {
+    "cfb": ("The biggest gaps between our ratings and the line. Not a betting edge: "
+            "in the backtest the line was more accurate, and the model's side "
+            "covered about half the time."),
+    "nfl": ("The biggest gaps between our projected score and the line. Not a betting edge: "
+            "in the NFL backtest the posted line was more accurate than our model."),
+    "nba": ("The biggest gaps between our projected score and the line. Not a betting edge: "
+            "our NBA team model has never been tested against posted lines."),
+}
+
 PER_SECTION = 5
 UPSET_FLOOR = 0.25          # below this an underdog isn't a live upset
 COIN_FLIP_SPREAD = 3.5
 
 
 def _win_prob(league: str, home_margin: float) -> float:
-    sd_margin = pricing.SDS[league][0]
-    return 1 - NormalDist(home_margin, sd_margin).cdf(0.0)
+    return 1 - NormalDist(home_margin, SD_MARGIN[league]).cdf(0.0)
 
 
-def board(db: Session, league: str, days: int = 8, today: date = None) -> dict:
-    today = today or clock.sports_today()
-    now = datetime.now(timezone.utc)
-    games = (db.query(LeagueGame)
-             .filter(LeagueGame.league == league, LeagueGame.home_score.is_(None),
-                     LeagueGame.game_date >= today,
-                     LeagueGame.game_date <= today + timedelta(days=days))
-             .order_by(LeagueGame.game_date).all())
-    teams = engine._teams(db, {g.home_team_id for g in games} | {g.away_team_id for g in games})
+def build(league: str, rows: List[dict], games_total: int, days: int) -> dict:
+    """
+    The board from league-neutral rows:
+      {"matchup": dict, "home_id", "away_id", "home_name", "away_name",
+       "margin": home-positive posted margin, "total": posted total,
+       "model_margin": home-positive model margin or None}
+    Rows without a posted margin AND total are not "priced" and only count.
+    """
+    def item(r, team_id, market, headline, detail, value):
+        side = "home" if team_id == r["home_id"] else "away"
+        return {"game": r["matchup"], "team_id": team_id,
+                "team_name": r["home_name"] if side == "home" else r["away_name"],
+                "side": side, "market": market, "headline": headline, "detail": detail, "value": value}
 
-    def name(tid):
-        return getattr(teams.get(tid), "name", None)
-
-    def item(g, team_id, market, headline, detail, value):
-        return {"game": engine.matchup(g, teams), "team_id": team_id, "team_name": name(team_id),
-                "side": "home" if team_id == g.home_team_id else "away",
-                "market": market, "headline": headline, "detail": detail, "value": value}
-
-    # Games under way are priced off pre-game lines - not what a live bettor
-    # needs - so the board drops them at kickoff (they stay on the schedule).
-    games = [g for g in games if not (g.start_time and clock.has_started(clock.iso_utc(g.start_time), now))]
-    priced = [g for g in games if g.market_home_margin is not None and g.market_total is not None]
+    priced = [r for r in rows if r.get("margin") is not None and r.get("total") is not None]
     upsets, flips, totals, gaps = [], [], [], []
-    for g in priced:
-        m, t = g.market_home_margin, g.market_total
+    for r in priced:
+        m, t = float(r["margin"]), float(r["total"])
         p_home = _win_prob(league, m)
-        dog = g.away_team_id if m > 0 else g.home_team_id
-        fav = g.home_team_id if m > 0 else g.away_team_id
-        p_dog = 1 - p_home if m > 0 else p_home
+        fav_home = m > 0
+        dog = r["away_id"] if fav_home else r["home_id"]
+        fav_name = r["home_name"] if fav_home else r["away_name"]
+        p_dog = 1 - p_home if fav_home else p_home
         if m != 0 and p_dog >= UPSET_FLOOR:
-            upsets.append(item(g, dog, "MONEYLINE", f"{round(p_dog * 100)}% to win",
-                               f"+{abs(m):g} underdog vs {name(fav)}", p_dog))
+            upsets.append(item(r, dog, "MONEYLINE", f"{round(p_dog * 100)}% to win",
+                               f"+{abs(m):g} underdog vs {fav_name}", p_dog))
         if abs(m) <= COIN_FLIP_SPREAD:
-            flips.append(item(g, fav, "SPREAD",
-                              "Pick'em" if m == 0 else f"{name(fav)} -{abs(m):g}",
+            fav = r["home_id"] if m >= 0 else r["away_id"]
+            flips.append(item(r, fav, "SPREAD",
+                              "Pick'em" if m == 0 else f"{fav_name} -{abs(m):g}",
                               f"{round(max(p_home, 1 - p_home) * 100)}% / "
                               f"{round(min(p_home, 1 - p_home) * 100)}% to win", abs(m)))
-        totals.append((t, g))
-        model = engine._model(db, league, g)
-        if model is not None:
-            gap = model["margin"] - m                 # + : model likes home more than the line
-            side = g.home_team_id if gap > 0 else g.away_team_id
-            model_side_margin = model["margin"] if side == g.home_team_id else -model["margin"]
-            line_side_margin = m if side == g.home_team_id else -m
-            gaps.append(item(g, side, "SPREAD",
-                             f"Model {model_side_margin:+.1f} vs line {line_side_margin:+g}",
-                             f"our model rates {name(side)} {abs(gap):.1f} pts better than the line does",
+        totals.append((t, r))
+        mm = r.get("model_margin")
+        if mm is not None:
+            gap = mm - m                       # + : model likes home more than the line
+            side = r["home_id"] if gap > 0 else r["away_id"]
+            name = r["home_name"] if gap > 0 else r["away_name"]
+            model_side = mm if gap > 0 else -mm
+            line_side = m if gap > 0 else -m
+            gaps.append(item(r, side, "SPREAD", f"Model {model_side:+.1f} vs line {line_side:+g}",
+                             f"our model rates {name} {abs(gap):.1f} pts better than the line does",
                              abs(gap)))
 
     upsets.sort(key=lambda x: -x["value"])
@@ -92,12 +104,12 @@ def board(db: Session, league: str, days: int = 8, today: date = None) -> dict:
     totals.sort(key=lambda x: -x[0])
     gaps.sort(key=lambda x: -x["value"])
 
-    def total_item(t, g, label):
-        return item(g, g.home_team_id, "COMBINED_SCORE", f"O/U {t:g}", label, t)
+    def total_item(t, r, label):
+        return item(r, r["home_id"], "COMBINED_SCORE", f"O/U {t:g}", label, t)
 
     return {
         "window_days": days,
-        "games": len(games),
+        "games": games_total,
         "priced_games": len(priced),
         "sections": [
             {"key": "upsets", "title": "Upset watch",
@@ -108,14 +120,37 @@ def board(db: Session, league: str, days: int = 8, today: date = None) -> dict:
              "items": flips[:PER_SECTION]},
             {"key": "shootouts", "title": "Shootouts",
              "blurb": "The highest totals on the board.",
-             "items": [total_item(t, g, "highest total") for t, g in totals[:PER_SECTION]]},
+             "items": [total_item(t, r, "highest total") for t, r in totals[:PER_SECTION]]},
             {"key": "grinders", "title": "Defensive battles",
              "blurb": "The lowest totals on the board.",
-             "items": [total_item(t, g, "lowest total") for t, g in list(reversed(totals))[:PER_SECTION]]},
+             "items": [total_item(t, r, "lowest total") for t, r in list(reversed(totals))[:PER_SECTION]]},
             {"key": "model_gaps", "title": "Where our model disagrees",
-             "blurb": ("The biggest gaps between our ratings and the line. Not a betting edge: "
-                       "in the backtest the line was more accurate, and the model's side "
-                       "covered about half the time."),
+             "blurb": GAP_BLURB.get(league, GAP_BLURB["nba"]),
              "items": gaps[:PER_SECTION]},
         ],
     }
+
+
+def board(db: Session, league: str, days: int = 8, today: date = None) -> dict:
+    """Game-lines leagues (CFB), from league_games."""
+    today = today or clock.sports_today()
+    now = datetime.now(timezone.utc)
+    games = (db.query(LeagueGame)
+             .filter(LeagueGame.league == league, LeagueGame.home_score.is_(None),
+                     LeagueGame.game_date >= today,
+                     LeagueGame.game_date <= today + timedelta(days=days))
+             .order_by(LeagueGame.game_date).all())
+    # Games under way are priced off pre-game lines - not what a live bettor
+    # needs - so the board drops them at kickoff (they stay on the schedule).
+    games = [g for g in games if not (g.start_time and clock.has_started(clock.iso_utc(g.start_time), now))]
+    teams = engine._teams(db, {g.home_team_id for g in games} | {g.away_team_id for g in games})
+    rows = []
+    for g in games:
+        has_line = g.market_home_margin is not None and g.market_total is not None
+        model = engine._model(db, league, g) if has_line else None
+        rows.append({"matchup": engine.matchup(g, teams), "home_id": g.home_team_id, "away_id": g.away_team_id,
+                     "home_name": getattr(teams.get(g.home_team_id), "name", None),
+                     "away_name": getattr(teams.get(g.away_team_id), "name", None),
+                     "margin": g.market_home_margin, "total": g.market_total,
+                     "model_margin": model["margin"] if model else None})
+    return build(league, rows, len(games), days)

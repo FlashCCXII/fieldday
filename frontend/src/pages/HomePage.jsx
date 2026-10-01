@@ -193,6 +193,15 @@ export default function HomePage({ league }) {
         </section>
       </div>
 
+      {/* Every league has a slate board; CFB already shows it as its picks
+          section above, so this is for the player leagues. */}
+      {meta.hasPlayers ? (
+        <section>
+          <SectionHeader title="Slate board" to="/picks?view=board" linkLabel="See all" />
+          <SlateBoard league={league} perSection={3} sections={["upsets", "coin_flips"]} />
+        </section>
+      ) : null}
+
       <section>
         <SectionHeader title="This week" to="/games" linkLabel="All games" />
         {schedule.isLoading ? (

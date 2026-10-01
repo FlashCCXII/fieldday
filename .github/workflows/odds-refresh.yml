@@ -5,10 +5,11 @@ name: Odds refresh
 # FREE TIER: 500 credits a month. One run a day at 14:00 UTC (10am ET) for
 # games kicking off in the next 24 hours fetches each NFL game once, on game
 # day: ~16 games x 4 markets x 1 region (DFS) = ~64 credits a week, ~280 a
-# month, leaving room for manual runs. backend/odds/fetch.py stops at
+# month, plus NBA game lines (one 2-credit call a day, ~60/month) for the
+# slate board - ~340 of 500. backend/odds/fetch.py stops at
 # ODDS_RESERVE credits left, so a heavy week can't burn the month.
 #
-# NBA is OFF on the free tier (~8 games a day x 3 markets = ~700 a month on
+# NBA PROPS are off on the free tier (~8 games a day x 3 markets = ~700 a month on
 # its own). On a paid plan: add nba to ODDS_LEAGUES, us to ODDS_REGIONS for
 # the sportsbooks, and a second cron closer to kickoff.
 on:
@@ -42,6 +43,7 @@ jobs:
       ODDS_HOURS: ${{ inputs.hours || '24' }}
       ODDS_REGIONS: us_dfs
       ODDS_RESERVE: "40"
+      ODDS_GAME_LINES: nba        # spreads+totals for the NBA slate board, 2 credits a run
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

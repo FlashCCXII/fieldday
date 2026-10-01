@@ -48,6 +48,12 @@ class Game(Base):
     # Tip-off, UTC. From the schedule file; NULL for games seeded from box
     # scores only. game_date is the US Eastern date (core/clock.py).
     start_time = Column(DateTime(timezone=True))
+    # Posted game lines from The Odds API (odds/fetch.py), median across US
+    # books. spread_line is the HOME margin (+ = home favoured), the same
+    # convention as nfl_games.spread_line.
+    spread_line = Column(Float)
+    total_line = Column(Float)
+    lines_updated_at = Column(DateTime(timezone=True))
 
     home_team = relationship("Team", foreign_keys=[home_team_id])
     away_team = relationship("Team", foreign_keys=[away_team_id])
