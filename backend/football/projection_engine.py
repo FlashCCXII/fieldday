@@ -335,6 +335,13 @@ class NFLProjectionConfig:
     # slope 0.25 is a real candidate. Revisit once the environment layer
     # lands, when the projections themselves have changed and this can be
     # re-measured against a model that is actually different.
+    #
+    # RE-MEASURED 1 Oct 2026 (--cv-sweep --games 3000, current model) and
+    # still not shipped. The identity is now the BEST calibrated on receiving
+    # yards (calErr 2.78; slope 0.25 2.98, level 0.90 3.62), rushing is a wash
+    # (3.03 vs 2.92-3.02), passing too small to judge (n=253). The split
+    # that motivated it has mostly closed: sd(z) by cv is now 1.00 / 0.95 /
+    # 0.90 on receiving (was 0.91 / 0.74 / 0.74). Nothing to correct.
     cv_level: float = 1.0
     cv_slope: float = 0.0
     # Reference coefficient of variation. 0.79 is the de-inflated sd/mean the
