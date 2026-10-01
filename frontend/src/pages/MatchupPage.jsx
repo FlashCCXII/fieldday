@@ -20,6 +20,7 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import TeamBadge from "../components/data/TeamBadge.jsx";
 import PlayerRow from "../components/matchup/PlayerRow.jsx";
 import PlayerProjectionPanel from "../components/matchup/PlayerProjectionPanel.jsx";
+import GamePicks from "../components/matchup/GamePicks.jsx";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useMatchupRoster } from "../hooks/useSchedule.js";
 import { gameMeta } from "../utils/games.js";
@@ -216,6 +217,8 @@ export default function MatchupPage() {
           </div>
         </div>
       </Card>
+
+      <GamePicks league={league} gameId={gameId} />
 
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">

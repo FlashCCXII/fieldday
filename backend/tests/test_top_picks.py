@@ -183,6 +183,12 @@ db.commit()
 wide = api.get_top_picks(league="nfl", db=db, days=30, limit=50)
 check("a later week is excluded even when inside the window",
       {p.game_id for p in wide}, {900})
+one = api.get_top_picks(league="nfl", db=db, days=30, limit=50, game_id=900)
+check("game filter: only that game's picks", {p.game_id for p in one}, {900})
+check("game filter: same picks the slate gives for that game",
+      sorted((p.player_id, p.prop) for p in one), sorted((p.player_id, p.prop) for p in wide if p.game_id == 900))
+check("game filter reaches a game outside this week's slate",
+      all(p.game_id == 901 for p in api.get_top_picks(league="nfl", db=db, days=30, limit=50, game_id=901)), True)
 
 # And once this week is played, the list should move on rather than empty out.
 db.query(NFLGame).filter(NFLGame.id == 900).update(

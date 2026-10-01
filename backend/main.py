@@ -1323,14 +1323,16 @@ def top_picks_route(
     league: str = Query(..., description="'nba' or 'nfl'"),
     days: int = Query(8, ge=1, le=30),
     limit: int = Query(25, ge=1, le=100),
+    game_id: Optional[int] = Query(None, description="Only this game's picks."),
     db: Session = Depends(get_db),
 ):
     ttl = _top_picks_ttl()
-    key = (league, days, limit, clock.sports_today().isoformat())
+    # game_id LAST so the day-eviction below (k[3]) still reads the date.
+    key = (league, days, limit, clock.sports_today().isoformat(), game_id)
     hit = _TOP_PICKS_CACHE.get(key)
     if ttl and hit and _time.monotonic() - hit[0] < ttl:
         return hit[1]
-    picks = get_top_picks(league=league, days=days, limit=limit, db=db)
+    picks = get_top_picks(league=league, days=days, limit=limit, game_id=game_id, db=db)
     if ttl:
         # Bounded: drop entries from previous days before adding a new one.
         for old_key in [k for k in _TOP_PICKS_CACHE if k[3] != key[3]]:
@@ -1343,11 +1345,14 @@ def get_top_picks(
     league: str = Query(..., description="'nba' or 'nfl'"),
     days: int = Query(8, ge=1, le=30),
     limit: int = Query(25, ge=1, le=100),
+    game_id: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
     """
     The model's strongest disagreements with recent form, across every
-    upcoming matchup.
+    upcoming matchup - or, with game_id, within that one game (same rules,
+    so a game's picks are exactly the slate's picks for that game, plus any
+    the slate-wide limit had cut).
 
     NOT an edge ranking. There is no odds feed, so there is no book price to
     subtract and nothing here says the market is wrong. What it ranks is the
@@ -1367,7 +1372,11 @@ def get_top_picks(
     """
     sport = _league_or_400(league)
     matchups = get_schedule(league=league, days=days, db=db)
-    matchups = _current_slate(matchups, sport)
+    if game_id is not None:
+        # One game: no slate trimming - it's the game the user asked about.
+        matchups = [m for m in matchups if m.game_id == game_id]
+    else:
+        matchups = _current_slate(matchups, sport)
     candidates = []
 
     for matchup in matchups:

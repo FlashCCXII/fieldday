@@ -60,13 +60,16 @@ export function usePlayerSummary({ league, playerId, opponentTeamId, isHome, ena
  * which move as new games land. Ten minutes is long enough that paging between
  * screens doesn't refetch and short enough that a fresh seed shows up.
  */
-export function useTopPicks(league, { days = 8, limit = 25 } = {}) {
+export function useTopPicks(league, { days = 8, limit = 25, gameId = null } = {}) {
   // Top Picks are player props; a game-lines-only league (CFB) has none.
+  // gameId narrows to one game (the server applies the same rules, without
+  // the slate-wide limit cutting that game's picks short).
   const { hasPlayers } = useLeagueMeta(league);
+  const game = gameId != null ? `&game_id=${gameId}` : "";
   return useQuery({
     enabled: Boolean(league && hasPlayers),
-    queryKey: ["top-picks", league, days, limit],
-    queryFn: () => api.get(`/top-picks?league=${league}&days=${days}&limit=${limit}`),
+    queryKey: ["top-picks", league, days, limit, gameId],
+    queryFn: () => api.get(`/top-picks?league=${league}&days=${days}&limit=${limit}${game}`),
     staleTime: 10 * 60 * 1000,
   });
 }
