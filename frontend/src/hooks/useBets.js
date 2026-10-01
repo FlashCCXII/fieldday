@@ -14,6 +14,20 @@ export function useBets(status = null) {
   });
 }
 
+/**
+ * Bets grouped by the slip they were placed on, each with its slip-level
+ * result (backend core/slips.py). Same ["bets", ...] key prefix, so every
+ * mutation below refreshes it too.
+ */
+export function useSlips() {
+  const { token, isAuthenticated } = useAuth();
+  return useQuery({
+    enabled: Boolean(isAuthenticated && token),
+    queryKey: ["bets", token, "slips"],
+    queryFn: () => api.get("/bets/me/slips", token),
+  });
+}
+
 export function useTrackBet() {
   const { token } = useAuth();
   const queryClient = useQueryClient();

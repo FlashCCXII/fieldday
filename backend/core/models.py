@@ -154,6 +154,11 @@ class Bet(Base):
     subject_kind = Column(String, nullable=True)      # "player" | "team"
     subject_ref = Column(String, nullable=True)
 
+    # Every leg submitted together in one slip (POST /bets/batch) shares this,
+    # written in the same transaction. NULL for single bets and for bets from
+    # before slips were recorded - never back-filled by guessing. core/slips.py.
+    slip_id = Column(String, nullable=True, index=True)
+
     # --- Settlement ---
     # The stat the player/team actually recorded, kept so the history screen can
     # show "27.5 -> 31" rather than just a colour, and so a settled bet doesn't

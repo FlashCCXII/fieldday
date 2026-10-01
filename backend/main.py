@@ -8,6 +8,7 @@ for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_var, "1")
 
 import json
+import uuid
 import sys
 from fastapi import FastAPI, Depends, HTTPException, status, Query, Header
 from sqlalchemy.orm import Session
@@ -35,7 +36,7 @@ from basketball.models import Player, Team, Game, PlayerGameStats, TeamGameStats
 from basketball.projection_engine import get_player_projection, VALID_STATS as PLAYER_VALID_STATS
 from basketball.team_projection_engine import get_team_projection, VALID_STATS as TEAM_VALID_STATS
 import football.roster as nfl_roster_rules
-from core import clock
+from core import clock, slips
 from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
 from football.projection_engine import (
     get_nfl_player_projection,
@@ -63,7 +64,7 @@ from core.bet_linking import link_after_the_fact, link_at_placement
 # Schemas
 from core.schemas import (
     TeamBrand,
-    BetBatchCreate, BetCreate, BetOut, BetResolveResult, BetStatusUpdate,
+    BetBatchCreate, BetCreate, BetOut, BetResolveResult, BetStatusUpdate, SlipOut,
     Likelihood, MatchupOut, MatchupRoster, RosterPlayer, TopPick,
 )
 from basketball.schemas import (
@@ -452,6 +453,11 @@ def track_bets_batch(
         _validate_bet_payload(bet)
 
     created = [_build_bet(bet, current_user.id) for bet in payload.bets]
+    # One slip, one id, written with the legs (core/slips.py). Stored, so the
+    # history never has to guess which bets went together.
+    slip_id = uuid.uuid4().hex
+    for new_bet in created:
+        new_bet.slip_id = slip_id
     now = datetime.utcnow()
     for new_bet in created:
         # A bet with no game can't settle itself. Screens that know the game
@@ -477,6 +483,24 @@ def read_user_bets(
         query = query.filter(Bet.status == bet_status)
     bets = query.order_by(desc(Bet.created_at)).all()
     return [serialize_bet(db, bet) for bet in bets]
+
+
+@app.get("/bets/me/slips", response_model=List[SlipOut])
+def read_user_slips(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    The user's bets grouped by the slip they were placed on, newest first,
+    each with its slip-level result. Singles (and pre-slip bets) come back as
+    one-leg slips with slip_id None. Rule: core/slips.py.
+    """
+    bets = (db.query(Bet).filter(Bet.user_id == current_user.id)
+            .order_by(desc(Bet.created_at), desc(Bet.id)).all())
+    out = []
+    for g in slips.group(bets):
+        out.append(SlipOut(**{**g, "bets": [serialize_bet(db, b) for b in g["bets"]]}))
+    return out
 
 
 @app.post("/bets/resolve", response_model=BetResolveResult)

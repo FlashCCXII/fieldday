@@ -108,11 +108,28 @@ class BetOut(BaseModel):
     model_version: Optional[str] = None
     # "client" | "inferred" | "inferred_late" | None. See core/bet_linking.py.
     game_link_source: Optional[str] = None
+    # Shared by every leg placed together in one slip; None for singles.
+    slip_id: Optional[str] = None
     # Imagery for the subject (core/branding.py).
     headshot_url: Optional[str] = None
     team_brand: Optional[TeamBrand] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SlipOut(BaseModel):
+    """Bets placed together, with the slip-level result (core/slips.py)."""
+    slip_id: Optional[str] = None          # None: a single bet
+    created_at: Optional[datetime] = None
+    result: str                            # WON | LOST | PUSH | VOID | PENDING
+    legs: int
+    won: int
+    lost: int
+    push: int
+    void: int
+    pending: int
+    legs_counted: int                      # legs graded on (pushes/voids drop out)
+    bets: List[BetOut]
 
 
 class BetResolveResult(BaseModel):

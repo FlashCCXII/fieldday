@@ -1,7 +1,7 @@
 // src/pages/BetHistoryPage.jsx
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Check, ClipboardList, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, ClipboardList, Layers, RefreshCw } from "lucide-react";
 
 import Card, { CardBody } from "../components/ui/Card.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
@@ -15,7 +15,7 @@ import { marketLabel, statIcon } from "../design/icons.js";
 import { formatDay } from "../utils/games.js";
 import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
-import { useBets, useResolveBets, useUpdateBetStatus } from "../hooks/useBets.js";
+import { useResolveBets, useSlips, useUpdateBetStatus } from "../hooks/useBets.js";
 import { cn } from "../utils/cn.js";
 
 const FILTERS = [
@@ -34,7 +34,7 @@ const OVERRIDES = [
   { status: "VOID", label: "Void", tone: "text-muted" },
 ];
 
-function BetRow({ bet }) {
+function BetRow({ bet, nested = false }) {
   const [overriding, setOverriding] = useState(false);
   const updateStatus = useUpdateBetStatus();
 
@@ -45,7 +45,7 @@ function BetRow({ bet }) {
 
   const StatIcon = statIcon(bet.prop_type);
   return (
-    <li className="border-t border-line px-4 py-3.5 first:border-t-0 sm:px-5">
+    <li className={cn("border-t border-line px-4 py-3.5 first:border-t-0 sm:px-5", nested && "bg-canvas/40 sm:pl-8")}>
       <div className="flex items-start gap-3">
         {bet.player_name ? (
           <PlayerAvatar name={bet.player_name} headshotUrl={bet.headshot_url}
@@ -147,7 +147,54 @@ function BetRow({ bet }) {
   );
 }
 
-function Record({ bets }) {
+// One line saying how the slip result was reached - the rule lives in
+// backend core/slips.py; this only describes the counts it returns.
+function slipSummary(slip) {
+  const parts = [`${slip.legs} legs`];
+  if (slip.won) parts.push(`${slip.won} won`);
+  if (slip.lost) parts.push(`${slip.lost} lost`);
+  if (slip.push) parts.push(`${slip.push} push`);
+  if (slip.void) parts.push(`${slip.void} void`);
+  if (slip.pending) parts.push(`${slip.pending} pending`);
+  if (slip.result === "WON" && slip.legs_counted < slip.legs) {
+    parts.push(`graded on ${slip.legs_counted} (pushes/voids drop out)`);
+  }
+  return parts.join(" · ");
+}
+
+function SlipGroup({ slip }) {
+  // Open while anything is still to be decided; settled slips fold away.
+  const [open, setOpen] = useState(slip.result === "PENDING");
+  const placed = slip.created_at
+    ? new Date(slip.created_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
+    : null;
+  return (
+    <li className="border-t border-line first:border-t-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-elevated sm:px-5"
+      >
+        <Layers className="h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p className="type-title">Slip{placed ? ` · ${placed}` : ""}</p>
+          <p className="tnum truncate text-xs text-muted">{slipSummary(slip)}</p>
+        </div>
+        <StatusBadge status={slip.result} />
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-subtle transition-transform", open && "rotate-180")}
+                     aria-hidden="true" />
+      </button>
+      {open ? (
+        <ul className="border-t border-line">
+          {slip.bets.map((bet) => <BetRow key={bet.id} bet={bet} nested />)}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+function Record({ bets, slips }) {
   const { won, lost, push, pending } = useMemo(() => {
     const counts = { won: 0, lost: 0, push: 0, pending: 0 };
     for (const b of bets) {
@@ -160,6 +207,12 @@ function Record({ bets }) {
     return counts;
   }, [bets]);
 
+  // Multi-leg slips only - a single is already counted in the leg record.
+  const multi = (slips ?? []).filter((x) => x.legs > 1);
+  const slipWon = multi.filter((x) => x.result === "WON").length;
+  const slipLost = multi.filter((x) => x.result === "LOST").length;
+  const slipRecord = slipWon + slipLost ? `${slipWon}–${slipLost}` : null;
+
   const decided = won + lost;
   const hitRate = decided ? Math.round((won / decided) * 100) : null;
 
@@ -171,19 +224,23 @@ function Record({ bets }) {
       </span>
       {hitRate != null ? <span className="text-muted">{hitRate}% hit rate</span> : null}
       {pending ? <span className="text-subtle">{pending} pending</span> : null}
+      {slipRecord ? <span className="text-muted">Slips {slipRecord}</span> : null}
     </div>
   );
 }
 
 export default function BetHistoryPage() {
   const [filter, setFilter] = useState("all");
-  const { data: bets, isLoading, isError, error, refetch } = useBets();
+  const { data: slips, isLoading, isError, error, refetch } = useSlips();
+  const bets = useMemo(() => (slips ?? []).flatMap((x) => x.bets), [slips]);
   const resolve = useResolveBets();
   const [resolveMessage, setResolveMessage] = useState(null);
 
+  // Filters apply to the SLIP result - a slip is one unit. A single is a
+  // one-leg slip, so its result is its own status.
   const visible = useMemo(
-    () => (filter === "all" ? bets ?? [] : (bets ?? []).filter((b) => b.status === filter)),
-    [bets, filter]
+    () => (filter === "all" ? slips ?? [] : (slips ?? []).filter((x) => x.result === filter)),
+    [slips, filter]
   );
 
   // Settle on arrival, once per visit, when anything is pending. The daily
@@ -270,7 +327,7 @@ export default function BetHistoryPage() {
       <PageHeader title="Bet history" subtitle="Every prop you've tracked. Bets settle on their own the morning after each game." className="mb-3" />
       <Card>
         <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <Record bets={bets} />
+          <Record bets={bets} slips={slips} />
           <Button
             variant="secondary"
             size="sm"
@@ -312,9 +369,11 @@ export default function BetHistoryPage() {
       <Card>
         {visible.length ? (
           <ul>
-            {visible.map((bet) => (
-              <BetRow key={bet.id} bet={bet} />
-            ))}
+            {visible.map((slip) =>
+              slip.legs > 1
+                ? <SlipGroup key={slip.slip_id} slip={slip} />
+                : <BetRow key={slip.bets[0].id} bet={slip.bets[0]} />
+            )}
           </ul>
         ) : (
           <EmptyState

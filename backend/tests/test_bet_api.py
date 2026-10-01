@@ -319,6 +319,8 @@ r = client.post("/bets/batch", json=payload)
 check("batch 200", r.status_code, 200)
 created = r.json()
 check("three bets created", len(created), 3)
+check("every leg of the slip shares one stored slip_id",
+      len({b["slip_id"] for b in created}) == 1 and created[0]["slip_id"] is not None, True)
 
 # --- The model's view is snapshotted at placement ---------------------------
 # Without it a settled bet can only be compared with what the model says NOW,
@@ -470,6 +472,18 @@ check("patching someone else's bet 404s",
 
 check("delete works", client.delete(f"/bets/{nba_bet_id}").status_code, 200)
 check("deleted bet is gone", len(client.get("/bets/me").json()), 2)
+
+# --- Slips -------------------------------------------------------------------
+print("--- /bets/me/slips ---")
+sl = client.get("/bets/me/slips")
+check("slips 200", sl.status_code, 200)
+sl = sl.json()
+check("every bet appears in exactly one slip",
+      sorted(b["id"] for x in sl for b in x["bets"]), sorted(b["id"] for b in client.get("/bets/me").json()))
+multi = [x for x in sl if x["slip_id"]]
+check("legs of a slip stay together",
+      all(len({b["slip_id"] for b in x["bets"]}) == 1 for x in multi), True)
+check("singles come back as slip_id None", all(len(x["bets"]) == 1 for x in sl if not x["slip_id"]), True)
 
 # --- Report -----------------------------------------------------------------
 print(f"\n{'='*60}")
