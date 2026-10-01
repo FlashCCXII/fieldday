@@ -158,6 +158,12 @@ class Bet(Base):
     # written in the same transaction. NULL for single bets and for bets from
     # before slips were recorded - never back-filled by guessing. core/slips.py.
     slip_id = Column(String, nullable=True, index=True)
+    # The POSTED line for this market when the bet was tracked, and whose
+    # (odds/lookup.py, preferred book first). Server-side, like the model
+    # snapshot. Over a season this is the record of model vs. the books on
+    # props - historical prop odds cost 10x to buy.
+    market_line = Column(Float, nullable=True)
+    market_book = Column(String, nullable=True)
 
     # --- Settlement ---
     # The stat the player/team actually recorded, kept so the history screen can

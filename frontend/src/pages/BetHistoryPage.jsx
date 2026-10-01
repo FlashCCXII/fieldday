@@ -18,6 +18,9 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import { useResolveBets, useSlips, useUpdateBetStatus } from "../hooks/useBets.js";
 import { cn } from "../utils/cn.js";
 
+const BOOKS = { prizepicks: "PrizePicks", underdog: "Underdog", pick6: "DK Pick6", dabble_us_dfs: "Dabble",
+  draftkings: "DraftKings", fanduel: "FanDuel", betmgm: "BetMGM", williamhill_us: "Caesars" };
+
 const FILTERS = [
   { id: "all", label: "All" },
   { id: "PENDING", label: "Pending" },
@@ -91,6 +94,7 @@ function BetRow({ bet, nested = false }) {
             <p className="tnum mt-0.5 text-2xs text-muted">
               Model at the time: {Math.round(bet.model_p_hit)}%
               {bet.model_projection != null ? ` · projected ${bet.model_projection}` : ""}
+              {bet.market_line != null ? ` · posted ${bet.market_line}${bet.market_book ? ` (${BOOKS[bet.market_book] ?? bet.market_book})` : ""}` : ""}
             </p>
           ) : null}
         </div>

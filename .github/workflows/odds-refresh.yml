@@ -1,0 +1,60 @@
+name: Odds refresh
+
+# Posted player-prop lines from The Odds API into prop_lines (backend/odds/).
+#
+# FREE TIER: 500 credits a month. One run a day at 14:00 UTC (10am ET) for
+# games kicking off in the next 24 hours fetches each NFL game once, on game
+# day: ~16 games x 4 markets x 1 region (DFS) = ~64 credits a week, ~280 a
+# month, leaving room for manual runs. backend/odds/fetch.py stops at
+# ODDS_RESERVE credits left, so a heavy week can't burn the month.
+#
+# NBA is OFF on the free tier (~8 games a day x 3 markets = ~700 a month on
+# its own). On a paid plan: add nba to ODDS_LEAGUES, us to ODDS_REGIONS for
+# the sportsbooks, and a second cron closer to kickoff.
+on:
+  schedule:
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+    inputs:
+      leagues:
+        description: "Comma list (nfl, nba)"
+        default: "nfl"
+      hours:
+        description: "Fetch games kicking off within this many hours"
+        default: "24"
+      dry_run:
+        description: "List what would be fetched, spend nothing"
+        type: boolean
+        default: false
+
+concurrency:
+  group: odds-refresh
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+      ODDS_LEAGUES: ${{ inputs.leagues || 'nfl' }}
+      ODDS_HOURS: ${{ inputs.hours || '24' }}
+      ODDS_REGIONS: us_dfs
+      ODDS_RESERVE: "40"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: Check secrets
+        run: |
+          [ -n "$DATABASE_URL" ] || { echo "::error::DATABASE_URL secret is not set"; exit 1; }
+          [ -n "$ODDS_API_KEY" ] || { echo "::error::ODDS_API_KEY secret is not set"; exit 1; }
+      - name: Fetch lines
+        working-directory: backend
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then python -m odds.fetch --dry-run; else python -m odds.fetch; fi

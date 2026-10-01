@@ -110,6 +110,9 @@ class BetOut(BaseModel):
     game_link_source: Optional[str] = None
     # Shared by every leg placed together in one slip; None for singles.
     slip_id: Optional[str] = None
+    # The posted line for this market when the bet was tracked (odds/).
+    market_line: Optional[float] = None
+    market_book: Optional[str] = None
     # Imagery for the subject (core/branding.py).
     headshot_url: Optional[str] = None
     team_brand: Optional[TeamBrand] = None
@@ -249,6 +252,17 @@ class RecentGame(BaseModel):
     # NFL: the player left early and the game was down-weighted (only when the
     # early-exit rule is switched on - football/projection_engine.py).
     cut_short: Optional[bool] = None
+
+
+class MarketLine(BaseModel):
+    """A posted prop line (odds/lookup.py). DFS prices are indicative."""
+    book: str
+    book_name: str
+    line: float
+    over_price: Optional[int] = None
+    under_price: Optional[int] = None
+    fetched_at: str
+    game_ref: Optional[str] = None
 
 
 class Consistency(BaseModel):

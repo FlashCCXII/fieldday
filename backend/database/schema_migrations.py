@@ -44,6 +44,8 @@ ADDITIVE_COLUMNS = [
     ("bets", "subject_kind", "VARCHAR"),
     ("bets", "subject_ref", "VARCHAR"),
     ("bets", "slip_id", "VARCHAR"),
+    ("bets", "market_line", "DOUBLE PRECISION"),
+    ("bets", "market_book", "VARCHAR"),
     # Game environment from the nflverse schedule. Added here as well as in the
     # models so the API boots against a database seeded before they existed -
     # otherwise every game query fails with UndefinedColumn until a reseed.

@@ -1,0 +1,57 @@
+"""
+Our market keys <-> The Odds API player-prop market keys, per league.
+
+Free tier = 500 credits a month, and an event-odds call costs
+[markets returned] x [regions]. So the DEFAULT set is the four props people
+bet most, from one region (DFS: PrizePicks, Underdog, Pick6, Dabble). More
+markets or the sportsbook region are an env change (ODDS_MARKETS /
+ODDS_REGIONS) once the plan allows it.
+"""
+ODDS_MARKETS = {
+    "nfl": {
+        "PASSING_YARDS": "player_pass_yds",
+        "RUSHING_YARDS": "player_rush_yds",
+        "RECEIVING_YARDS": "player_reception_yds",
+        "RECEPTIONS": "player_receptions",
+        "PASSING_TDS": "player_pass_tds",
+        "PASS_COMPLETIONS": "player_pass_completions",
+        "PASS_ATTEMPTS": "player_pass_attempts",
+        "RUSHING_ATTEMPTS": "player_rush_attempts",
+        "INTERCEPTIONS": "player_pass_interceptions",
+        "LONGEST_RECEPTION": "player_reception_longest",
+    },
+    "nba": {
+        "pts": "player_points",
+        "reb": "player_rebounds",
+        "ast": "player_assists",
+        "3pm": "player_threes",
+        "blk": "player_blocks",
+        "stl": "player_steals",
+    },
+}
+
+DEFAULT_MARKETS = {
+    "nfl": ("PASSING_YARDS", "RUSHING_YARDS", "RECEIVING_YARDS", "RECEPTIONS"),
+    "nba": ("pts", "reb", "ast"),
+}
+
+# Which book's number is "the" line when several are posted: the DFS apps
+# users told us they compare against first, then the big sportsbooks.
+BOOK_PREFERENCE = ("prizepicks", "underdog", "pick6", "dabble_us_dfs",
+                   "draftkings", "fanduel", "betmgm", "williamhill_us")
+
+BOOK_NAMES = {
+    "prizepicks": "PrizePicks", "underdog": "Underdog", "pick6": "DK Pick6",
+    "dabble_us_dfs": "Dabble", "draftkings": "DraftKings", "fanduel": "FanDuel",
+    "betmgm": "BetMGM", "williamhill_us": "Caesars", "betrivers": "BetRivers",
+    "fanatics": "Fanatics", "espnbet": "theScore Bet",
+}
+
+ODDS_SPORT = {"nfl": "americanfootball_nfl", "nba": "basketball_nba"}
+
+
+def ours_for(league: str, odds_key: str):
+    for ours, theirs in ODDS_MARKETS.get(league, {}).items():
+        if theirs == odds_key:
+            return ours
+    return None

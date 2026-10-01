@@ -199,6 +199,8 @@ export function usePricedLine({
     numericLine: uiLine,
     marketLine: fresh ? conv(base.data?.market_line) : null,
     modelEstimate: fresh ? conv(base.data?.model_estimate) : null,
+    // Lines books/DFS apps have posted (backend odds/), preferred book first.
+    postedLines: fresh ? base.data?.market_lines ?? [] : [],
     pOver,
     pUnder,
     pct,

@@ -23,6 +23,7 @@ import RangeBar from "../data/RangeBar.jsx";
 import BreakdownRow from "../data/BreakdownRow.jsx";
 import OverUnderCall from "../data/OverUnderCall.jsx";
 import ConsistencyBadge from "../data/ConsistencyBadge.jsx";
+import PostedLines from "../data/PostedLines.jsx";
 import { formatStatValue } from "../../utils/format.js";
 import { useProjectionSummary, usePricedLine } from "../../hooks/useProjections.js";
 import { priceLine, toHalfPoint } from "../../utils/lines.js";
@@ -132,10 +133,13 @@ export default function PlayerProjectionPanel({
   useEffect(() => {
     if (!awaitingFairLine || !priced.fresh) return;
     setAwaitingFairLine(false);
-    if (priced.fairLine != null) setLine(String(priced.fairLine));
+    // A posted line first - that's the number the user is actually betting
+    // against - then the model's fair line.
+    if (priced.postedLines?.length) setLine(String(priced.postedLines[0].line));
+    else if (priced.fairLine != null) setLine(String(priced.fairLine));
     else setLine((cur) => cur || toHalfPoint(isSpread(selectedProp)
       ? bookFromMargin(priced.data?.projected_stat) : priced.data?.projected_stat));
-  }, [awaitingFairLine, priced.fresh, priced.fairLine, priced.data]);
+  }, [awaitingFairLine, priced.fresh, priced.fairLine, priced.data, priced.postedLines]);
 
   if (!player || !matchup) return null;
 
@@ -266,6 +270,8 @@ export default function PlayerProjectionPanel({
               source={priced.fresh ? detailData?.line_source : null}
               modelEstimate={priced.modelEstimate}
             />
+
+            <PostedLines lines={priced.postedLines} current={numericLine} onUse={setLine} />
 
             <div>
               <p id="panel-line-label" className="mb-1.5 text-sm font-medium text-muted">

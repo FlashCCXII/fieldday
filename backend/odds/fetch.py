@@ -1,0 +1,194 @@
+"""
+Fetch posted player-prop lines into prop_lines. Run by .github/workflows/odds-refresh.yml.
+
+    python -m odds.fetch                     # defaults below
+    python -m odds.fetch --leagues nfl --hours 30 --dry-run
+
+BUDGETED FOR THE FREE TIER (500 credits/month). Each game's props cost
+[markets returned] x [regions], so the defaults are:
+
+  leagues  nfl                  (NBA alone would need ~700/month - see below)
+  markets  4 per league         (markets.DEFAULT_MARKETS)
+  regions  us_dfs               (PrizePicks, Underdog, DK Pick6, Dabble)
+  window   games kicking off in the next 24 hours, run once a day at
+           14:00 UTC (10am ET) - so each game is fetched exactly once, on
+           game day (Sunday early games, TNF, MNF each on their own day)
+
+~16 games x 4 markets = ~64
+credits a week, ~280 a month, leaving room for manual runs. The event list
+itself is free. Before every paid call the run checks the quota the API
+reports and stops at ODDS_RESERVE (default 40) remaining, so a busy week
+can't burn the month.
+
+On a paid plan: ODDS_LEAGUES=nfl,nba, ODDS_REGIONS=us_dfs,us, more markets
+via ODDS_MARKETS, and a second daily run in the workflow.
+"""
+import argparse
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from core import clock  # noqa: E402
+from odds import markets as mk  # noqa: E402
+from odds.client import BudgetExhausted, OddsClient, parse_props  # noqa: E402
+from odds.matching import index_players, match_event, norm  # noqa: E402
+from odds.models import PropLine  # noqa: E402
+
+
+def _parse_ts(value):
+    if not value:
+        return None
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def _games_and_players(db, league, start_day, end_day):
+    """Our upcoming games in the window, how to name their teams, and who plays for them."""
+    if league == "nfl":
+        from football.models import NFLGame, NFLPlayer, NFLTeam
+        import football.roster as roster
+        teams = {t.team_abbr: t.team_name for t in db.query(NFLTeam).all()}
+        games = (db.query(NFLGame).filter(NFLGame.game_date >= start_day, NFLGame.game_date <= end_day,
+                                          NFLGame.home_score.is_(None)).all())
+
+        def name_of(g, side):
+            return teams.get(g.home_team_abbr if side == "home" else g.away_team_abbr)
+
+        current = db.query(NFLPlayer.roster_season).order_by(NFLPlayer.roster_season.desc()).first()
+        current = current[0] if current else None
+
+        def players_for(g):
+            rows = (db.query(NFLPlayer.id, NFLPlayer.display_name, NFLPlayer.roster_season, NFLPlayer.roster_status)
+                    .filter(NFLPlayer.team_abbr.in_([g.home_team_abbr, g.away_team_abbr])).all())
+            return [(r.id, r.display_name) for r in rows
+                    if roster.is_current(r.roster_season, r.roster_status, current)]
+        return games, name_of, players_for
+
+    if league == "nba":
+        from basketball.models import Game, Player, PlayerGameStats, Team
+        teams = {t.id: t.full_name for t in db.query(Team).all()}
+        games = (db.query(Game).filter(Game.game_date >= start_day, Game.game_date <= end_day,
+                                       Game.home_team_score.is_(None)).all())
+
+        def name_of(g, side):
+            return teams.get(g.home_team_id if side == "home" else g.away_team_id)
+
+        def players_for(g):
+            # NBA players have no roster table: anyone who played for either
+            # side in the last 60 days.
+            since = (g.game_date or clock.sports_today()) - timedelta(days=60)
+            rows = (db.query(Player.id, Player.full_name).join(PlayerGameStats, PlayerGameStats.player_id == Player.id)
+                    .join(Game, Game.id == PlayerGameStats.game_id)
+                    .filter(PlayerGameStats.team_id.in_([g.home_team_id, g.away_team_id]),
+                            Game.game_date >= since).distinct().all())
+            return [(r.id, r.full_name) for r in rows]
+        return games, name_of, players_for
+
+    raise ValueError(f"No odds support for league {league!r}")
+
+
+def upsert_lines(db, league, game_id, rows, fetched_at):
+    n = 0
+    for subject, market, book, line, over, under, source_name in rows:
+        rec = (db.query(PropLine).filter_by(league=league, game_ref=str(game_id), subject_ref=str(subject),
+                                            market=market, book=book).one_or_none())
+        if rec is None:
+            rec = PropLine(league=league, game_ref=str(game_id), subject_ref=str(subject), market=market, book=book)
+            db.add(rec)
+        rec.line, rec.over_price, rec.under_price = line, over, under
+        rec.fetched_at, rec.source_player = fetched_at, source_name
+        n += 1
+    return n
+
+
+def fetch_league(db, client, league, hours, markets, regions, reserve, now=None, log=print, dry_run=False):
+    now = now or datetime.now(timezone.utc)
+    sport = mk.ODDS_SPORT[league]
+    odds_markets = [mk.ODDS_MARKETS[league][m] for m in markets if m in mk.ODDS_MARKETS[league]]
+    events = client.events(sport)                                   # free
+    soon = [e for e in events
+            if (t := _parse_ts(e.get("commence_time"))) and now <= t <= now + timedelta(hours=hours)]
+    log(f"[{league}] {len(events)} events listed, {len(soon)} kick off in the next {hours}h")
+    if not soon:
+        return {"games": 0, "lines": 0, "unmatched_players": 0, "unmatched_events": 0}
+
+    days = [clock.et_date(_parse_ts(e["commence_time"])) for e in soon]
+    games, name_of, players_for = _games_and_players(db, league, min(days) - timedelta(days=1),
+                                                     max(days) + timedelta(days=1))
+    stats = {"games": 0, "lines": 0, "unmatched_players": 0, "unmatched_events": 0}
+    unmatched_names = set()
+    for e in soon:
+        game = match_event(e, games, name_of, lambda ts: clock.et_date(_parse_ts(ts)))
+        if game is None:
+            stats["unmatched_events"] += 1
+            log(f"  ? no game for {e.get('away_team')} @ {e.get('home_team')} {e.get('commence_time')}")
+            continue
+        cost = len(odds_markets) * len(regions)
+        if client.remaining is not None and client.remaining - cost < reserve:
+            log(f"  stopping: {client.remaining} credits left, reserve is {reserve}")
+            raise BudgetExhausted("reserve reached")
+        if dry_run:
+            log(f"  (dry run) would fetch {e.get('away_team')} @ {e.get('home_team')} for up to {cost} credits")
+            continue
+        data = client.event_odds(sport, e["id"], odds_markets, regions)
+        idx = index_players(players_for(game))
+        rows = []
+        for book, mkey, player, line, over, under in parse_props(data):
+            ours = mk.ours_for(league, mkey)
+            pid = idx.get(norm(player))
+            if ours is None:
+                continue
+            if pid is None:
+                stats["unmatched_players"] += 1
+                unmatched_names.add(player)
+                continue
+            rows.append((pid, ours, book, line, over, under, player))
+        stats["lines"] += upsert_lines(db, league, game.id, rows, now)
+        stats["games"] += 1
+        db.commit()
+        log(f"  {e.get('away_team')} @ {e.get('home_team')}: {len(rows)} lines"
+            f" (credits left: {client.remaining})")
+    if unmatched_names:
+        log(f"  names not matched to a roster player (skipped, not guessed): {sorted(unmatched_names)[:25]}")
+    return stats
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--leagues", default=os.getenv("ODDS_LEAGUES", "nfl"))
+    ap.add_argument("--hours", type=int, default=int(os.getenv("ODDS_HOURS", "24")))
+    ap.add_argument("--regions", default=os.getenv("ODDS_REGIONS", "us_dfs"))
+    ap.add_argument("--markets", default=os.getenv("ODDS_MARKETS", ""),
+                    help="Comma list of OUR market keys; default per league in odds/markets.py")
+    ap.add_argument("--reserve", type=int, default=int(os.getenv("ODDS_RESERVE", "40")))
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    from database.base import Base
+    from database.db_updater import SessionLocal, engine
+    from database.schema_migrations import run_migrations
+    Base.metadata.create_all(bind=engine, tables=[PropLine.__table__])
+    run_migrations(engine)
+
+    client = OddsClient()
+    regions = [r.strip() for r in args.regions.split(",") if r.strip()]
+    db = SessionLocal()
+    try:
+        for league in [x.strip() for x in args.leagues.split(",") if x.strip()]:
+            chosen = ([m.strip() for m in args.markets.split(",") if m.strip()]
+                      or list(mk.DEFAULT_MARKETS[league]))
+            try:
+                s = fetch_league(db, client, league, args.hours, chosen, regions, args.reserve,
+                                 dry_run=args.dry_run)
+                print(f"[{league}] {s}")
+            except BudgetExhausted as exc:
+                print(f"::warning::{exc} - stopped early to protect the monthly quota")
+                break
+    finally:
+        db.close()
+    print(f"Credits used this run: {client.spent_this_run}; remaining this month: {client.remaining}")
+
+
+if __name__ == "__main__":
+    main()

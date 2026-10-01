@@ -111,6 +111,10 @@ app.add_middleware(
 # catch-all at the bottom of this file.
 from gamelines import bets as gl_bets, engine as gl_engine, routes as gl_routes  # noqa: E402
 from gamelines.models import LeagueGame, LeagueTeam  # noqa: E402,F401  (create_all)
+from odds.models import PropLine  # noqa: E402,F401  (create_all)
+from odds import lookup as odds_lookup  # noqa: E402
+from core.models import sync_generic_refs  # noqa: E402
+from core.schemas import MarketLine  # noqa: E402
 
 app.include_router(gl_routes.router)
 gl_bets.register()
@@ -425,12 +429,25 @@ def _snapshot_model(db: Session, bet: Bet) -> None:
         print(f"⚠️  model snapshot skipped for {bet.prop_type}: {type(exc).__name__}: {exc}")
 
 
+def _snapshot_market_line(db: Session, bet: Bet) -> None:
+    """The posted line when the bet was tracked (odds/), preferred book first."""
+    try:
+        sync_generic_refs(bet)      # league/subject_* are otherwise set at flush
+        if bet.subject_kind == "player" and bet.subject_ref and bet.league:
+            posted = odds_lookup.lines_for(db, bet.league, bet.subject_ref, bet.prop_type)
+            if posted:
+                bet.market_line, bet.market_book = posted[0]["line"], posted[0]["book"]
+    except Exception as exc:  # noqa: BLE001 - never block the bet
+        print(f"⚠️  market line snapshot skipped: {type(exc).__name__}: {exc}")
+
+
 @app.post("/bets", response_model=BetOut)
 def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     _validate_bet_payload(bet)
     new_bet = _build_bet(bet, current_user.id)
     link_at_placement(db, new_bet, datetime.utcnow())
     _snapshot_model(db, new_bet)
+    _snapshot_market_line(db, new_bet)
     db.add(new_bet)
     db.commit()
     db.refresh(new_bet)
@@ -465,6 +482,7 @@ def track_bets_batch(
         # unplayed meeting of the two sides. See core/bet_linking.py.
         link_at_placement(db, new_bet, now)
         _snapshot_model(db, new_bet)
+        _snapshot_market_line(db, new_bet)
     db.add_all(created)
     db.commit()
     for bet in created:
@@ -1462,9 +1480,24 @@ def projection_field(proj, *path):
 
 
 # --- Basketball Projections ---
+def _attach_market_lines(db, proj, league, player_id, prop_type):
+    """Posted lines from The Odds API (odds/). Never fails the projection."""
+    try:
+        lines = odds_lookup.lines_for(db, league, player_id, prop_type)
+    except Exception as exc:  # noqa: BLE001
+        print(f"⚠️  market lines skipped: {type(exc).__name__}: {exc}")
+        return
+    if isinstance(proj, dict):
+        if "error" not in proj:
+            proj["market_lines"] = lines
+    elif proj is not None and hasattr(proj, "market_lines"):
+        proj.market_lines = [MarketLine(**x) for x in lines]
+
+
 @app.post("/projections/player", response_model=NBAPlayerProjectionResponse)
 def create_player_projection(player_id: int, opponent_team_id: int, prop_type: str, is_home: bool, line: Optional[float] = None, direction: Optional[str] = None, db: Session = Depends(get_db)):
     proj = get_player_projection(db, player_id, opponent_team_id, prop_type, is_home, line, direction)
+    _attach_market_lines(db, proj, "nba", player_id, prop_type)
     if "error" in proj:
         raise HTTPException(status_code=404, detail=proj["error"])
     return proj
@@ -1507,6 +1540,7 @@ def create_nfl_player_projection(player_id: str, opponent_team_id: int, prop_typ
     proj = get_nfl_player_projection(db, player_id, opponent_team_id, prop_type, is_home, line, direction)
     if "error" in proj:
         raise HTTPException(status_code=404, detail=proj["error"])
+    _attach_market_lines(db, proj, "nfl", player_id, prop_type)
     return proj
 
 @app.post("/nfl/projections/team", response_model=NFLTeamProjectionResponse)
