@@ -288,17 +288,11 @@ class TopPick(BaseModel):
     """
     One ranked suggestion for the Top Picks screen.
 
-    `probability` is the model's own hit rate for this side at `line`. It is
-    NOT an edge against a sportsbook - there is no odds feed yet, so there is
-    no book price to subtract. The field names say so deliberately.
+    `probability` is the model's own hit rate for this side at `line`.
 
-    `line` is the player's recent average, rounded to a half point. That is a
-    stand-in for where a book would post: sportsbook props track recent form
-    closely, so the gap between the model's projection and recent form is a
-    proxy for the gap between the model and the market. When the odds feed
-    lands, `line` becomes the real posted number and `probability` minus the
-    book's implied probability becomes a true edge, with nothing else in this
-    shape needing to change.
+    `line` is the POSTED line (DFS app / book, odds/) when one has been
+    fetched - `line_book` says whose - else the player's recent average
+    rounded to a half point, a stand-in for where a book would post.
     """
     league: str
     game_id: int
@@ -330,3 +324,6 @@ class TopPick(BaseModel):
     # closest thing to an edge that exists without book prices.
     gap_sds: float
     probability: int
+    # Whose posted line `line` is (odds/ book key), or None when it's the
+    # player's recent average because nothing is posted.
+    line_book: Optional[str] = None

@@ -16,7 +16,7 @@ export default function ProbabilityBar({ value, direction = "OVER", className })
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(pct)}
-      aria-label={`${Math.round(pct)}% model probability`}
+      aria-label={`${Math.round(pct)}% chance`}
     >
       <div
         className={cn("h-full rounded-full", direction === "UNDER" ? "bg-under" : "bg-over")}

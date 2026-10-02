@@ -144,7 +144,7 @@ export default function ProjectionResultDisplay({
       <Card>
         <EmptyState
           title="No projection data"
-          description="The engine returned no values for this matchup — there may not be enough recent game history."
+          description="Not enough recent games to project this one."
         />
       </Card>
     );

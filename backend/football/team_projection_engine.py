@@ -9,6 +9,7 @@ from football.schemas import NFLTeamProjectionResponse, NFLTeamAnalysis
 from core import defense
 from core.projection_math import defense_factor
 from football import game_lines
+from gamelines import pricing
 
 # Opponent-defence adjustment.
 #
@@ -194,7 +195,8 @@ def _game_market(db, team_id, opponent_team_id, market, is_home, line, direction
     model_margin, model_total = model_team - model_opp, model_team + model_opp
 
     posted = game_lines.market_for(db, team_id, opponent_team_id, is_home)
-    if posted:
+    has_model = bool(model_team or model_opp)
+    if posted and not (pricing.GAME_LINE_CENTRE == "model" and has_model):
         margin, total, source = posted["margin"], posted["total"], "market"
     else:
         margin, total, source = model_margin, model_total, "model"
@@ -221,7 +223,7 @@ def _game_market(db, team_id, opponent_team_id, market, is_home, line, direction
     # total that is, by definition, the posted number - use it exactly rather
     # than the nearest half-point rung (a 3.0 spread would otherwise read 2.5).
     fair = ladder["fair_line"] if ladder else None
-    if posted and market in ("SPREAD", "COMBINED_SCORE"):
+    if source == "market" and market in ("SPREAD", "COMBINED_SCORE"):
         fair = market_value
     return NFLTeamProjectionResponse(
         # MONEYLINE keeps its old shape (0.0 + winner_name) so the screens

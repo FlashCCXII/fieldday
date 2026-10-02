@@ -149,6 +149,15 @@ class NFLTeamProjectionSummary(BaseModel):
     TOTAL_YARDS: Optional[float] = None
     PASSING_YARDS: Optional[float] = None
     RUSHING_YARDS: Optional[float] = None
+    # Real markets in NFL_VALID_TEAM_STATS that the team panel offers, but
+    # missing here - so the summary dropped them and their tiles sat blank
+    # (reported Oct 2026: sacks, points against, yards against).
+    POINTS_AGAINST: Optional[float] = None
+    YARDS_ALLOWED: Optional[float] = None
+    PASSING_YARDS_ALLOWED: Optional[float] = None
+    RUSHING_YARDS_ALLOWED: Optional[float] = None
+    SACKS: Optional[float] = None
+    INTERCEPTIONS_FORCED: Optional[float] = None
     COMBINED_SCORE: Optional[float] = None
     SPREAD: Optional[float] = None
     MONEYLINE: Optional[str] = None

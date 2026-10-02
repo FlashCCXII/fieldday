@@ -45,3 +45,6 @@ export function directionLabels(prop) {
     ? { OVER: "Covers", UNDER: "Doesn't cover", OVER_SHORT: "Cov", UNDER_SHORT: "No" }
     : null;
 }
+
+/** Moneyline: "does this team win" - no line, no over/under. */
+export const isMoneyline = (prop) => String(prop || "").toUpperCase() === "MONEYLINE";

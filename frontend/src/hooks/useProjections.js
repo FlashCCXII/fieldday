@@ -8,7 +8,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../services/api.js";
 import { describeLikelihood, ladderLookup } from "../utils/lines.js";
-import { bookFromMargin, isSpread, toApiLine } from "../utils/spread.js";
+import { bookFromMargin, isSpread, toApiLine, isMoneyline } from "../utils/spread.js";
 import { useLeagueMeta } from "./useLeagues.js";
 
 const qs = (params) =>
@@ -148,12 +148,14 @@ export function usePricedLine({
   // `line` arrives as the user sees it (book style for spreads); the API and
   // the ladder work in margin. utils/spread.js.
   const spread = isSpread(propType);
+  const moneyline = isMoneyline(propType);
   const uiLine =
     line !== "" && line !== null && line !== undefined && !Number.isNaN(Number(line))
       ? Number(line)
       : null;
   const apiLine = uiLine == null ? null : Number(toApiLine(propType, uiLine));
-  const numericLine = apiLine;
+  // Moneyline is priced without a line; never send one.
+  const numericLine = moneyline ? null : apiLine;
 
   const base = useProjectionDetail({
     league, mode, subject, opponent, isHome, propType,
@@ -183,7 +185,12 @@ export function usePricedLine({
     pOver = direction === "UNDER" ? 100 - p : p;
     pUnder = direction === "UNDER" ? p : 100 - p;
   }
-  const pct = numericLine == null ? null : direction === "UNDER" ? pUnder : pOver;
+  // Moneyline has no line: the base response's likelihood IS the win chance.
+  if (moneyline && fresh && base.data?.likelihood?.percentage != null) {
+    pOver = base.data.likelihood.percentage;
+    pUnder = 100 - pOver;
+  }
+  const pct = moneyline ? pOver : numericLine == null ? null : direction === "UNDER" ? pUnder : pOver;
 
   const rawFair = fresh ? base.data?.fair_line ?? null : null;
   const fairLine = spread ? bookFromMargin(rawFair) : rawFair;
@@ -205,7 +212,7 @@ export function usePricedLine({
     pUnder,
     pct,
     pctText: describeLikelihood(pct),
-    pending: uiLine != null && pct == null && (base.isPending || priced.isFetching || priced.isPending),
+    pending: (moneyline || uiLine != null) && pct == null && (base.isPending || priced.isFetching || priced.isPending),
     isLoading: base.isLoading,
     isError: base.isError || (needsRequest && priced.isError),
     error: base.error || priced.error,

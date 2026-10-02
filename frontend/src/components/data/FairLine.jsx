@@ -12,13 +12,13 @@ import React from "react";
 import { formatStatValue } from "../../utils/format.js";
 import { formatBookSpread, isSpread } from "../../utils/spread.js";
 
-export default function FairLine({ market, fairLine, mean, onUse, isCurrent, source, modelEstimate }) {
+export default function FairLine({ market, fairLine, mean, onUse, isCurrent, source, modelEstimate, marketLine }) {
   if (fairLine == null) return null;
-  // Game markets say where the number came from. "market": the posted line,
-  // which the game-lines backtest showed the model can't beat - so it's the
-  // headline and the model's own figure is shown second, labelled.
+  const fmt = (v) => (isSpread(market) ? formatBookSpread(v) : formatStatValue(market, v));
+  // Game markets (spread/total): "market" = centred on the posted line;
+  // "model" = centred on our projection, posted line shown beside it.
   const isMarket = source === "market";
-  const title = isMarket ? "Market line" : source === "model" ? "Model line" : "Fair line";
+  const title = isMarket ? "Posted line" : "Our line";
   return (
     <div className="flex items-end justify-between gap-4 rounded-lg border border-line bg-surface px-4 py-3">
       <div>
@@ -26,19 +26,11 @@ export default function FairLine({ market, fairLine, mean, onUse, isCurrent, sou
         <p className="type-stat-xl text-content">{isSpread(market) ? formatBookSpread(fairLine) : fairLine}</p>
         <p className="tnum text-xs text-muted">
           {isMarket ? (
-            <>
-              Posted line
-              {modelEstimate != null ? (
-                <> · our model: {isSpread(market) ? formatBookSpread(modelEstimate) : formatStatValue(market, modelEstimate)}</>
-              ) : null}
-            </>
+            modelEstimate != null ? <>We project {fmt(modelEstimate)}</> : null
           ) : source === "model" ? (
-            <>No line posted yet - our model's number</>
+            marketLine != null ? <>Posted: {fmt(marketLine)}</> : <>No line posted yet</>
           ) : (
-            <>
-              Even odds either side
-              {mean != null ? <> · average {formatStatValue(market, mean)}</> : null}
-            </>
+            <>50/50 either side{mean != null ? <> · avg {formatStatValue(market, mean)}</> : null}</>
           )}
         </p>
       </div>

@@ -89,6 +89,10 @@ check("previewing serves it", client.get("/leagues/epl/schedule").status_code, 2
 check("and lists it", "epl" in [x["id"] for x in client.get("/leagues").json()], True)
 os.environ["FIELDDAY_PREVIEW_LEAGUES"] = ""
 
+# Market-anchored assertions below; the model-centred mode is checked at the end.
+from gamelines import pricing as _pricing  # noqa: E402
+_pricing.GAME_LINE_CENTRE = "market"
+
 # === 2. Schedule and game ============================================================
 print("--- schedule ---")
 sched = client.get("/leagues/cfb/schedule").json()
@@ -124,6 +128,13 @@ for idx in (0, len(L["over_pct"]) // 2, len(L["over_pct"]) - 1):
 check("a team not in the game can't be priced",
       client.post("/leagues/cfb/games/900/price?team_id=3&market=SPREAD").status_code, 404)
 
+_pricing.GAME_LINE_CENTRE = "model"
+pm = price(900, 1, "SPREAD")
+check("model mode: our margin is the headline, posted line still reported",
+      (pm["line_source"], pm["projected_stat"] == round(pm["model_estimate"], 1) or pm["projected_stat"] == pm["model_estimate"],
+       pm["market_line"]), ("model", True, 7.0))
+_pricing.GAME_LINE_CENTRE = "market"
+
 # === 3b. Slate board ================================================================
 print("--- board ---")
 # More upcoming games with lines so every section has something to show.
@@ -146,7 +157,7 @@ check("a 30-point dog isn't an upset candidate", any(i["team_name"] == "Furman" 
 check("coin flips are spreads <= 3.5", [i["game"]["game_id"] for i in sec["coin_flips"]["items"]], [902])
 check("shootouts: highest total first", sec["shootouts"]["items"][0]["game"]["total_line"], 61.5)
 check("defensive battles: lowest total first", sec["grinders"]["items"][0]["game"]["total_line"], 44.5)
-check("model gaps say plainly they are not an edge", "Not a betting edge" in sec["model_gaps"]["blurb"], True)
+check("our-lean section is short and plain", (sec["model_gaps"]["title"], len(sec["model_gaps"]["blurb"]) < 60), ("Our Lean", True))
 check("every item can open its game on the right side",
       all(i["side"] in ("home", "away") and i["market"] for s_ in b["sections"] for i in s_["items"]), True)
 check("NFL has no board (legacy league)", client.get("/leagues/nfl/board").status_code, 404)

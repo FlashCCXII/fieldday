@@ -49,7 +49,7 @@ function Side({ label, probability, Icon, selected, favoured, side }) {
       </p>
 
       {favoured ? (
-        <p className="text-2xs text-subtle">model leans here</p>
+        <p className="text-2xs text-subtle">our lean</p>
       ) : (
         // Reserve the row so the two blocks stay the same height.
         <p className="text-2xs text-transparent" aria-hidden="true">

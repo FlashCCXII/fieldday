@@ -43,9 +43,9 @@ export default function MatchupsPage({ league }) {
       title={slateLabel(data, league) || "Games"}
       subtitle={
         allFinal
-          ? "Nothing scheduled - showing the most recent completed slate."
+          ? "Nothing scheduled - here are the latest results."
           : isFarSlate(data)
-            ? `Nothing in the next week - these are the next scheduled games, ${daysUntil(data.find((g) => !g.is_final).game_date)} days out.`
+            ? `Next games in ${daysUntil(data.find((g) => !g.is_final).game_date)} days.`
             : meta.hasPlayers
               ? "Pick a game to see every player's projections."
               : "Pick a game for its spread, total and moneyline."
@@ -86,7 +86,7 @@ export default function MatchupsPage({ league }) {
         {header}
         <Card>
           <EmptyState icon={CalendarDays} title="No games scheduled"
-                      description="No upcoming fixtures found. If the season is under way, the schedule may not have been refreshed yet." />
+                      description="Check back soon." />
         </Card>
       </>
     );

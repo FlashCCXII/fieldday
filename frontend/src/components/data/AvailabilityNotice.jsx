@@ -52,10 +52,10 @@ export default function AvailabilityNotice({ status, multiplier, className = "" 
         </p>
         <p className="mt-0.5 opacity-90">
           {unavailable
-            ? "Not expected to play. This projection is based on games he played, so treat it as hypothetical — it is excluded from Top Picks."
+            ? "Not expected to play."
             : reduction
-              ? `Expected to play. The projection already includes a ${reduction}% reduction measured on players carrying this tag.`
-              : "Expected to play. This market is not adjusted for the tag."}
+              ? `Expected to play. Projection lowered ${reduction}% for the injury.`
+              : "Expected to play."}
         </p>
       </div>
     </div>

@@ -1163,17 +1163,27 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
         # PASSING_YARDS_ALLOWED / RUSHING_YARDS_ALLOWED markets projected from
         # nothing, and the opponent-defence adjustment read empty columns and
         # returned a neutral multiplier for every NFL game.
+        # Sacks and interceptions too. Play-by-play credits them to the
+        # OFFENSE (posteam), so the per-posteam sums above are sacks TAKEN and
+        # interceptions THROWN. The SACKS / INTERCEPTIONS_FORCED markets are
+        # the defence's - which is the other side's sum. (Stored the wrong
+        # way round until Oct 2026; a full rebuild corrects past seasons.)
         opponent = team_stats[['game_id', 'team_abbr', 'total_yards',
-                               'passing_yards', 'rushing_yards']].rename(columns={
+                               'passing_yards', 'rushing_yards',
+                               'sacks', 'interceptions_forced']].rename(columns={
             'team_abbr': '_opp_abbr',
             'total_yards': 'yards_allowed',
             'passing_yards': 'passing_yards_allowed',
             'rushing_yards': 'rushing_yards_allowed',
+            'sacks': '_sacks_made',
+            'interceptions_forced': '_ints_made',
         })
         team_stats = team_stats.merge(opponent, on='game_id', how='left')
         # The merge pairs every team in a game with BOTH sides, including
         # itself. Keep only the other one.
         team_stats = team_stats[team_stats['team_abbr'] != team_stats['_opp_abbr']]
+        team_stats['sacks'] = team_stats['_sacks_made']
+        team_stats['interceptions_forced'] = team_stats['_ints_made']
 
         missing_allowed = team_stats['yards_allowed'].isna().sum()
         if missing_allowed:

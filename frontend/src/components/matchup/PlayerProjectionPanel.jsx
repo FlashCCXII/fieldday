@@ -34,7 +34,8 @@ import TeamBadge from "../data/TeamBadge.jsx";
 import { DirectionToggle } from "../data/DirectionTag.jsx";
 import LineStepper from "../data/LineStepper.jsx";
 import FairLine from "../data/FairLine.jsx";
-import { bookFromMargin, directionLabels, formatBookSpread, isSpread } from "../../utils/spread.js";
+import { bookFromMargin, directionLabels, formatBookSpread, isSpread, isMoneyline } from "../../utils/spread.js";
+import { cn } from "../../utils/cn.js";
 import ProjectionBreakdown from "../data/ProjectionBreakdown.jsx";
 import RecentGamesChart from "../data/RecentGamesChart.jsx";
 import { DIRECTION, marketLabel } from "../../design/icons.js";
@@ -55,6 +56,21 @@ const DEBOUNCE_MS = 400;
  * already had a team path, so this is mostly a matter of not hardcoding
  * "player".
  */
+// Moneyline: who wins, as two plain percentages. No line, no over/under.
+function WinCall({ team, opponent, pWin }) {
+  const mine = pWin == null ? null : Math.round(pWin);
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {[[team, mine], [opponent, mine == null ? null : 100 - mine]].map(([name, p], i) => (
+        <div key={i} className={cn("rounded-lg border p-3", i === 0 ? "border-accent/40 bg-accent/5" : "border-line")}>
+          <p className="truncate text-xs text-muted">{name} win</p>
+          <p className="type-stat-lg tnum text-content">{p == null ? "—" : `${p}%`}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function PlayerProjectionPanel({
   open,
   onClose,
@@ -136,10 +152,12 @@ export default function PlayerProjectionPanel({
     // A posted line first - that's the number the user is actually betting
     // against - then the model's fair line.
     if (priced.postedLines?.length) setLine(String(priced.postedLines[0].line));
+    // Team game markets: the posted spread/total, when there is one.
+    else if (priced.marketLine != null) setLine(String(priced.marketLine));
     else if (priced.fairLine != null) setLine(String(priced.fairLine));
     else setLine((cur) => cur || toHalfPoint(isSpread(selectedProp)
       ? bookFromMargin(priced.data?.projected_stat) : priced.data?.projected_stat));
-  }, [awaitingFairLine, priced.fresh, priced.fairLine, priced.data, priced.postedLines]);
+  }, [awaitingFairLine, priced.fresh, priced.fairLine, priced.data, priced.postedLines, priced.marketLine]);
 
   if (!player || !matchup) return null;
 
@@ -148,6 +166,10 @@ export default function PlayerProjectionPanel({
   // than rendering an empty grid.
   const markets = player.props?.length ? player.props : propKeys;
   const detailData = priced.data;
+  const moneyline = isMoneyline(selectedProp);
+  const opponentName = player && matchup
+    ? (player.is_home ? matchup.away_team_name ?? matchup.away_team_abbr : matchup.home_team_name ?? matchup.home_team_abbr)
+    : null;
   const numericLine = line !== "" && !Number.isNaN(Number(line)) ? Number(line) : null;
 
   // Must match the slip's own key exactly, or "added" state and the remove
@@ -171,6 +193,11 @@ export default function PlayerProjectionPanel({
     // under on.
     if (prop === "ANYTIME_TD") {
       setLine("0.5");
+      setAwaitingFairLine(false);
+    } else if (isMoneyline(prop)) {
+      // "Does this team win" - no line to pick, no over/under.
+      setLine("0");
+      setDirection("OVER");
       setAwaitingFairLine(false);
     } else {
       setLine("");
@@ -225,7 +252,7 @@ export default function PlayerProjectionPanel({
             icon={AlertCircle}
             tone="negative"
             title="No projection available"
-            description={`Not enough game history for this ${isTeam ? "team" : "player"}. You can still track a line manually from the roster.`}
+            description="Not enough recent games to project this one."
           />
         ) : (
           <div>
@@ -261,6 +288,7 @@ export default function PlayerProjectionPanel({
               ) : null}
             </div>
 
+            {moneyline ? null : <>
             <FairLine
               market={selectedProp}
               fairLine={priced.fairLine}
@@ -269,6 +297,7 @@ export default function PlayerProjectionPanel({
               isCurrent={numericLine === priced.fairLine}
               source={priced.fresh ? detailData?.line_source : null}
               modelEstimate={priced.modelEstimate}
+              marketLine={priced.marketLine}
             />
 
             <PostedLines lines={priced.postedLines} current={numericLine} onUse={setLine} />
@@ -291,6 +320,7 @@ export default function PlayerProjectionPanel({
                                  labels={directionLabels(selectedProp)} />
               </div>
             </div>
+            </>}
 
             {priced.isLoading ? (
               <div className="skeleton h-20" />
@@ -306,7 +336,9 @@ export default function PlayerProjectionPanel({
                   className="mb-3"
                 />
 
-                <OverUnderCall
+                {moneyline ? (
+                  <WinCall team={player.name} opponent={opponentName} pWin={priced.pOver} />
+                ) : <OverUnderCall
                   projected={detailData.projected_stat}
                   line={line}
                   pOver={priced.pOver}
@@ -314,12 +346,12 @@ export default function PlayerProjectionPanel({
                   selected={direction}
                   market={selectedProp}
                   subjectName={player.name}
-                />
+                />}
                 <ConsistencyBadge consistency={priced.fresh ? detailData.consistency : null} className="mt-1.5" />
 
                 {/* A margin range against a book-style line would read
                     backwards, so spreads skip it. */}
-                {isSpread(selectedProp) ? null : <RangeBar
+                {isSpread(selectedProp) || moneyline ? null : <RangeBar
                   label="Boom / bust range"
                   lower={detailData.lower_bound}
                   upper={detailData.upper_bound}
@@ -372,7 +404,9 @@ export default function PlayerProjectionPanel({
                     disabled={numericLine == null}
                     onClick={handleAdd}
                   >
-                    {isSpread(selectedProp)
+                    {moneyline
+                      ? `Add ${player.name} to win`
+                      : isSpread(selectedProp)
                       ? `Add ${player.name} ${numericLine == null ? "—" : formatBookSpread(numericLine)}${direction === "UNDER" ? " (doesn't cover)" : ""} to slip`
                       : `Add ${DIRECTION[direction].label.toLowerCase()} ${numericLine ?? "—"} to slip`}
                   </Button>

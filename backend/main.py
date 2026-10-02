@@ -1230,14 +1230,25 @@ def get_board(
 # request that takes minutes. These are the markets people actually bet, and
 # the list is a starting point rather than an exhaustive scan: a user who
 # wants a receiver's longest reception opens his card.
+# Widened Oct 2026 from two markets per position to the ones DFS apps and books
+# commonly post. Every market still has to clear the same rules (bookable
+# role, bookable line, gap, probability band) - more markets means more
+# candidates, not looser picks.
 TOP_PICK_MARKETS = {
-    "QB": ["PASSING_YARDS", "PASSING_TDS"],
-    "RB": ["RUSHING_YARDS", "RECEPTIONS"],
-    "WR": ["RECEIVING_YARDS", "RECEPTIONS"],
-    "TE": ["RECEIVING_YARDS", "RECEPTIONS"],
-    "K": [],
+    "QB": ["PASSING_YARDS", "PASSING_TDS", "PASS_COMPLETIONS", "PASS_ATTEMPTS",
+           "INTERCEPTIONS", "RUSHING_YARDS", "PASS_RUSH_YARDS"],
+    "RB": ["RUSHING_YARDS", "RUSHING_ATTEMPTS", "RECEPTIONS", "RECEIVING_YARDS", "RUSH_REC_YARDS"],
+    "WR": ["RECEIVING_YARDS", "RECEPTIONS", "LONGEST_RECEPTION"],
+    "TE": ["RECEIVING_YARDS", "RECEPTIONS", "LONGEST_RECEPTION"],
+    "K": ["KICKING_POINTS", "FIELD_GOALS_MADE"],
 }
-NBA_TOP_PICK_MARKETS = ["PTS", "REB", "AST"]
+NBA_TOP_PICK_MARKETS = ["PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV"]
+
+# One game's list ("the best bets in this game"): up to this many, and up to
+# two markets per player - a slate-wide list keeps one per player so a single
+# opinion can't fill it, but within one game the user wants the full menu.
+GAME_PICKS_LIMIT = 10
+GAME_PICKS_PER_PLAYER = 2
 
 # Above this the model is not reliable enough to rank on. Measured, not
 # guessed: across all four NFL markets everything below ~70% sits within ~3
@@ -1378,6 +1389,11 @@ def get_top_picks(
     else:
         matchups = _current_slate(matchups, sport)
     candidates = []
+    try:
+        posted_lines = odds_lookup.preload(db, league)
+    except Exception as exc:  # noqa: BLE001 - picks still work on recent form
+        print(f"⚠️  posted lines unavailable for picks: {type(exc).__name__}: {exc}")
+        posted_lines = lambda subject, market: []  # noqa: E731
 
     for matchup in matchups:
         # A finished game has nothing left to bet, and a game already under
@@ -1450,9 +1466,15 @@ def get_top_picks(
                 if sd <= 0 or recent <= 0:
                     continue
 
-                line = _half_point(recent)
-                if not top_picks.is_bookable_line(prop, line):
-                    continue
+                # A line DFS apps / books actually posted beats a stand-in:
+                # use it when there is one (odds/), else recent form.
+                posted = posted_lines(player.id, prop)
+                if posted:
+                    line, line_book = float(posted[0]["line"]), posted[0]["book"]
+                else:
+                    line, line_book = _half_point(recent), None
+                    if not top_picks.is_bookable_line(prop, line):
+                        continue
 
                 gap_sds = (projected - line) / sd
                 if abs(gap_sds) < TOP_PICK_MIN_GAP_SDS:
@@ -1497,6 +1519,7 @@ def get_top_picks(
                     recent_avg=round(recent, 1),
                     gap_sds=round(gap_sds, 2),
                     probability=probability,
+                    line_book=line_book,
                 )
                 candidates.append(top_picks.Candidate(
                     player_id=player.id, game_id=matchup.game_id,
@@ -1505,7 +1528,10 @@ def get_top_picks(
 
     # One pick per player (his strongest) and a cap per game. Receiving yards
     # and receptions for one receiver are nearly the same bet, so listing both
-    # double-counted a single opinion.
+    # double-counted a single opinion. One game's list allows two per player.
+    if game_id is not None:
+        return top_picks.select(candidates, min(limit, GAME_PICKS_LIMIT) if limit else GAME_PICKS_LIMIT,
+                                per_player=GAME_PICKS_PER_PLAYER, per_game=GAME_PICKS_LIMIT)
     return top_picks.select(candidates, limit)
 
 

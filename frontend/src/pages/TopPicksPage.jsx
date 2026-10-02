@@ -52,7 +52,7 @@ function GameFilter({ games, value, onChange }) {
 function ViewTabs({ view, onChange }) {
   return (
     <div role="tablist" aria-label="Picks view" className="mb-4 flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
-      {[["picks", "Player picks"], ["board", "Slate board"]].map(([id, label]) => (
+      {[["picks", "Player picks"], ["board", "Game Radar"]].map(([id, label]) => (
         <button key={id} role="tab" type="button" aria-selected={view === id} onClick={() => onChange(id)}
                 className={cn("flex-1 rounded-md py-1.5 text-sm font-medium transition-colors",
                   view === id ? "bg-accent text-accent-fg" : "text-muted hover:bg-elevated hover:text-content")}>
@@ -94,8 +94,8 @@ export default function TopPicksPage({ league }) {
     // sorts the week's games instead (components/data/SlateBoard.jsx).
     return (
       <div className="space-y-4">
-        <PageHeader overline={meta.short_name} title="Slate board"
-                    subtitle="The week's games sorted by upset chances, close spreads and totals - read off the posted lines." />
+        <PageHeader overline={meta.short_name} title="Game Radar"
+                    subtitle="Upsets, toss-ups and totals worth a look." />
         <SlateBoard league={league} />
       </div>
     );
@@ -104,8 +104,8 @@ export default function TopPicksPage({ league }) {
   if (view === "board") {
     return (
       <div className="space-y-4">
-        <PageHeader overline={meta.short_name} title="Slate board"
-                    subtitle="The week's games sorted by upset chances, close spreads and totals - read off the posted lines." />
+        <PageHeader overline={meta.short_name} title="Game Radar"
+                    subtitle="Upsets, toss-ups and totals worth a look." />
         <ViewTabs view={view} onChange={setView} />
         <SlateBoard league={league} />
       </div>
@@ -117,26 +117,17 @@ export default function TopPicksPage({ league }) {
       <PageHeader
         overline={`${league.toUpperCase()}${picks[0]?.week != null ? ` · Week ${picks[0].week}` : ""}`}
         title="Top picks"
-        subtitle="Where the model most disagrees with a player's recent form."
+        subtitle="The strongest plays on the slate."
         actions={isFetching && !isLoading ? <span className="type-meta">Updating…</span> : null}
       />
 
       <ViewTabs view={view} onChange={setView} />
       <GameFilter games={filterGames} value={gameId} onChange={setGame} />
 
-      <Card className="mb-5 flex gap-3 p-4">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />
-        <div className="space-y-1 text-xs text-muted">
-          <p>
-            The lines here are recent averages, not posted prices, so these are not edges against a
-            book. Open a player to see the lines PrizePicks and others have actually posted.
-          </p>
-          <p>
-            Only players and lines a sportsbook would plausibly list, one pick per player. Picks above
-            80% are withheld: backtesting shows the model is unreliable there.
-          </p>
-        </div>
-      </Card>
+      <p className="mb-4 flex items-center gap-1.5 text-xs text-muted">
+        <Info className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden="true" />
+        Posted lines where available, otherwise the player's recent average.
+      </p>
 
       {isLoading ? (
         <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
@@ -151,8 +142,8 @@ export default function TopPicksPage({ league }) {
         <Card>
           <EmptyState icon={TrendingUp} title={gameId != null ? "No picks in this game" : "Nothing to suggest yet"}
                       description={gameId != null
-                        ? "The model agrees with recent form on every starter in this game."
-                        : "No upcoming games in range, or the model agrees with recent form on every starter."} />
+                        ? "Nothing stands out in this game yet."
+                        : "Check back closer to game time."} />
         </Card>
       ) : (
         <ol className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">

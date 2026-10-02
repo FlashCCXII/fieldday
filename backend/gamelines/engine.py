@@ -107,7 +107,7 @@ def price(db: Session, league: str, game: LeagueGame, team_id: int, market: str,
     sign = 1.0 if is_home else -1.0
     model = _model(db, league, game)
     posted = game.market_home_margin is not None and game.market_total is not None
-    if posted:
+    if posted and not (pricing.GAME_LINE_CENTRE == "model" and model):
         margin, total, source = sign * game.market_home_margin, game.market_total, "market"
     elif model:
         margin, total, source = sign * model["margin"], model["total"], "model"
@@ -124,7 +124,7 @@ def price(db: Session, league: str, game: LeagueGame, team_id: int, market: str,
     market_value = pick(sign * game.market_home_margin, game.market_total) if posted else None
     ladder = priced["ladder"]
     fair = ladder["fair_line"] if ladder else None
-    if posted and market in ("SPREAD", "COMBINED_SCORE"):
+    if source == "market" and market in ("SPREAD", "COMBINED_SCORE"):
         fair = market_value                     # the posted number is the 50/50 line
     teams = _teams(db, [game.home_team_id, game.away_team_id])
     winner = None

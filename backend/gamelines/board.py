@@ -36,15 +36,12 @@ from gamelines.models import LeagueGame
 # that assumption.
 SD_MARGIN = {"nfl": pricing.SDS["nfl"][0], "cfb": pricing.SDS["cfb"][0], "nba": 12.0}
 
-GAP_BLURB = {
-    "cfb": ("The biggest gaps between our ratings and the line. Not a betting edge: "
-            "in the backtest the line was more accurate, and the model's side "
-            "covered about half the time."),
-    "nfl": ("The biggest gaps between our projected score and the line. Not a betting edge: "
-            "in the NFL backtest the posted line was more accurate than our model."),
-    "nba": ("The biggest gaps between our projected score and the line. Not a betting edge: "
-            "our NBA team model has never been tested against posted lines."),
-}
+# The section's one-liner. Short on purpose; the full story of how far to
+# trust it lives here, not on screen: on NFL and CFB the posted line was the
+# more accurate number in testing and ours added no information beyond it
+# (football/game_lines.py), and the NBA team model has never been tested
+# against posted lines.
+GAP_BLURB = "Where our projections and the line disagree most."
 
 PER_SECTION = 5
 UPSET_FLOOR = 0.25          # below this an underdog isn't a live upset
@@ -95,8 +92,8 @@ def build(league: str, rows: List[dict], games_total: int, days: int) -> dict:
             name = r["home_name"] if gap > 0 else r["away_name"]
             model_side = mm if gap > 0 else -mm
             line_side = m if gap > 0 else -m
-            gaps.append(item(r, side, "SPREAD", f"Model {model_side:+.1f} vs line {line_side:+g}",
-                             f"our model rates {name} {abs(gap):.1f} pts better than the line does",
+            gaps.append(item(r, side, "SPREAD", f"Us {model_side:+.1f} · line {line_side:+g}",
+                             f"we have {name} {abs(gap):.1f} pts better than the line",
                              abs(gap)))
 
     upsets.sort(key=lambda x: -x["value"])
@@ -112,20 +109,20 @@ def build(league: str, rows: List[dict], games_total: int, days: int) -> dict:
         "games": games_total,
         "priced_games": len(priced),
         "sections": [
-            {"key": "upsets", "title": "Upset watch",
-             "blurb": "Underdogs with the best chance to win outright, from the posted spread.",
+            {"key": "upsets", "title": "Upset Alert",
+             "blurb": "Underdogs with a real shot to win outright.",
              "items": upsets[:PER_SECTION]},
-            {"key": "coin_flips", "title": "Coin flips",
-             "blurb": f"The closest games on the board - spreads of {COIN_FLIP_SPREAD:g} or less.",
+            {"key": "coin_flips", "title": "Toss-Ups",
+             "blurb": f"Spreads of {COIN_FLIP_SPREAD:g} or less.",
              "items": flips[:PER_SECTION]},
             {"key": "shootouts", "title": "Shootouts",
-             "blurb": "The highest totals on the board.",
+             "blurb": "Highest totals on the board.",
              "items": [total_item(t, r, "highest total") for t, r in totals[:PER_SECTION]]},
-            {"key": "grinders", "title": "Defensive battles",
-             "blurb": "The lowest totals on the board.",
+            {"key": "grinders", "title": "Defensive Battles",
+             "blurb": "Lowest totals on the board.",
              "items": [total_item(t, r, "lowest total") for t, r in list(reversed(totals))[:PER_SECTION]]},
-            {"key": "model_gaps", "title": "Where our model disagrees",
-             "blurb": GAP_BLURB.get(league, GAP_BLURB["nba"]),
+            {"key": "model_gaps", "title": "Our Lean",
+             "blurb": GAP_BLURB,
              "items": gaps[:PER_SECTION]},
         ],
     }

@@ -20,6 +20,22 @@ SDS = {
 
 MARKETS = ("SPREAD", "COMBINED_SCORE", "MONEYLINE", "TEAM_POINTS")
 
+# Where game-line projections (spread, total, moneyline, team points) are
+# CENTRED when a line is posted:
+#
+#   "model"   our own projected score; the posted line is shown as the line
+#             to bet against. (Product decision, Oct 2026: a projection that
+#             always equals the posted line tells the user nothing.)
+#   "market"  the posted line itself; our number shown beside it.
+#
+# The trade-off, measured: on NFL (600 games) and CFB (600) the posted line
+# was the more accurate number and ours added no information beyond it
+# (slope ~0 - football/game_lines.py, docs/EXPANSION-2026-09.md). So with
+# "model", win and cover probabilities away from 50% are our view, not an
+# edge, and run overconfident on big disagreements. Switch back here if the
+# bet-tracking record says so.
+GAME_LINE_CENTRE = "model"
+
 
 def _normal_likelihood(mean, sd, line, direction):
     p_over = 1 - NormalDist(mean, sd).cdf(float(line))

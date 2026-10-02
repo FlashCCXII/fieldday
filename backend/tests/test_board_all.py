@@ -67,7 +67,8 @@ check("NFL upset watch: Bills +2.5 first, then Jets (home dog +6.5)",
       [i["team_name"] for i in sec["upsets"]["items"]], ["Buffalo Bills", "New York Jets"])
 check("NFL coin flip is the 2.5 game", [i["game"]["game_id"] for i in sec["coin_flips"]["items"]], [1])
 check("NFL shootout = highest total", sec["shootouts"]["items"][0]["headline"], "O/U 51.5")
-check("NFL model-gap caveat names the NFL backtest", "NFL backtest" in sec["model_gaps"]["blurb"], True)
+check("sections use the Game Radar names", [x["title"] for x in b["sections"]],
+      ["Upset Alert", "Toss-Ups", "Shootouts", "Defensive Battles", "Our Lean"])
 
 nb = client.get("/board?league=nba").json()
 check("NBA board without lines: listed, nothing priced", (nb["games"], nb["priced_games"]), (1, 0))

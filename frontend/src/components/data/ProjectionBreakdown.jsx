@@ -81,7 +81,7 @@ export default function ProjectionBreakdown({ market, steps, className }) {
           <span className="type-stat-md text-content">{fmt(final.value)}</span>
         </li>
       </ol>
-      {spread ? <p className="mt-1.5 text-2xs text-subtle">Expected winning margin: +7 means wins by 7 (a book writes that as −7).</p> : null}
+      {spread ? <p className="mt-1.5 text-2xs text-subtle">Margin of victory: +7 = wins by 7.</p> : null}
     </div>
   );
 }

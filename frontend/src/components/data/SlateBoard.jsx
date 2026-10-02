@@ -56,7 +56,7 @@ export default function SlateBoard({ league, perSection, sections: only, classNa
   if (isError) {
     return (
       <Card>
-        <EmptyState icon={AlertCircle} tone="negative" title="Couldn't load the slate board" description={error?.message}
+        <EmptyState icon={AlertCircle} tone="negative" title="Couldn't load Game Radar" description={error?.message}
                     action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Retry</Button>} />
       </Card>
     );
@@ -66,7 +66,7 @@ export default function SlateBoard({ league, perSection, sections: only, classNa
     return (
       <Card>
         <EmptyState title="No lines posted yet"
-                    description="The board fills in as books post spreads and totals for the coming games." />
+                    description="Check back once spreads and totals are out." />
       </Card>
     );
   }

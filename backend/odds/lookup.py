@@ -25,20 +25,8 @@ def _upcoming_game_ids(db, league):
     return starts
 
 
-def lines_for(db, league: str, subject_ref, market: str, now: Optional[datetime] = None) -> List[dict]:
-    """
-    Posted lines for this player's NEXT game in this market, preferred book
-    first. Empty when nothing posted, the lines are stale, or that game has
-    started (a pre-game line isn't the line any more).
-    """
-    league = (league or "").lower()
-    now = now or datetime.now(timezone.utc)
-    rows = (db.query(PropLine).filter(PropLine.league == league, PropLine.subject_ref == str(subject_ref),
-                                      PropLine.market.in_([market, (market or "").upper(), (market or "").lower()]))
-            .all())
-    if not rows:
-        return []
-    starts = _upcoming_game_ids(db, league)
+def _select(rows, starts, now):
+    """Fresh rows for the soonest upcoming game, preferred book first."""
     fresh = []
     for r in rows:
         try:
@@ -66,3 +54,44 @@ def lines_for(db, league: str, subject_ref, market: str, now: Optional[datetime]
         "over_price": r.over_price, "under_price": r.under_price,
         "fetched_at": r.fetched_at.isoformat(), "game_ref": r.game_ref,
     } for r in chosen]
+
+
+def lines_for(db, league: str, subject_ref, market: str, now: Optional[datetime] = None) -> List[dict]:
+    """
+    Posted lines for this player's NEXT game in this market, preferred book
+    first. Empty when nothing posted, the lines are stale, or that game has
+    started (a pre-game line isn't the line any more).
+    """
+    league = (league or "").lower()
+    now = now or datetime.now(timezone.utc)
+    rows = (db.query(PropLine).filter(PropLine.league == league, PropLine.subject_ref == str(subject_ref),
+                                      PropLine.market.in_([market, (market or "").upper(), (market or "").lower()]))
+            .all())
+    if not rows:
+        return []
+    return _select(rows, _upcoming_game_ids(db, league), now)
+
+
+def preload(db, league: str, now: Optional[datetime] = None):
+    """
+    Every posted line for a league in two queries, as a lookup
+    (subject_ref, market) -> lines_for()-shaped list. For Top Picks, which
+    would otherwise ask once per player per market.
+    """
+    league = (league or "").lower()
+    now = now or datetime.now(timezone.utc)
+    rows = db.query(PropLine).filter(PropLine.league == league).all()
+    if not rows:
+        return lambda subject, market: []
+    starts = _upcoming_game_ids(db, league)
+    grouped = {}
+    for r in rows:
+        grouped.setdefault((str(r.subject_ref), (r.market or "").upper()), []).append(r)
+    cache = {}
+
+    def get(subject, market):
+        key = (str(subject), (market or "").upper())
+        if key not in cache:
+            cache[key] = _select(grouped.get(key, []), starts, now)
+        return cache[key]
+    return get

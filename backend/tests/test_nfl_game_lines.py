@@ -85,8 +85,10 @@ check("away team gets -spread", m_away["margin"], -3.0)
 check("implied team points", (m_home["team_points"], m_home["opponent_points"]), (23.75, 20.75))
 check("wrong home/away finds no fixture", game_lines.market_for(db, 1, 2, False), None)
 
-# === 2. Anchored on the market =======================================================
+# === 2. Anchored on the market (GAME_LINE_CENTRE = "market") ==========================
 print("--- market-anchored ---")
+from gamelines import pricing as _pricing  # noqa: E402
+_pricing.GAME_LINE_CENTRE = "market"
 spread = team(1, 2, True, "SPREAD")
 check("spread headline is the market", (spread["projected_stat"], spread["line_source"]), (3.0, "market"))
 check("fair line is the posted number exactly (not the 2.5 rung)", spread["fair_line"], 3.0)
@@ -102,6 +104,17 @@ close("team points = implied team total", pts["projected_stat"], 23.75, 0.051)
 check("team points: source market", pts["line_source"], "market")
 at_line = team(1, 2, True, "SPREAD", "&line=3.0&direction=OVER")
 check("at the market number it's a coin flip", at_line["likelihood"]["percentage"], 50)
+
+# === 2b. Centred on our own projection (the live setting, Oct 2026) ===================
+print("--- model-centred ---")
+_pricing.GAME_LINE_CENTRE = "model"
+ms = team(1, 2, True, "SPREAD")
+check("model mode: headline is our projection, not the posted line",
+      (ms["line_source"], ms["projected_stat"] == ms["model_estimate"]), ("model", True))
+check("model mode: the posted line is still reported to bet against", ms["market_line"], 3.0)
+check("model mode: at the posted line the probability is OUR view (not 50)",
+      team(1, 2, True, "SPREAD", "&line=3.0&direction=OVER")["likelihood"]["percentage"] > 50, True)
+_pricing.GAME_LINE_CENTRE = "market"
 
 # === 3. Ladder: negatives, and rung == single-line price ==============================
 print("--- ladder ---")

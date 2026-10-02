@@ -9,7 +9,7 @@ import PlayerAvatar from "../components/data/PlayerAvatar.jsx";
 import TeamBadge from "../components/data/TeamBadge.jsx";
 import StatusBadge from "../components/data/StatusBadge.jsx";
 import DirectionTag from "../components/data/DirectionTag.jsx";
-import { bookFromMargin, directionLabels, formatBookSpread, isSpread } from "../utils/spread.js";
+import { bookFromMargin, directionLabels, formatBookSpread, isMoneyline, isSpread } from "../utils/spread.js";
 import SportIcon from "../components/brand/SportIcon.jsx";
 import { marketLabel, statIcon } from "../design/icons.js";
 import { formatDay } from "../utils/games.js";
@@ -70,9 +70,13 @@ function BetRow({ bet, nested = false }) {
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             {/* Stored spreads are margins; show them the way a book quotes them. */}
-            <DirectionTag direction={bet.direction}
-                          line={isSpread(bet.prop_type) ? formatBookSpread(bookFromMargin(bet.line)) : bet.line}
-                          labels={directionLabels(bet.prop_type)} />
+            {isMoneyline(bet.prop_type) ? (
+              <span className="rounded-md bg-elevated px-1.5 py-0.5 text-xs font-semibold text-content">To win</span>
+            ) : (
+              <DirectionTag direction={bet.direction}
+                            line={isSpread(bet.prop_type) ? formatBookSpread(bookFromMargin(bet.line)) : bet.line}
+                            labels={directionLabels(bet.prop_type)} />
+            )}
             {bet.actual_value != null ? (
               <span className="tnum text-sm text-content">
                 <span className="text-subtle">→</span> {bet.actual_value}
@@ -85,14 +89,14 @@ function BetRow({ bet, nested = false }) {
             {bet.settled_by === "manual" ? " · set manually" : ""}
             {/* Say when the game was MATCHED rather than chosen, so a wrong
                 match is noticeable and can be overridden below. */}
-            {bet.game_link_source?.startsWith("inferred") ? " · game matched automatically" : ""}
+            {bet.game_link_source?.startsWith("inferred") ? "" : ""}
           </p>
           {/* What the model said WHEN THE BET WAS PLACED, stored server-side
               at the time. Not recomputed: today's number would be a different
               model's opinion. Absent on bets from before snapshots existed. */}
           {bet.model_p_hit != null ? (
             <p className="tnum mt-0.5 text-2xs text-muted">
-              Model at the time: {Math.round(bet.model_p_hit)}%
+              Our odds then: {Math.round(bet.model_p_hit)}%
               {bet.model_projection != null ? ` · projected ${bet.model_projection}` : ""}
               {bet.market_line != null ? ` · posted ${bet.market_line}${bet.market_book ? ` (${BOOKS[bet.market_book] ?? bet.market_book})` : ""}` : ""}
             </p>
@@ -141,8 +145,7 @@ function BetRow({ bet, nested = false }) {
           ) : null}
           {!bet.auto_resolvable ? (
             <span className="text-2xs text-subtle">
-              This one can't settle itself — no linked game, or the market has no
-              unambiguous rule.
+              Set this one yourself - it can't settle automatically.
             </span>
           ) : null}
         </div>
@@ -274,7 +277,7 @@ export default function BetHistoryPage() {
         result.settled
           ? `Settled ${result.settled} of ${result.checked} pending.`
           : result.checked
-            ? `Checked ${result.checked} — none of those games have finished yet.`
+            ? "No results yet."
             : "Nothing pending."
       );
     } catch (err) {
@@ -320,7 +323,7 @@ export default function BetHistoryPage() {
         <EmptyState
           icon={ClipboardList}
           title="No tracked bets yet"
-          description="Pick a matchup, choose players and markets, and track them to see them here."
+          description="Add picks from any game and they'll show up here."
         />
       </Card>
     );
@@ -328,7 +331,7 @@ export default function BetHistoryPage() {
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Bet history" subtitle="Every prop you've tracked. Bets settle on their own the morning after each game." className="mb-3" />
+      <PageHeader title="Bet history" subtitle="Bets settle automatically the morning after each game." className="mb-3" />
       <Card>
         <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
           <Record bets={bets} slips={slips} />

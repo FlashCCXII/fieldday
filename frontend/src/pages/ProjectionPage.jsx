@@ -240,7 +240,7 @@ function ProjectionFinder({ league }) {
           ? `Bet tracked — it'll settle itself after the game${
               created.game_date ? ` on ${created.game_date}` : ""
             }.`
-          : "Bet tracked. No upcoming game between these two sides was found, so you'll need to set the result yourself.",
+          : "Bet tracked. Set the result yourself once it's played.",
       });
     } catch (err) {
       setToast({ tone: "negative", message: err.message || "Could not track bet." });
@@ -257,7 +257,7 @@ function ProjectionFinder({ league }) {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Find a projection" subtitle="Any player or team against any opponent - for players outside this week's games, or a hypothetical matchup." className="mb-2" />
+      <PageHeader title="Find a projection" subtitle="Any player or team against any opponent." className="mb-2" />
       <Card>
         <CardBody className="space-y-5">
           {/* Player / Team mode */}
@@ -399,8 +399,8 @@ function ProjectionFinder({ league }) {
             title="No projection yet"
             description={
               fromMatchup
-                ? `Pick a matchup and a ${mode} above, then run the projection to see stat-by-stat breakdowns.`
-                : `Choose a ${mode} and an opponent above, then run the projection to see stat-by-stat breakdowns.`
+                ? `Pick a matchup and a ${mode} above.`
+                : `Choose a ${mode} and an opponent above.`
             }
           />
         </Card>

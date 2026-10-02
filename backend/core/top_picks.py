@@ -71,10 +71,23 @@ MIN_LINE = {
     "RUSHING_YARDS": 19.5,
     "RECEIVING_YARDS": 19.5,
     "RECEPTIONS": 1.5,
+    "PASS_COMPLETIONS": 12.5,
+    "PASS_ATTEMPTS": 19.5,
+    "INTERCEPTIONS": 0.5,
+    "RUSHING_ATTEMPTS": 6.5,
+    "LONGEST_RECEPTION": 9.5,
+    "RUSH_REC_YARDS": 29.5,
+    "PASS_RUSH_YARDS": 159.5,
+    "KICKING_POINTS": 4.5,
+    "FIELD_GOALS_MADE": 0.5,
     # NBA
     "PTS": 7.5,
     "REB": 2.5,
     "AST": 1.5,
+    "3PM": 0.5,
+    "STL": 0.5,
+    "BLK": 0.5,
+    "TOV": 0.5,
 }
 
 # --- Selection --------------------------------------------------------------

@@ -185,8 +185,11 @@ check("a later week is excluded even when inside the window",
       {p.game_id for p in wide}, {900})
 one = api.get_top_picks(league="nfl", db=db, days=30, limit=50, game_id=900)
 check("game filter: only that game's picks", {p.game_id for p in one}, {900})
-check("game filter: same picks the slate gives for that game",
-      sorted((p.player_id, p.prop) for p in one), sorted((p.player_id, p.prop) for p in wide if p.game_id == 900))
+check("game filter: includes every pick the slate gives for that game",
+      {(p.player_id, p.prop) for p in wide if p.game_id == 900} <= {(p.player_id, p.prop) for p in one}, True)
+from collections import Counter as _C  # noqa: E402
+check("game filter: at most two markets per player, at most 10 picks",
+      (max(_C(p.player_id for p in one).values()) <= 2, len(one) <= 10), (True, True))
 check("game filter reaches a game outside this week's slate",
       all(p.game_id == 901 for p in api.get_top_picks(league="nfl", db=db, days=30, limit=50, game_id=901)), True)
 

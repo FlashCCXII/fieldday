@@ -12,6 +12,9 @@ import ProbabilityBar from "./ProbabilityBar.jsx";
 import { DIRECTION, DIRECTION_CLASSES, marketLabel, statIcon } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
 
+const BOOKS = { prizepicks: "PrizePicks", underdog: "Underdog", pick6: "Pick6", dabble_us_dfs: "Dabble",
+  draftkings: "DraftKings", fanduel: "FanDuel", betmgm: "BetMGM", williamhill_us: "Caesars" };
+
 export default function PickCard({ pick, className }) {
   const dir = DIRECTION[pick.direction] || DIRECTION.OVER;
   const DirIcon = dir.icon;
@@ -59,7 +62,8 @@ export default function PickCard({ pick, className }) {
 
       <ProbabilityBar value={pick.probability} direction={pick.direction} className="mt-2.5" />
       <p className="tnum mt-2 text-2xs text-subtle">
-        Projects {pick.projected} vs {pick.recent_avg} recent
+        {pick.line_book ? `${BOOKS[pick.line_book] ?? pick.line_book} line · ` : ""}
+        Projected {pick.projected} · avg {pick.recent_avg}
       </p>
     </Link>
   );

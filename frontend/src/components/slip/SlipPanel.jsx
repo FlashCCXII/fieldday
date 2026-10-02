@@ -22,7 +22,7 @@ import { useAuth } from "../../contexts/AuthContext.jsx";
 import { usePricedLine } from "../../hooks/useProjections.js";
 import LineStepper from "../data/LineStepper.jsx";
 import ConsistencyBadge from "../data/ConsistencyBadge.jsx";
-import { directionLabels } from "../../utils/spread.js";
+import { directionLabels, isMoneyline } from "../../utils/spread.js";
 import { useSubmitSlip } from "../../hooks/useSubmitSlip.js";
 import { marketLabel, statIcon } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
@@ -56,7 +56,7 @@ function useRowProbability(selection) {
 
 function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
   const { numericLine, pending, pct, ladder, fairLine, consistency } = useRowProbability(selection);
-  const reported = numericLine == null ? null : pct;
+  const reported = numericLine == null && !isMoneyline(selection.prop) ? null : pct;
   // Report upwards for the expected-hits total. In an effect, not during
   // render: updating the parent mid-render is a React error.
   useEffect(() => {
@@ -92,13 +92,13 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
           <ConsistencyBadge consistency={consistency} compact className="mt-0.5" />
         </div>
         <div className="shrink-0 text-right">
-          {numericLine == null ? (
+          {numericLine == null && !isMoneyline(selection.prop) ? (
             <span className="text-2xs text-subtle">needs a line</span>
           ) : pending ? (
             <span className="skeleton inline-block h-5 w-10 rounded" aria-hidden="true" />
           ) : (
             <span className={cn("type-stat-md", pct == null ? "text-subtle" : "text-content")}
-                  title={pct != null ? `Model gives this pick a ${pct}% chance` : undefined}>
+                  title={pct != null ? `${pct}% chance to hit` : undefined}>
               {pct ?? "—"}
               {pct != null ? <span className="text-xs text-subtle">%</span> : null}
             </span>
@@ -111,14 +111,16 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
         </button>
       </div>
 
-      <div className="mt-2.5 flex items-center justify-between gap-2 pl-[3.25rem]">
+      {isMoneyline(selection.prop) ? (
+        <p className="mt-1.5 pl-[3.25rem] text-xs font-semibold text-content">To win</p>
+      ) : <div className="mt-2.5 flex items-center justify-between gap-2 pl-[3.25rem]">
         <DirectionToggle size="sm" value={selection.direction} labels={directionLabels(selection.prop)}
                          onChange={(direction) => onChange(selection.key, { direction })} />
         <div className="flex items-center gap-2">
           {fairLine != null && numericLine !== fairLine ? (
             <button type="button" onClick={() => onChange(selection.key, { line: String(fairLine) })}
                     className="tnum rounded px-1 text-2xs text-subtle hover:text-accent-text"
-                    title="The line the model calls 50/50">
+                    title="Our 50/50 line">
               fair {selection.prop === "SPREAD" && fairLine > 0 ? `+${fairLine}` : fairLine}
             </button>
           ) : null}
@@ -133,7 +135,7 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
             invalid={numericLine == null}
           />
         </div>
-      </div>
+      </div>}
     </li>
   );
 }

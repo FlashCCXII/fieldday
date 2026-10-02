@@ -18,9 +18,9 @@ const STYLE = {
 export default function ConsistencyBadge({ consistency, compact = false, className }) {
   const s = consistency ? STYLE[consistency.level] : null;
   if (!s) return null;
-  const title = `${consistency.label}: results for this market vary ${
-    consistency.level === "high" ? "less" : consistency.level === "low" ? "more" : "about as much"
-  } than most players' (cv ${consistency.cv}). Already reflected in the probability.`;
+  const title = consistency.level === "high" ? "Steady: this player's numbers don't swing much game to game."
+    : consistency.level === "low" ? "Volatile: big games and quiet games - riskier at any line."
+    : "Middle of the pack for game-to-game swings.";
   return (
     <span className={cn("inline-flex items-center gap-1 text-2xs text-muted", className)} title={title}>
       <span className="inline-flex items-end gap-px" aria-hidden="true">

@@ -155,10 +155,6 @@ export default function GameLinesPage() {
         <SideCard subject={away} tiles={data.away} onOpen={() => setActive(away)} count={count(away.id)} />
         <SideCard subject={home} tiles={data.home} onOpen={() => setActive(home)} count={count(home.id)} />
       </div>
-      <p className="type-meta">
-        Lines are the posted market numbers where a book has one; the model's own number is shown beside them.
-        Games without a posted line use the model's ratings.
-      </p>
 
       <PlayerProjectionPanel
         open={Boolean(active)}

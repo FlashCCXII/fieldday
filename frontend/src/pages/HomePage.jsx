@@ -71,11 +71,11 @@ function YourBets({ bets, isLoading }) {
       </div>
       {stats.modelAvg != null ? (
         <p className="tnum mt-1 text-xs text-muted">
-          Model said {Math.round(stats.modelAvg)}% on these · they hit {Math.round(stats.actual)}%
+          We gave these {Math.round(stats.modelAvg)}% · they hit {Math.round(stats.actual)}%
           <span className="text-subtle"> ({stats.judged} settled)</span>
         </p>
       ) : (
-        <p className="mt-1 text-xs text-subtle">Settled bets appear here with what the model said at the time.</p>
+        <p className="mt-1 text-xs text-subtle">Settled bets show up here.</p>
       )}
 
       {stats.open.length ? (
@@ -112,7 +112,7 @@ function SignedOutBets() {
       <StatusBadge status="PENDING" />
       <p className="type-title mt-3">Track your bets</p>
       <p className="type-body mt-1">
-        Sign in to track picks. They settle themselves after the game, next to what the model said when you made them.
+        Sign in to track your picks. They settle automatically after each game.
       </p>
     </Card>
   );
@@ -161,7 +161,7 @@ export default function HomePage({ league }) {
         </section>
 
         <section className="min-w-0 lg:order-1 lg:col-span-2">
-          <SectionHeader title={meta.hasPlayers ? "Top picks" : "Slate board"} to="/picks" linkLabel="See all" />
+          <SectionHeader title={meta.hasPlayers ? "Top picks" : "Game Radar"} to="/picks" linkLabel="See all" />
           {!meta.hasPlayers ? (
             <SlateBoard league={league} perSection={3} sections={["upsets", "coin_flips"]} />
           ) : picks.isLoading ? (
@@ -185,7 +185,7 @@ export default function HomePage({ league }) {
               <TrendingUp className="h-5 w-5 text-subtle" aria-hidden="true" />
               <p className="type-body">
                 {meta.hasPlayers
-                  ? "No picks for this slate yet - the model agrees with recent form on every starter."
+                  ? "No picks yet - check back closer to game time."
                   : `${meta.name ?? meta.short_name} has game lines only - pick a game below for spreads, totals and moneylines.`}
               </p>
             </Card>
@@ -197,7 +197,7 @@ export default function HomePage({ league }) {
           section above, so this is for the player leagues. */}
       {meta.hasPlayers ? (
         <section>
-          <SectionHeader title="Slate board" to="/picks?view=board" linkLabel="See all" />
+          <SectionHeader title="Game Radar" to="/picks?view=board" linkLabel="See all" />
           <SlateBoard league={league} perSection={3} sections={["upsets", "coin_flips"]} />
         </section>
       ) : null}
