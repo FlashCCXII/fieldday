@@ -54,6 +54,8 @@ class Game(Base):
     spread_line = Column(Float)
     total_line = Column(Float)
     lines_updated_at = Column(DateTime(timezone=True))
+    # 1 preseason, 2 regular season, 3 postseason (from the box scores).
+    season_type = Column(Integer)
 
     home_team = relationship("Team", foreign_keys=[home_team_id])
     away_team = relationship("Team", foreign_keys=[away_team_id])

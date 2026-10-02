@@ -36,7 +36,8 @@ from basketball.models import Player, Team, Game, PlayerGameStats, TeamGameStats
 from basketball.projection_engine import get_player_projection, VALID_STATS as PLAYER_VALID_STATS
 from basketball.team_projection_engine import get_team_projection, VALID_STATS as TEAM_VALID_STATS
 import football.roster as nfl_roster_rules
-from core import clock, slips
+from core import clock, records, slips
+from sqlalchemy.orm import object_session
 from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
 from football.projection_engine import (
     get_nfl_player_projection,
@@ -879,6 +880,8 @@ def _nba_matchup(db: Session, game: Game, team_names: dict) -> MatchupOut:
         away_team_abbr=team_names.get(game.away_team_id, {}).get("abbr"),
         away_score=game.away_team_score,
         is_final=game.home_team_score is not None and game.away_team_score is not None,
+        home_record=records.nba(db, game.game_date).get(game.home_team_id),
+        away_record=records.nba(db, game.game_date).get(game.away_team_id),
         start_at=clock.iso_utc(getattr(game, "start_time", None)),
         # From The Odds API (odds/fetch.py); home margin, + = home favoured.
         spread_line=getattr(game, "spread_line", None),
@@ -888,6 +891,11 @@ def _nba_matchup(db: Session, game: Game, team_names: dict) -> MatchupOut:
         home_brand=team_names.get(game.home_team_id, {}).get("brand"),
         away_brand=team_names.get(game.away_team_id, {}).get("brand"),
     )
+
+
+def _nfl_records(game: NFLGame) -> dict:
+    db = object_session(game)
+    return records.nfl(db, game.season) if db is not None else {}
 
 
 def _nfl_matchup(game: NFLGame, teams_by_abbr: dict) -> MatchupOut:
@@ -908,6 +916,8 @@ def _nfl_matchup(game: NFLGame, teams_by_abbr: dict) -> MatchupOut:
         away_team_abbr=game.away_team_abbr,
         away_score=game.away_score,
         is_final=game.home_score is not None and game.away_score is not None,
+        home_record=_nfl_records(game).get(game.home_team_abbr),
+        away_record=_nfl_records(game).get(game.away_team_abbr),
         home_brand=branding.nfl_team_brand(home) if home else branding.team_brand(game.home_team_abbr),
         away_brand=branding.nfl_team_brand(away) if away else branding.team_brand(game.away_team_abbr),
         kickoff_time=getattr(game, "kickoff_time", None),

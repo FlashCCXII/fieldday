@@ -14,6 +14,8 @@ import Card from "../ui/Card.jsx";
 import Button from "../ui/Button.jsx";
 import EmptyState from "../ui/EmptyState.jsx";
 import TeamBadge from "./TeamBadge.jsx";
+import TeamRecord from "./TeamRecord.jsx";
+import { recordOf } from "../../utils/games.js";
 import { useBoard } from "../../hooks/useSchedule.js";
 import { formatStart } from "../../utils/games.js";
 import { cn } from "../../utils/cn.js";
@@ -32,7 +34,8 @@ function Item({ league, item }) {
         <TeamBadge brand={brand} abbr={abbr} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-content group-hover:text-accent-text">
-            {item.team_name} <span className="font-normal text-subtle">{item.side === "home" ? "vs" : "@"} {other}</span>
+            {item.team_name} <TeamRecord record={recordOf(g, item.side)} />{" "}
+            <span className="font-normal text-subtle">{item.side === "home" ? "vs" : "@"} {other}</span>
           </p>
           <p className="truncate text-2xs text-subtle">{formatStart(g)} · {item.detail}</p>
         </div>

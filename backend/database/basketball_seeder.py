@@ -221,6 +221,9 @@ def _seed_games(team_box):
         "team_id": _pick(team_box, "team_id"),
         "home_away": _pick(team_box, "team_home_away", "home_away"),
         "score": _pick(team_box, "team_score"),
+        # ESPN/hoopR: 1 preseason, 2 regular season, 3 postseason. Optional;
+        # team records count regular season only (core/records.py).
+        "season_type": _pick(team_box, "season_type", required=False, default=None),
     }).dropna(subset=["game_id", "team_id", "home_away"])
 
     df["game_id"] = df["game_id"].astype(int)
@@ -240,6 +243,7 @@ def _seed_games(team_box):
         "away_team_id": games["team_id_away"],
         "home_team_score": pd.to_numeric(games["score_home"], errors="coerce"),
         "away_team_score": pd.to_numeric(games["score_away"], errors="coerce"),
+        "season_type": pd.to_numeric(games["season_type_home"], errors="coerce").astype("Int64"),
     })
 
     games.to_sql("basketball_games", con=engine, if_exists="append",

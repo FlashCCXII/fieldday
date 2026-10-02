@@ -232,7 +232,7 @@ export default function PlayerProjectionPanel({
       title={player.name}
       description={
         (isTeam
-          ? "Team markets"
+          ? `Team markets${(player.is_home ? matchup.home_record : matchup.away_record) ? ` · ${player.is_home ? matchup.home_record : matchup.away_record}` : ""}`
           : `${player.position ? `${player.position} · ` : ""}${player.team_abbr}`) +
         ` ${player.is_home ? "vs" : "@"} ` +
         `${player.is_home ? matchup.away_team_abbr : matchup.home_team_abbr}`

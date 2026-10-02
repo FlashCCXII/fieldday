@@ -17,6 +17,7 @@ import Card from "../components/ui/Card.jsx";
 import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import TeamBadge from "../components/data/TeamBadge.jsx";
+import TeamRecord from "../components/data/TeamRecord.jsx";
 import PlayerProjectionPanel from "../components/matchup/PlayerProjectionPanel.jsx";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
@@ -32,6 +33,7 @@ function side(matchup, isHome) {
     team_id: isHome ? matchup.home_team_id : matchup.away_team_id,
     team_abbr: isHome ? matchup.home_team_abbr : matchup.away_team_abbr,
     brand: isHome ? matchup.home_brand : matchup.away_brand,
+    record: isHome ? matchup.home_record : matchup.away_record,
     is_home: isHome,
   };
 }
@@ -46,6 +48,7 @@ function SideCard({ subject, tiles, onOpen, count }) {
         <p className="type-title truncate group-hover:text-accent-text">{subject.name}</p>
         <p className="tnum type-meta">
           {subject.is_home ? "Home" : "Away"}
+          {subject.record ? <> · {subject.record}</> : null}
           {spread != null ? <> · {formatBookSpread(bookFromMargin(spread))}</> : null}
           {tiles?.TEAM_POINTS != null ? <> · {tiles.TEAM_POINTS} pts</> : null}
           {count ? <> · {count} in slip</> : null}
@@ -134,9 +137,15 @@ export default function GameLinesPage() {
       <Card className="p-4 sm:p-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <TeamBadge brand={matchup.away_brand} abbr={matchup.away_team_abbr} size="lg" />
+            <span className="flex flex-col items-center gap-0.5">
+              <TeamBadge brand={matchup.away_brand} abbr={matchup.away_team_abbr} size="lg" />
+              <TeamRecord record={matchup.away_record} />
+            </span>
             <span className="font-display text-display-sm text-subtle">@</span>
-            <TeamBadge brand={matchup.home_brand} abbr={matchup.home_team_abbr} size="lg" />
+            <span className="flex flex-col items-center gap-0.5">
+              <TeamBadge brand={matchup.home_brand} abbr={matchup.home_team_abbr} size="lg" />
+              <TeamRecord record={matchup.home_record} />
+            </span>
           </div>
           <div className="min-w-0 text-right">
             <p className="type-overline">{meta.short_name}</p>

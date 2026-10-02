@@ -12,9 +12,9 @@ from datetime import date, timedelta
 from typing import List, Optional
 
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from core import branding, clock
+from core import branding, clock, records
 from gamelines import data, pricing
 from gamelines.models import LeagueGame, LeagueTeam
 
@@ -32,6 +32,12 @@ def _teams(db: Session, ids) -> dict:
     return {t.id: t for t in db.query(LeagueTeam).filter(LeagueTeam.id.in_(list(ids))).all()}
 
 
+def _records(game: LeagueGame) -> dict:
+    db = object_session(game)
+    rec = records.league(db, game.league, game.season) if db is not None else {}
+    return {"home_record": rec.get(game.home_team_id), "away_record": rec.get(game.away_team_id)}
+
+
 def matchup(game: LeagueGame, teams: dict) -> dict:
     home, away = teams.get(game.home_team_id), teams.get(game.away_team_id)
     return {
@@ -45,6 +51,7 @@ def matchup(game: LeagueGame, teams: dict) -> dict:
         "away_team_id": game.away_team_id, "away_team_name": getattr(away, "name", None),
         "away_team_abbr": getattr(away, "abbr", None), "away_score": game.away_score,
         "is_final": game.home_score is not None and game.away_score is not None,
+        **_records(game),
         "home_brand": _brand(home), "away_brand": _brand(away),
         # start_time is UTC. kickoff_time is Eastern wall clock (it was the UTC
         # hour, so a noon ET kickoff read "4:00p"); start_at lets the client

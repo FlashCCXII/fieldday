@@ -143,3 +143,8 @@ export function slateLabel(games, league) {
   if (league !== "nba" && games[0].week != null) return `Week ${games[0].week}`;
   return formatDay(games[0].game_date, true);
 }
+
+/** A side's season record from a matchup ("3-1"), or null. backend core/records.py. */
+export function recordOf(game, side) {
+  return side === "home" ? game?.home_record ?? null : game?.away_record ?? null;
+}

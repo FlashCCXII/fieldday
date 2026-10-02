@@ -9,10 +9,11 @@ import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 
 import TeamBadge from "./TeamBadge.jsx";
+import TeamRecord from "./TeamRecord.jsx";
 import { gameMeta } from "../../utils/games.js";
 import { cn } from "../../utils/cn.js";
 
-function Side({ brand, abbr, name, score, won, final }) {
+function Side({ brand, abbr, name, score, won, final, record }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
       <TeamBadge brand={brand} abbr={abbr} size="sm" />
@@ -22,6 +23,7 @@ function Side({ brand, abbr, name, score, won, final }) {
         <span className="sm:hidden">{abbr ?? name}</span>
         <span className="hidden sm:inline">{name || abbr}</span>
       </span>
+      <TeamRecord record={record} />
       {final ? <span className={cn("tnum text-sm", won ? "font-semibold text-content" : "text-muted")}>{score}</span> : null}
     </span>
   );
@@ -42,10 +44,10 @@ export default function GameRow({ game, league, withDate = false, className }) {
     >
       <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:gap-3 [&>*]:min-w-0">
         <Side brand={game.away_brand} abbr={game.away_team_abbr} name={game.away_team_name}
-              score={game.away_score} won={awayWon} final={final} />
+              score={game.away_score} won={awayWon} final={final} record={game.away_record} />
         <span className="text-xs text-subtle" aria-label="at">@</span>
         <Side brand={game.home_brand} abbr={game.home_team_abbr} name={game.home_team_name}
-              score={game.home_score} won={homeWon} final={final} />
+              score={game.home_score} won={homeWon} final={final} record={game.home_record} />
       </div>
       <span className="tnum hidden shrink-0 text-xs text-subtle min-[420px]:block">
         {gameMeta(game, { withDate })}

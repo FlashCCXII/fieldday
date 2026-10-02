@@ -21,7 +21,9 @@ import { formatStart, gameStatus } from "../../utils/games.js";
 function matchupLabel(m) {
   const away = m.away_team_abbr || m.away_team_name || "TBC";
   const home = m.home_team_abbr || m.home_team_name || "TBC";
-  return `${away} @ ${home}`;
+  const ar = m.away_record ? ` (${m.away_record})` : "";
+  const hr = m.home_record ? ` (${m.home_record})` : "";
+  return `${away}${ar} @ ${home}${hr}`;
 }
 
 function matchupHint(m) {

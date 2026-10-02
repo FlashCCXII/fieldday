@@ -162,6 +162,9 @@ class MatchupOut(BaseModel):
     away_score: Optional[int] = None
 
     is_final: bool = False
+    # Season records, regular season so far ("3-1", "3-1-1"). core/records.py.
+    home_record: Optional[str] = None
+    away_record: Optional[str] = None
 
     home_brand: Optional[TeamBrand] = None
     away_brand: Optional[TeamBrand] = None

@@ -20,6 +20,8 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import TeamBadge from "../components/data/TeamBadge.jsx";
 import PlayerRow from "../components/matchup/PlayerRow.jsx";
 import PlayerProjectionPanel from "../components/matchup/PlayerProjectionPanel.jsx";
+import TeamRecord from "../components/data/TeamRecord.jsx";
+import { recordOf } from "../utils/games.js";
 import GamePicks from "../components/matchup/GamePicks.jsx";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useMatchupRoster } from "../hooks/useSchedule.js";
@@ -57,7 +59,10 @@ function RosterColumn({ side, matchup, players, filter, showAll, selectionsByPla
         <TeamBadge brand={brand} abbr={abbr} size="md" />
         <div className="min-w-0 flex-1">
           <h2 className="type-title truncate">{name || abbr}</h2>
-          <p className="type-meta">{isHome ? "Home" : "Away"} · {visible.length} shown</p>
+          <p className="type-meta">
+            {isHome ? "Home" : "Away"}
+            {recordOf(matchup, side) ? ` · ${recordOf(matchup, side)}` : ""} · {visible.length} shown
+          </p>
         </div>
         {/* Team markets live here rather than on a separate screen. */}
         <button
@@ -205,9 +210,15 @@ export default function MatchupPage() {
       <Card className="p-4 sm:p-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <TeamBadge brand={matchup.away_brand} abbr={matchup.away_team_abbr} size="lg" />
+            <span className="flex flex-col items-center gap-0.5">
+              <TeamBadge brand={matchup.away_brand} abbr={matchup.away_team_abbr} size="lg" />
+              <TeamRecord record={matchup.away_record} />
+            </span>
             <span className="font-display text-display-sm text-subtle">@</span>
-            <TeamBadge brand={matchup.home_brand} abbr={matchup.home_team_abbr} size="lg" />
+            <span className="flex flex-col items-center gap-0.5">
+              <TeamBadge brand={matchup.home_brand} abbr={matchup.home_team_abbr} size="lg" />
+              <TeamRecord record={matchup.home_record} />
+            </span>
           </div>
           <div className="min-w-0 text-right">
             <h1 className="font-display text-display-sm uppercase tracking-wide text-content sm:text-display-md">
