@@ -21,8 +21,10 @@ import { formatStart, gameStatus } from "../../utils/games.js";
 function matchupLabel(m) {
   const away = m.away_team_abbr || m.away_team_name || "TBC";
   const home = m.home_team_abbr || m.home_team_name || "TBC";
-  const ar = m.away_record ? ` (${m.away_record})` : "";
-  const hr = m.home_record ? ` (${m.home_record})` : "";
+  // Playoff series already come wrapped: "(3-1)".
+  const wrap = (r) => (r ? (r.startsWith("(") ? ` ${r}` : ` (${r})`) : "");
+  const ar = wrap(m.away_record);
+  const hr = wrap(m.home_record);
   return `${away}${ar} @ ${home}${hr}`;
 }
 

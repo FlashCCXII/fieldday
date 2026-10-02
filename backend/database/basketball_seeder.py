@@ -359,6 +359,9 @@ def _seed_upcoming_games(seasons):
                             required=False, default=None),
             "home_team_id": _pick(schedule, "home_id", "home_team_id"),
             "away_team_id": _pick(schedule, "away_id", "away_team_id"),
+            # 1 pre / 2 regular / 3 post - so an upcoming playoff game can
+            # show its series rather than a season record (core/records.py).
+            "season_type": _pick(schedule, "season_type", required=False, default=None),
         }).dropna(subset=["id", "game_date", "home_team_id", "away_team_id"])
 
         games["id"] = games["id"].astype(int)
@@ -366,6 +369,7 @@ def _seed_upcoming_games(seasons):
         games["away_team_id"] = games["away_team_id"].astype(int)
         games["start_time"], games["game_date"] = _start_and_et_date(games["_start"], games["game_date"])
         games = games.drop(columns=["_start"])
+        games["season_type"] = pd.to_numeric(games["season_type"], errors="coerce").astype("Int64")
         games = games.dropna(subset=["game_date"]).drop_duplicates(subset=["id"])
 
         # Scores stay NULL: that IS the "not played yet" marker.

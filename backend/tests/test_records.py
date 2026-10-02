@@ -45,6 +45,17 @@ db.add_all([
     Game(id=100, game_date=T - timedelta(days=3), home_team_id=1, away_team_id=2, home_team_score=110, away_team_score=100, season_type=2),
     Game(id=101, game_date=T - timedelta(days=2), home_team_id=2, away_team_id=1, home_team_score=99, away_team_score=95, season_type=1),
     Game(id=102, game_date=T + timedelta(days=1), home_team_id=1, away_team_id=2),
+    # A season_type we don't know is not counted either.
+    Game(id=103, game_date=T - timedelta(days=4), home_team_id=1, away_team_id=2, home_team_score=90, away_team_score=80),
+])
+# Playoffs, the season after: a series, 2-1 Celtics, game 4 upcoming.
+P0 = date(T.year + 1, 4, 20)
+db.add_all([
+    Game(id=200, game_date=P0, home_team_id=1, away_team_id=2, home_team_score=100, away_team_score=90, season_type=3),
+    Game(id=201, game_date=P0 + timedelta(days=2), home_team_id=1, away_team_id=2, home_team_score=88, away_team_score=95, season_type=3),
+    Game(id=202, game_date=P0 + timedelta(days=4), home_team_id=2, away_team_id=1, home_team_score=101, away_team_score=107, season_type=3),
+    Game(id=203, game_date=P0 + timedelta(days=6), home_team_id=2, away_team_id=1, season_type=3),
+    Game(id=150, game_date=P0 - timedelta(days=30), home_team_id=1, away_team_id=2, home_team_score=1, away_team_score=0, season_type=2),
 ])
 db.add_all([LeagueTeam(id=1, league="cfb", ext_id="1", name="Alabama", abbr="ALA"),
             LeagueTeam(id=2, league="cfb", ext_id="2", name="Auburn", abbr="AUB")])
@@ -62,7 +73,12 @@ nfl = {g["game_id"]: g for g in client.get("/schedule?league=nfl").json()}
 check("NFL: KC 2-0, Rams 0-1-1 (tie shown, postseason excluded)",
       (nfl[9]["home_record"], nfl[9]["away_record"]), ("2-0", "0-1-1"))
 nba = {g["game_id"]: g for g in client.get("/schedule?league=nba").json()}
-check("NBA: preseason game not counted", (nba[102]["home_record"], nba[102]["away_record"]), ("1-0", "0-1"))
+check("NBA: only regular season counts (preseason and unknown-type games skipped)",
+      (nba[102]["home_record"], nba[102]["away_record"]), ("2-0", "0-2"))
+g203 = main._nba_matchup(db, db.query(Game).get(203), {})
+check("NBA playoffs: the series, not the season", (g203.home_record, g203.away_record), ("(1-2)", "(2-1)"))
+g201 = main._nba_matchup(db, db.query(Game).get(201), {})
+check("a finished playoff game shows the series after it", (g201.home_record, g201.away_record), ("(1-1)", "(1-1)"))
 cfb = {g["game_id"]: g for g in client.get("/leagues/cfb/schedule").json()}
 check("CFB: records from league_games", (cfb[51]["home_record"], cfb[51]["away_record"]), ("0-1", "1-0"))
 

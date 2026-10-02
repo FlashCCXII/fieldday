@@ -4,8 +4,10 @@ Team records (W-L, W-L-T) for the season a game belongs to, every league.
 Regular season only, from completed games in our own tables:
   NFL  nfl_games, weeks 1-18 of the game's season (postseason weeks excluded)
   NBA  basketball_games with season_type 2 (regular season) in the game's
-       season (Oct-Jun). Rows loaded before season_type existed (NULL) count
-       too, until the next refresh fills it.
+       season. Preseason (1) never counts; neither do rows whose type isn't
+       known. A PLAYOFF game (3) shows the SERIES instead - "(3-1)", the
+       games these two have played against each other in this postseason up
+       to that game (nba_series below).
   CFB  league_games, season_type 'regular', the game's season
 
 It's the record ENTERING nothing in particular - simply the season so far,
@@ -87,7 +89,7 @@ def nba(db, game_date: Optional[date]) -> dict:
     def build():
         rows = (db.query(G.home_team_id, G.away_team_id, G.home_team_score, G.away_team_score)
                 .filter(G.game_date >= start, G.game_date <= end, G.home_team_score.isnot(None),
-                        or_(G.season_type == 2, G.season_type.is_(None))).all())
+                        G.season_type == 2).all())
         return _tally(rows)
     return _memo(("nba", start), build)
 
@@ -104,3 +106,29 @@ def league(db, league_id: str, season: Optional[int]) -> dict:
                         or_(G.season_type == "regular", G.season_type.is_(None))).all())
         return _tally(rows)
     return _memo((league_id, season), build)
+
+
+def nba_series(db, game) -> Optional[Tuple[str, str]]:
+    """
+    ("(3-1)", "(1-3)") for (home, away) in a playoff game: completed playoff
+    games between these two teams this postseason, up to and including this
+    game's date. None for a non-playoff game.
+    """
+    if getattr(game, "season_type", None) != 3 or game.game_date is None:
+        return None
+    from basketball.models import Game as G
+    start = nba_season_start(game.game_date)
+    h, a = game.home_team_id, game.away_team_id
+    rows = (db.query(G.home_team_id, G.home_team_score, G.away_team_score)
+            .filter(G.season_type == 3, G.game_date >= start, G.game_date <= game.game_date,
+                    G.home_team_score.isnot(None),
+                    or_((G.home_team_id == h) & (G.away_team_id == a),
+                        (G.home_team_id == a) & (G.away_team_id == h))).all())
+    hw = aw = 0
+    for home_id, hs, as_ in rows:
+        winner = home_id if hs > as_ else (a if home_id == h else h)
+        if winner == h:
+            hw += 1
+        else:
+            aw += 1
+    return f"({hw}-{aw})", f"({aw}-{hw})"

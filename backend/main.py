@@ -880,8 +880,10 @@ def _nba_matchup(db: Session, game: Game, team_names: dict) -> MatchupOut:
         away_team_abbr=team_names.get(game.away_team_id, {}).get("abbr"),
         away_score=game.away_team_score,
         is_final=game.home_team_score is not None and game.away_team_score is not None,
-        home_record=records.nba(db, game.game_date).get(game.home_team_id),
-        away_record=records.nba(db, game.game_date).get(game.away_team_id),
+        # Playoffs: the series, "(3-1)". Otherwise the regular-season record.
+        home_record=(series[0] if (series := records.nba_series(db, game))
+                     else records.nba(db, game.game_date).get(game.home_team_id)),
+        away_record=(series[1] if series else records.nba(db, game.game_date).get(game.away_team_id)),
         start_at=clock.iso_utc(getattr(game, "start_time", None)),
         # From The Odds API (odds/fetch.py); home margin, + = home favoured.
         spread_line=getattr(game, "spread_line", None),
