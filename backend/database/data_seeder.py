@@ -1142,6 +1142,12 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
             interceptions_forced=('interception', 'sum')
         ).reset_index()
         team_stats.rename(columns={'posteam': 'team_abbr', 'game_id': 'game_id_str'}, inplace=True)
+        # Play-by-play writes the Rams as "LA"; games, players and teams are
+        # all normalised to "LAR" (TEAM_ABBR_MAP). Without this the Rams'
+        # team rows matched no team id and no home/away side, so every Rams
+        # team market projected from nothing - TEAM_POINTS 0 (reported Oct
+        # 2026, PHI @ LAR). Same for any other relocated/renamed code.
+        team_stats['team_abbr'] = team_stats['team_abbr'].replace(TEAM_ABBR_MAP)
         team_stats['game_id'] = team_stats['game_id_str'].map(game_id_map)
         team_stats.dropna(subset=['game_id'], inplace=True)
         team_stats['game_id'] = team_stats['game_id'].astype(int)
@@ -1153,6 +1159,12 @@ def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=F
 
         team_id_map = pd.Series(teams_df.id.values, index=teams_df.team_abbr).to_dict()
         team_stats['team_id'] = team_stats['team_abbr'].map(team_id_map)
+        unmapped = sorted(team_stats.loc[team_stats['team_id'].isna(), 'team_abbr'].unique())
+        if unmapped:
+            # Loud, not silent: a team with no id has no team markets at all.
+            print(f"  WARNING: team codes with no team id (dropped): {unmapped} - add them to TEAM_ABBR_MAP")
+        team_stats = team_stats.dropna(subset=['team_id'])
+        team_stats['team_id'] = team_stats['team_id'].astype(int)
 
         # What a team ALLOWED is what the other side gained in the same game.
         #
