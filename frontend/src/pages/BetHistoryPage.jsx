@@ -1,6 +1,7 @@
 // src/pages/BetHistoryPage.jsx
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AlertCircle, Check, ChevronDown, ClipboardList, Layers, RefreshCw } from "lucide-react";
 
 import Card, { CardBody } from "../components/ui/Card.jsx";
@@ -16,6 +17,7 @@ import { formatDay } from "../utils/games.js";
 import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import { useResolveBets, useSlips, useUpdateBetStatus } from "../hooks/useBets.js";
+import BetCalendar from "../components/history/BetCalendar.jsx";
 import { cn } from "../utils/cn.js";
 
 const BOOKS = { prizepicks: "PrizePicks", underdog: "Underdog", pick6: "DK Pick6", dabble_us_dfs: "Dabble",
@@ -201,6 +203,12 @@ function SlipGroup({ slip }) {
   );
 }
 
+function renderSlip(slip) {
+  return slip.legs > 1
+    ? <SlipGroup key={slip.slip_id} slip={slip} />
+    : <BetRow key={slip.bets[0].id} bet={slip.bets[0]} />;
+}
+
 function Record({ bets, slips }) {
   const { won, lost, push, pending } = useMemo(() => {
     const counts = { won: 0, lost: 0, push: 0, pending: 0 };
@@ -238,6 +246,13 @@ function Record({ bets, slips }) {
 
 export default function BetHistoryPage() {
   const [filter, setFilter] = useState("all");
+  const [params, setParams] = useSearchParams();
+  const view = params.get("view") === "calendar" ? "calendar" : "list";
+  const setView = (v) => {
+    const next = new URLSearchParams(params);
+    if (v === "calendar") next.set("view", "calendar"); else next.delete("view");
+    setParams(next, { replace: true });
+  };
   const { data: slips, isLoading, isError, error, refetch } = useSlips();
   const bets = useMemo(() => (slips ?? []).flatMap((x) => x.bets), [slips]);
   const resolve = useResolveBets();
@@ -353,6 +368,19 @@ export default function BetHistoryPage() {
         </p>
       ) : null}
 
+      <div role="radiogroup" aria-label="View" className="flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
+        {[["list", "List"], ["calendar", "Calendar"]].map(([id, label]) => (
+          <button key={id} type="button" role="radio" aria-checked={view === id} onClick={() => setView(id)}
+                  className={cn("flex-1 rounded-md py-1.5 text-sm font-medium transition-colors",
+                    view === id ? "bg-accent text-accent-fg" : "text-muted hover:bg-elevated hover:text-content")}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === "calendar" ? (
+        <BetCalendar slips={slips} renderSlip={renderSlip} />
+      ) : <>
       <div role="tablist" aria-label="Filter bets" className="flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
         {FILTERS.map(({ id, label }) => (
           <button
@@ -376,11 +404,7 @@ export default function BetHistoryPage() {
       <Card>
         {visible.length ? (
           <ul>
-            {visible.map((slip) =>
-              slip.legs > 1
-                ? <SlipGroup key={slip.slip_id} slip={slip} />
-                : <BetRow key={slip.bets[0].id} bet={slip.bets[0]} />
-            )}
+            {visible.map(renderSlip)}
           </ul>
         ) : (
           <EmptyState
@@ -390,6 +414,7 @@ export default function BetHistoryPage() {
           />
         )}
       </Card>
+      </>}
     </div>
   );
 }
