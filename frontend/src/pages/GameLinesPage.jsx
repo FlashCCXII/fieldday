@@ -20,6 +20,8 @@ import TeamBadge from "../components/data/TeamBadge.jsx";
 import TeamRecord from "../components/data/TeamRecord.jsx";
 import PlayerProjectionPanel from "../components/matchup/PlayerProjectionPanel.jsx";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
+import { useAuth } from "../contexts/AuthContext.jsx";
+import { useTrackNow } from "../hooks/useSubmitSlip.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { api } from "../services/api.js";
 import { gameMeta } from "../utils/games.js";
@@ -85,8 +87,7 @@ export default function GameLinesPage() {
     setSearchParams(next, { replace: true });
   }, [matchup, searchParams, setSearchParams]);
 
-  const handleAdd = ({ player, prop, projected, line, direction, opponentTeamId }) => {
-    slip.add({
+  const toSelection = ({ player, prop, projected, line, direction, opponentTeamId }) => ({
       league,
       sport: meta.sport,
       gameId,
@@ -106,8 +107,11 @@ export default function GameLinesPage() {
       projected,
       line,
       direction,
-    });
-  };
+  });
+  const handleAdd = (args) => slip.add(toSelection(args));
+  const trackNow = useTrackNow();
+  const { isAuthenticated } = useAuth();
+  const handleTrack = (args) => trackNow.run(toSelection(args));
 
   if (isLoading) {
     return <div className="space-y-4"><div className="skeleton h-28 rounded-card" /><div className="skeleton h-40 rounded-card" /></div>;
@@ -176,6 +180,7 @@ export default function GameLinesPage() {
         propKeys={data.markets}
         selections={slip.selections}
         onAdd={handleAdd}
+        onTrack={isAuthenticated ? handleTrack : undefined}
         onRemove={slip.remove}
       />
     </div>

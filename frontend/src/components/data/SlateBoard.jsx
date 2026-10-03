@@ -17,12 +17,15 @@ import TeamBadge from "./TeamBadge.jsx";
 import TeamRecord from "./TeamRecord.jsx";
 import { recordOf } from "../../utils/games.js";
 import { useBoard } from "../../hooks/useSchedule.js";
+import { useLeagueMeta } from "../../hooks/useLeagues.js";
+import QuickAdd from "./QuickAdd.jsx";
+import { selectionFromRadar } from "../../utils/quickAdd.js";
 import { formatStart } from "../../utils/games.js";
 import { cn } from "../../utils/cn.js";
 
 const ICONS = { upsets: Zap, coin_flips: Scale, shootouts: Flame, grinders: Shield, model_gaps: Swords };
 
-function Item({ league, item }) {
+function Item({ league, sport, item }) {
   const g = item.game;
   const brand = item.side === "home" ? g.home_brand : g.away_brand;
   const abbr = item.side === "home" ? g.home_team_abbr : g.away_team_abbr;
@@ -40,6 +43,7 @@ function Item({ league, item }) {
           <p className="truncate text-2xs text-subtle">{formatStart(g)} · {item.detail}</p>
         </div>
         <span className="tnum shrink-0 whitespace-nowrap text-sm font-semibold text-content">{item.headline}</span>
+        <QuickAdd selection={selectionFromRadar(league, sport, item)} label={`${item.team_name} ${item.market === "MONEYLINE" ? "to win" : "spread"}`} />
         <ChevronRight className="h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />
       </Link>
     </li>
@@ -48,6 +52,7 @@ function Item({ league, item }) {
 
 export default function SlateBoard({ league, perSection, sections: only, className }) {
   const { data, isLoading, isError, error, refetch } = useBoard(league);
+  const meta = useLeagueMeta(league);
 
   if (isLoading) {
     return (
@@ -89,7 +94,7 @@ export default function SlateBoard({ league, perSection, sections: only, classNa
             </div>
             <ul className="divide-y divide-line border-t border-line">
               {s.items.slice(0, perSection ?? s.items.length).map((it) => (
-                <Item key={`${s.key}-${it.game.game_id}-${it.side}`} league={league} item={it} />
+                <Item key={`${s.key}-${it.game.game_id}-${it.side}`} league={league} sport={meta.sport} item={it} />
               ))}
             </ul>
           </Card>

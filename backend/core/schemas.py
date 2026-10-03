@@ -38,6 +38,9 @@ class BetCreate(BaseModel):
     game_ref: Optional[str] = Field(None)
     subject_kind: Optional[str] = Field(None)
     subject_ref: Optional[str] = Field(None)
+    # Where the user placed it (PrizePicks, DraftKings, ...). Their label,
+    # shown in history; nothing settles or prices off it.
+    placed_book: Optional[str] = Field(None, max_length=40)
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -113,6 +116,7 @@ class BetOut(BaseModel):
     # The posted line for this market when the bet was tracked (odds/).
     market_line: Optional[float] = None
     market_book: Optional[str] = None
+    placed_book: Optional[str] = None
     # Imagery for the subject (core/branding.py).
     headshot_url: Optional[str] = None
     team_brand: Optional[TeamBrand] = None

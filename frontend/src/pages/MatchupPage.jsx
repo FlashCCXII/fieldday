@@ -23,6 +23,8 @@ import PlayerProjectionPanel from "../components/matchup/PlayerProjectionPanel.j
 import TeamRecord from "../components/data/TeamRecord.jsx";
 import { recordOf } from "../utils/games.js";
 import GamePicks from "../components/matchup/GamePicks.jsx";
+import { useTrackNow } from "../hooks/useSubmitSlip.js";
+import { useAuth } from "../contexts/AuthContext.jsx";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useMatchupRoster } from "../hooks/useSchedule.js";
 import { gameMeta } from "../utils/games.js";
@@ -139,8 +141,7 @@ export default function MatchupPage() {
     return { selectionsByPlayer: byPlayer, teamCounts: byTeam };
   }, [slip.list, league, gameId]);
 
-  const handleAdd = ({ player, mode = "player", prop, projected, line, direction, opponentTeamId }) => {
-    slip.add({
+  const toSelection = ({ player, mode = "player", prop, projected, line, direction, opponentTeamId }) => ({
       // Everything needed to submit, price, DRAW and navigate back to this
       // pick without the route it came from - the slip outlives this page.
       league,
@@ -161,8 +162,11 @@ export default function MatchupPage() {
       projected,
       line,
       direction,
-    });
-  };
+  });
+  const handleAdd = (args) => slip.add(toSelection(args));
+  const trackNow = useTrackNow();
+  const { isAuthenticated } = useAuth();
+  const handleTrack = (args) => trackNow.run(toSelection(args));
 
   if (isLoading) {
     return (
@@ -281,6 +285,7 @@ export default function MatchupPage() {
         propKeys={activeSubject?.mode === "team" ? data.team_props : data.player_props}
         selections={slip.selections}
         onAdd={handleAdd}
+        onTrack={isAuthenticated ? handleTrack : undefined}
         onRemove={slip.remove}
       />
     </div>

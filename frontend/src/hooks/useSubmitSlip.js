@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useTrackBets } from "./useBets.js";
 import { toApiLine } from "../utils/spread.js";
+import { preferredBook } from "../utils/books.js";
 
 /** One slip selection -> one /bets payload. Exported for tests and reuse. */
 // The bets table's legacy `sport` enum, from a league's sport.
@@ -55,7 +56,7 @@ export function toBetPayload(s) {
   };
 }
 
-export function useSubmitSlip() {
+export function useSubmitSlip({ book = "" } = {}) {
   const slip = useBetSlip();
   const track = useTrackBets();
   const [error, setError] = useState(null);
@@ -67,7 +68,8 @@ export function useSubmitSlip() {
     setError(null);
     setConfirmation(null);
     try {
-      const created = await track.mutateAsync(slip.list.map(toBetPayload));
+      const created = await track.mutateAsync(
+        slip.list.map((s) => ({ ...toBetPayload(s), ...(book ? { placed_book: book } : {}) })));
       slip.clear();
       setConfirmation(`Tracked ${created.length} ${created.length === 1 ? "bet" : "bets"}.`);
       return created;
@@ -85,4 +87,17 @@ export function useSubmitSlip() {
     dismissConfirmation: () => setConfirmation(null),
     incomplete,
   };
+}
+
+/**
+ * Track one selection straight away, skipping the slip - the "Track now"
+ * button. Uses the book last picked on the slip.
+ */
+export function useTrackNow() {
+  const track = useTrackBets();
+  const run = async (selection) => {
+    const book = preferredBook();
+    return track.mutateAsync([{ ...toBetPayload(selection), ...(book ? { placed_book: book } : {}) }]);
+  };
+  return { run, pending: track.isPending, error: track.error };
 }

@@ -319,6 +319,9 @@ r = client.post("/bets/batch", json=payload)
 check("batch 200", r.status_code, 200)
 created = r.json()
 check("three bets created", len(created), 3)
+pb = client.post("/bets", json={**payload["bets"][1], "placed_book": "PrizePicks"}).json()
+check("placed book stored and returned", pb.get("placed_book"), "PrizePicks")
+client.delete(f"/bets/{pb['id']}")
 check("every leg of the slip shares one stored slip_id",
       len({b["slip_id"] for b in created}) == 1 and created[0]["slip_id"] is not None, True)
 

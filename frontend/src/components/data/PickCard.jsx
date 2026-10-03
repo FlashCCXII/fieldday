@@ -9,11 +9,12 @@ import { Link } from "react-router-dom";
 
 import PlayerAvatar from "./PlayerAvatar.jsx";
 import ProbabilityBar from "./ProbabilityBar.jsx";
+import QuickAdd from "./QuickAdd.jsx";
+import { selectionFromPick } from "../../utils/quickAdd.js";
+import { bookName } from "../../utils/books.js";
 import { DIRECTION, DIRECTION_CLASSES, marketLabel, statIcon } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
 
-const BOOKS = { prizepicks: "PrizePicks", underdog: "Underdog", pick6: "Pick6", dabble_us_dfs: "Dabble",
-  draftkings: "DraftKings", fanduel: "FanDuel", betmgm: "BetMGM", williamhill_us: "Caesars" };
 
 export default function PickCard({ pick, className }) {
   const dir = DIRECTION[pick.direction] || DIRECTION.OVER;
@@ -39,6 +40,7 @@ export default function PickCard({ pick, className }) {
             {[role, pick.matchup].filter(Boolean).join(" · ")}
           </p>
         </div>
+        <QuickAdd selection={selectionFromPick(pick)} label={`${pick.player_name} ${marketLabel(pick.prop)}`} className="ml-auto" />
       </div>
 
       <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
@@ -62,7 +64,7 @@ export default function PickCard({ pick, className }) {
 
       <ProbabilityBar value={pick.probability} direction={pick.direction} className="mt-2.5" />
       <p className="tnum mt-2 text-2xs text-subtle">
-        {pick.line_book ? `${BOOKS[pick.line_book] ?? pick.line_book} line · ` : ""}
+        {pick.line_book ? `${bookName(pick.line_book)} line · ` : ""}
         Projected {pick.projected} · avg {pick.recent_avg}
       </p>
     </Link>

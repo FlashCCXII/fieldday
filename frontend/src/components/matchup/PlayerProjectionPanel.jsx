@@ -82,8 +82,7 @@ export default function PlayerProjectionPanel({
   propKeys,
   selections,
   onAdd,
-  onRemove,
-}) {
+  onRemove, onTrack }) {
   const player = rawSubject;
   const isTeam = mode === "team";
   const [selectedProp, setSelectedProp] = useState(null);
@@ -159,6 +158,8 @@ export default function PlayerProjectionPanel({
       ? bookFromMargin(priced.data?.projected_stat) : priced.data?.projected_stat));
   }, [awaitingFairLine, priced.fresh, priced.fairLine, priced.data, priced.postedLines, priced.marketLine]);
 
+  const [tracked, setTracked] = useState(null);     // "key" once tracked, or "error"
+  const [tracking, setTracking] = useState(false);
   if (!player || !matchup) return null;
 
   // Scoped to the player's position where the server says so - a kicker gets
@@ -204,6 +205,29 @@ export default function PlayerProjectionPanel({
       setAwaitingFairLine(true);
     }
   };
+
+  const addArgs = () => ({
+      player,
+      mode,
+      prop: selectedProp,
+      projected: summary.data?.[selectedProp] ?? null,
+      line: String(numericLine),
+      direction,
+      opponentTeamId: opponent?.id,
+  });
+  const handleTrack = async () => {
+    if (!onTrack || !selectedProp || numericLine == null) return;
+    setTracking(true);
+    try {
+      await onTrack(addArgs());
+      setTracked(`${selectedProp}|${numericLine}|${direction}`);
+    } catch {
+      setTracked("error");
+    } finally {
+      setTracking(false);
+    }
+  };
+  const justTracked = tracked === `${selectedProp}|${numericLine}|${direction}`;
 
   const handleAdd = () => {
     if (!selectedProp || numericLine == null) return;
@@ -388,6 +412,7 @@ export default function PlayerProjectionPanel({
                   </div>
                 )}
 
+                {tracked === "error" ? <p role="alert" className="text-sm text-negative">Couldn't track that - try again.</p> : null}
                 {alreadyAdded ? (
                   <Button
                     variant="secondary"
@@ -398,9 +423,10 @@ export default function PlayerProjectionPanel({
                     Remove from slip
                   </Button>
                 ) : (
+                  <div className="flex gap-2">
                   <Button
                     size="lg"
-                    className="w-full"
+                    className="min-w-0 flex-1"
                     disabled={numericLine == null}
                     onClick={handleAdd}
                   >
@@ -410,6 +436,15 @@ export default function PlayerProjectionPanel({
                       ? `Add ${player.name} ${numericLine == null ? "—" : formatBookSpread(numericLine)}${direction === "UNDER" ? " (doesn't cover)" : ""} to slip`
                       : `Add ${DIRECTION[direction].label.toLowerCase()} ${numericLine ?? "—"} to slip`}
                   </Button>
+                  {onTrack ? (
+                    <Button size="lg" variant="secondary" className="shrink-0"
+                            disabled={numericLine == null || tracking || justTracked}
+                            loading={tracking} onClick={handleTrack}
+                            title="Track it now, without the slip">
+                      {justTracked ? "Tracked ✓" : "Track now"}
+                    </Button>
+                  ) : null}
+                  </div>
                 )}
               </>
             ) : null}

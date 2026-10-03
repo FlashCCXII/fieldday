@@ -164,6 +164,8 @@ class Bet(Base):
     # props - historical prop odds cost 10x to buy.
     market_line = Column(Float, nullable=True)
     market_book = Column(String, nullable=True)
+    # Where the user says they placed it - their label (core/schemas.BetCreate).
+    placed_book = Column(String, nullable=True)
 
     # --- Settlement ---
     # The stat the player/team actually recorded, kept so the history screen can

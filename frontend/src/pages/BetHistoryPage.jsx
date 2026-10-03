@@ -18,10 +18,9 @@ import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import { useResolveBets, useSlips, useUpdateBetStatus } from "../hooks/useBets.js";
 import BetCalendar from "../components/history/BetCalendar.jsx";
+import { bookName } from "../utils/books.js";
 import { cn } from "../utils/cn.js";
 
-const BOOKS = { prizepicks: "PrizePicks", underdog: "Underdog", pick6: "DK Pick6", dabble_us_dfs: "Dabble",
-  draftkings: "DraftKings", fanduel: "FanDuel", betmgm: "BetMGM", williamhill_us: "Caesars" };
 
 const FILTERS = [
   { id: "all", label: "All" },
@@ -88,6 +87,7 @@ function BetRow({ bet, nested = false }) {
           <p className="mt-1.5 truncate text-xs text-subtle">
             {bet.is_home ? "vs" : "@"} {bet.opponent_name || "—"}
             {bet.game_date ? ` · ${formatDay(bet.game_date, true)}` : ""}
+            {bet.placed_book ? ` · ${bet.placed_book}` : ""}
             {bet.settled_by === "manual" ? " · set manually" : ""}
             {/* Say when the game was MATCHED rather than chosen, so a wrong
                 match is noticeable and can be overridden below. */}
@@ -100,7 +100,7 @@ function BetRow({ bet, nested = false }) {
             <p className="tnum mt-0.5 text-2xs text-muted">
               Our odds then: {Math.round(bet.model_p_hit)}%
               {bet.model_projection != null ? ` · projected ${bet.model_projection}` : ""}
-              {bet.market_line != null ? ` · posted ${bet.market_line}${bet.market_book ? ` (${BOOKS[bet.market_book] ?? bet.market_book})` : ""}` : ""}
+              {bet.market_line != null ? ` · posted ${bet.market_line}${bet.market_book ? ` (${bookName(bet.market_book)})` : ""}` : ""}
             </p>
           ) : null}
         </div>

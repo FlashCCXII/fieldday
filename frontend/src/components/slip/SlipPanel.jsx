@@ -9,7 +9,7 @@
 // and a combined "all hit" percentage isn't: same-game legs are correlated,
 // and multiplying their probabilities would misstate the chance.
 
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Trash2, X } from "lucide-react";
 
@@ -23,6 +23,7 @@ import { usePricedLine } from "../../hooks/useProjections.js";
 import LineStepper from "../data/LineStepper.jsx";
 import ConsistencyBadge from "../data/ConsistencyBadge.jsx";
 import { directionLabels, isMoneyline } from "../../utils/spread.js";
+import { PLACED_BOOKS, preferredBook, rememberBook } from "../../utils/books.js";
 import { useSubmitSlip } from "../../hooks/useSubmitSlip.js";
 import { marketLabel, statIcon } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
@@ -144,7 +145,10 @@ export default function SlipPanel({ onNavigate, className }) {
   const slip = useBetSlip();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
-  const { submit, submitting, error, confirmation, incomplete } = useSubmitSlip();
+  // Where it was placed: remembered, so the next slip is still one tap.
+  const [book, setBook] = useState(preferredBook);
+  const chooseBook = (b) => { setBook(b); rememberBook(b); };
+  const { submit, submitting, error, confirmation, incomplete } = useSubmitSlip({ book });
   const [probs, report] = useExpectedHits();
 
   const expected = useMemo(() => {
@@ -167,7 +171,7 @@ export default function SlipPanel({ onNavigate, className }) {
           </p>
         ) : null}
         <p className="type-title">Your slip is empty</p>
-        <p className="type-body mt-1">Tap a market on any player to add it here. Picks from different games stay together.</p>
+        <p className="type-body mt-1">Tap + on any pick, or open a player, to add it here.</p>
       </div>
     );
   }
@@ -213,6 +217,14 @@ export default function SlipPanel({ onNavigate, className }) {
             {incomplete.length} {incomplete.length === 1 ? "pick needs" : "picks need"} a line.
           </p>
         ) : null}
+        <label className="flex items-center justify-between gap-3 text-sm text-muted">
+          <span>Placed on</span>
+          <select value={book} onChange={(e) => chooseBook(e.target.value)}
+                  className="min-w-0 rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content">
+            <option value="">Not saying</option>
+            {PLACED_BOOKS.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
+        </label>
         <Button className="w-full" size="lg" loading={submitting}
                 disabled={!isAuthenticated || incomplete.length > 0 || submitting} onClick={submit}>
           Track {slip.count} {slip.count === 1 ? "bet" : "bets"}
