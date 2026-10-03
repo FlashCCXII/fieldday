@@ -59,3 +59,33 @@ export function selectionFromRadar(league, sport, item) {
   }
   return null;
 }
+
+/**
+ * A tracked bet (BetOut) -> a slip selection, for copying someone's lineup.
+ * `line` overrides the original (copy-check's current posted line). Stored
+ * spreads are margins; the slip holds them book style.
+ */
+export function selectionFromBet(bet, line = bet.line) {
+  const spread = String(bet.prop_type).toUpperCase() === "SPREAD";
+  const shown = spread ? -Number(line) || 0 : Number(line);
+  return {
+    league: bet.league,
+    sport: String(bet.sport || "").toLowerCase(),
+    gameId: bet.game_ref,
+    gameDate: bet.game_date ?? null,
+    matchupLabel: null,
+    kind: bet.subject_kind || "player",
+    subjectId: bet.subject_ref,
+    subjectName: bet.player_name || bet.team_name,
+    teamAbbr: bet.team_brand?.abbr ?? null,
+    teamBrand: bet.subject_kind === "team" ? bet.team_brand ?? null : null,
+    teamColor: bet.team_brand?.color ?? null,
+    headshotUrl: bet.headshot_url ?? null,
+    opponentTeamId: bet.opponent_team_id,
+    isHome: bet.is_home,
+    prop: bet.prop_type,
+    projected: null,
+    line: String(shown),
+    direction: bet.direction,
+  };
+}

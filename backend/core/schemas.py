@@ -113,6 +113,11 @@ class BetOut(BaseModel):
     game_link_source: Optional[str] = None
     # Shared by every leg placed together in one slip; None for singles.
     slip_id: Optional[str] = None
+    # Enough to rebuild the selection (copy a lineup): the generic refs.
+    game_ref: Optional[str] = None
+    subject_kind: Optional[str] = None
+    subject_ref: Optional[str] = None
+    opponent_team_id: Optional[int] = None
     # The posted line for this market when the bet was tracked (odds/).
     market_line: Optional[float] = None
     market_book: Optional[str] = None

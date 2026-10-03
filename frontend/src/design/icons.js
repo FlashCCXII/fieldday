@@ -41,6 +41,7 @@ import {
   Target,
   TrendingUp,
   Trophy,
+  Users,
 } from "lucide-react";
 
 // --- Navigation -------------------------------------------------------------
@@ -49,6 +50,7 @@ export const NAV = [
   { to: "/games", label: "Games", icon: CalendarDays },
   { to: "/picks", label: "Picks", icon: TrendingUp },
   { to: "/history", label: "History", icon: ClipboardList, protected: true },
+  { to: "/community", label: "Community", icon: Users, protected: true },
 ];
 export const SETTINGS_NAV = { to: "/settings", label: "Settings", icon: Settings, protected: true };
 

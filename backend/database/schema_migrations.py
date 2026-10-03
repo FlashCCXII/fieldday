@@ -48,6 +48,8 @@ ADDITIVE_COLUMNS = [
     ("bets", "market_book", "VARCHAR"),
     ("bets", "placed_book", "VARCHAR"),
     ("bets", "deleted_at", "TIMESTAMP WITH TIME ZONE"),
+    ("users", "username", "VARCHAR"),
+    ("users", "visibility", "VARCHAR DEFAULT 'private'"),
     # Game environment from the nflverse schedule. Added here as well as in the
     # models so the API boots against a database seeded before they existed -
     # otherwise every game query fails with UndefinedColumn until a reseed.
@@ -124,6 +126,7 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_bets_basketball_game_id ON bets (basketball_game_id)",
     "CREATE INDEX IF NOT EXISTS ix_bets_nfl_game_id ON bets (nfl_game_id)",
     "CREATE INDEX IF NOT EXISTS ix_bets_slip_id ON bets (slip_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username ON users (username)",
 ]
 
 # Foreign keys from `bets` into the seeded reference tables, dropped on sight.

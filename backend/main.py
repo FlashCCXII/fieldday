@@ -37,7 +37,7 @@ from basketball.models import Player, Team, Game, PlayerGameStats, TeamGameStats
 from basketball.projection_engine import get_player_projection, VALID_STATS as PLAYER_VALID_STATS
 from basketball.team_projection_engine import get_team_projection, VALID_STATS as TEAM_VALID_STATS
 import football.roster as nfl_roster_rules
-from core import clock, records, slips
+from core import clock, records, slips, social
 from sqlalchemy.orm import object_session
 from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
 from football.projection_engine import (
@@ -50,7 +50,7 @@ from football.projection_engine import (
     NFL_ANYTIME_TD as NFL_ANYTIME_TD,
 )
 from football.team_projection_engine import get_nfl_team_projection, get_nfl_team_projection_points_only, NFL_VALID_TEAM_STATS as NFL_VALID_TEAM_STATS
-from core.models import User, Bet, BetStatus, SeedRun, Sport
+from core.models import User, Bet, BetStatus, Follow, SeedRun, Sport
 from core.firebase_auth import FirebaseAuthService
 from core.bet_resolution import (
     CURRENT_LINE_BASIS,
@@ -1219,6 +1219,190 @@ def get_matchup_roster(
         player_props=[*NFL_VALID_PLAYER_STATS.keys(), *NFL_DERIVED_STATS],
         team_props=list(NFL_VALID_TEAM_STATS.keys()),
     )
+
+
+# --- Social: profiles, follows, boards, copy (definitions: core/social.py) ---
+
+class _ProfileUpdate(BaseModel):
+    username: Optional[str] = None
+    visibility: Optional[str] = None
+
+
+class _CopyCheck(BaseModel):
+    bet_ids: List[int]
+
+
+def _user_by_name(db, username: str) -> User:
+    u = db.query(User).filter(User.username == (username or "").lower().lstrip("@")).first()
+    if u is None:
+        raise HTTPException(404, "No user with that username.")
+    return u
+
+
+def _profile_out(db, viewer: User, u: User) -> dict:
+    visible = social.can_view(db, viewer, u)
+    return {
+        "username": u.username,
+        "visibility": u.visibility or "private",
+        "is_you": viewer.id == u.id,
+        "followers": db.query(Follow).filter(Follow.followee_id == u.id).count(),
+        "following": db.query(Follow).filter(Follow.follower_id == u.id).count(),
+        "is_following": social.follows(db, viewer.id, u.id),
+        "follows_you": social.follows(db, u.id, viewer.id),
+        "can_view": visible,
+        "stats": social.profile_stats(db, u.id) if visible else None,
+    }
+
+
+@app.get("/me/profile")
+def my_profile(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return _profile_out(db, current_user, current_user)
+
+
+@app.patch("/me/profile")
+def update_my_profile(body: _ProfileUpdate, db: Session = Depends(get_db),
+                      current_user: User = Depends(get_current_user)):
+    if body.username is not None:
+        name = social.normalise_username(body.username)
+        if name is None:
+            raise HTTPException(400, "Usernames are 3-20 characters: letters, numbers and _.")
+        taken = db.query(User.id).filter(User.username == name, User.id != current_user.id).first()
+        if taken:
+            raise HTTPException(409, "That username is taken.")
+        current_user.username = name
+    if body.visibility is not None:
+        if body.visibility not in social.VISIBILITIES:
+            raise HTTPException(400, f"Visibility must be one of {', '.join(social.VISIBILITIES)}.")
+        current_user.visibility = body.visibility
+    db.commit()
+    return _profile_out(db, current_user, current_user)
+
+
+@app.get("/users/search")
+def search_users(q: str = Query("", max_length=20), db: Session = Depends(get_db),
+                 current_user: User = Depends(get_current_user)):
+    prefix = (q or "").strip().lower().lstrip("@")
+    if len(prefix) < 2:
+        return []
+    rows = (db.query(User.username).filter(User.username.isnot(None), User.username.like(f"{prefix}%"))
+            .order_by(User.username).limit(20).all())
+    return [{"username": r.username} for r in rows]
+
+
+@app.get("/me/following")
+def my_following(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    rows = (db.query(User).join(Follow, Follow.followee_id == User.id)
+            .filter(Follow.follower_id == current_user.id).order_by(User.username).all())
+    out = []
+    for u in rows:
+        visible = social.can_view(db, current_user, u)
+        stats = social.profile_stats(db, u.id) if visible else None
+        out.append({"username": u.username, "can_view": visible,
+                    "win_rate": stats["all_time"]["win_rate"] if stats else None,
+                    "streak": stats["streak"] if stats else None})
+    return out
+
+
+@app.get("/users/{username}")
+def user_profile(username: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return _profile_out(db, current_user, _user_by_name(db, username))
+
+
+@app.post("/users/{username}/follow")
+def follow_user(username: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    u = _user_by_name(db, username)
+    if u.id == current_user.id:
+        raise HTTPException(400, "You can't follow yourself.")
+    if not social.follows(db, current_user.id, u.id):
+        db.add(Follow(follower_id=current_user.id, followee_id=u.id))
+        db.commit()
+    return _profile_out(db, current_user, u)
+
+
+@app.delete("/users/{username}/follow")
+def unfollow_user(username: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    u = _user_by_name(db, username)
+    db.query(Follow).filter_by(follower_id=current_user.id, followee_id=u.id).delete()
+    db.commit()
+    return _profile_out(db, current_user, u)
+
+
+@app.get("/users/{username}/slips", response_model=List[SlipOut])
+def user_slips(username: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Someone's slips - same shape as your own history - if they let you see them."""
+    u = _user_by_name(db, username)
+    if not social.can_view(db, current_user, u):
+        raise HTTPException(403, "This profile is private.")
+    bets = (db.query(Bet).filter(Bet.user_id == u.id, Bet.deleted_at.is_(None))
+            .order_by(desc(Bet.created_at), desc(Bet.id)).limit(300).all())
+    return [SlipOut(**{**g, "bets": [serialize_bet(db, b) for b in g["bets"]]}) for g in slips.group(bets)]
+
+
+@app.get("/leaderboard")
+def leaderboard(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    key = ("boards", clock.sports_today().isoformat())
+    hit = _BOARD_CACHE.get(key)
+    if hit and _time.monotonic() - hit[0] < 300:
+        return hit[1]
+    result = social.boards(db)
+    _BOARD_CACHE[key] = (_time.monotonic(), result)
+    return result
+
+
+def _leg_started(db, bet: Bet) -> bool:
+    gid = bet.game_ref
+    if not gid or not str(gid).isdigit():
+        return False
+    gid = int(gid)
+    if bet.league == "nfl":
+        g = db.query(NFLGame).filter(NFLGame.id == gid).first()
+        return bool(g) and (g.home_score is not None or clock.has_started(
+            clock.iso_utc(clock.start_utc(g.game_date, g.kickoff_time))))
+    if bet.league == "nba":
+        g = db.query(Game).filter(Game.id == gid).first()
+        return bool(g) and (g.home_team_score is not None or clock.has_started(clock.iso_utc(g.start_time)))
+    g = db.query(LeagueGame).filter(LeagueGame.id == gid).first()
+    return bool(g) and (g.home_score is not None or clock.has_started(clock.iso_utc(g.start_time)))
+
+
+@app.post("/copy-check")
+def copy_check(body: _CopyCheck, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """
+    Re-validate someone's legs before copying them onto your slip - never
+    replay a stale slip blindly. Per leg:
+      started      the game has kicked off or finished - can't be copied
+      out          the player is ruled out (NFL injury report)
+      line_moved   a posted line exists and differs; copy at current_line
+      ok           copy as is
+    """
+    bets = db.query(Bet).filter(Bet.id.in_(body.bet_ids), Bet.deleted_at.is_(None)).all()
+    if not bets:
+        raise HTTPException(404, "Nothing to copy.")
+    owners = {b.user_id for b in bets}
+    for owner_id in owners:
+        owner = db.query(User).get(owner_id)
+        if not social.can_view(db, current_user, owner):
+            raise HTTPException(403, "This profile is private.")
+    out = []
+    for b in bets:
+        sync_generic_refs(b)
+        item = {"bet_id": b.id, "status": "ok", "current_line": b.line, "message": None}
+        if _leg_started(db, b):
+            item.update(status="started", message="Game has started")
+        elif b.subject_kind == "player":
+            if b.league == "nfl" and b.opponent_team_id is not None:
+                proj = get_nfl_player_projection(db, str(b.subject_ref), b.opponent_team_id, b.prop_type, bool(b.is_home))
+                if isinstance(proj, dict) and "error" in proj:
+                    item.update(status="unavailable", message="No longer projected")
+                elif projection_field(proj, "analysis", "is_unavailable"):
+                    item.update(status="out", message="Ruled out")
+            if item["status"] == "ok":
+                posted = odds_lookup.lines_for(db, b.league, b.subject_ref, b.prop_type)
+                if posted and float(posted[0]["line"]) != float(b.line):
+                    item.update(status="line_moved", current_line=float(posted[0]["line"]),
+                                message=f"Line moved {b.line:g} → {float(posted[0]['line']):g} ({posted[0]['book_name']})")
+        out.append(item)
+    return out
 
 
 # --- Slate board, every league ----------------------------------------------

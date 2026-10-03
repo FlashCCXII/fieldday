@@ -3,7 +3,8 @@
 # It fixes the SQLAlchemy relationship errors by providing full import paths.
 
 from sqlalchemy import (
-    Column, Integer, String, Float, DateTime, ForeignKey, Enum as SQLAlchemyEnum, Boolean
+    Column, Integer, String, Float, DateTime, ForeignKey, Enum as SQLAlchemyEnum, Boolean,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -39,7 +40,22 @@ class User(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=True)  # Nullable for Firebase users
     firebase_uid = Column(String, unique=True, index=True, nullable=True)  # Firebase UID
+    # Social (core/social.py). A handle the user picks - never derived from
+    # their name or email - and who may see their bets. PRIVATE by default:
+    # nobody's betting history becomes visible without them choosing it.
+    username = Column(String, unique=True, index=True, nullable=True)
+    visibility = Column(String, nullable=False, default="private", server_default="private")
     bets = relationship("Bet", back_populates="user")
+
+
+class Follow(Base):
+    """follower follows followee. One row per pair."""
+    __tablename__ = "follows"
+    id = Column(Integer, primary_key=True)
+    follower_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    followee_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("follower_id", "followee_id", name="uq_follows_pair"),)
 
 class SeedRun(Base):
     """

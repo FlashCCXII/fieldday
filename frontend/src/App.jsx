@@ -13,6 +13,8 @@ import MatchupPage from "./pages/MatchupPage.jsx";
 import TopPicksPage from "./pages/TopPicksPage.jsx";
 import ProjectionPage from "./pages/ProjectionPage.jsx";
 import BetHistoryPage from "./pages/BetHistoryPage.jsx";
+import CommunityPage from "./pages/CommunityPage.jsx";
+import ProfilePage from "./pages/ProfilePage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 import DesignSystemPage from "./pages/DesignSystemPage.jsx";
 
@@ -70,6 +72,8 @@ export default function App() {
           <Route path="/projections" element={guarded(<ProjectionPage league={league} />)} />
           <Route path="/design" element={guarded(<DesignSystemPage />)} />
           <Route path="/history" element={<ProtectedRoute>{guarded(<BetHistoryPage />)}</ProtectedRoute>} />
+          <Route path="/community" element={<ProtectedRoute>{guarded(<CommunityPage />)}</ProtectedRoute>} />
+          <Route path="/u/:username" element={<ProtectedRoute>{guarded(<ProfilePage />)}</ProtectedRoute>} />
           <Route path="/settings"
                  element={<ProtectedRoute>{guarded(<SettingsPage league={league} setLeague={setLeague} />)}</ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />

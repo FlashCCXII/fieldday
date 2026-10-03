@@ -1,5 +1,7 @@
 // src/pages/SettingsPage.jsx
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useMyProfile, useUpdateProfile } from "../hooks/useSocial.js";
 import { LogOut } from "lucide-react";
 
 import PageHeader from "../components/layout/PageHeader.jsx";
@@ -22,6 +24,48 @@ function Row({ title, description, control }) {
   );
 }
 
+// Handle + who sees your bets (backend core/social.py). Private by default.
+function ProfileCard() {
+  const me = useMyProfile();
+  const update = useUpdateProfile();
+  const [name, setName] = useState("");
+  useEffect(() => { setName(me.data?.username ?? ""); }, [me.data?.username]);
+  const dirty = name.trim().toLowerCase() !== (me.data?.username ?? "");
+  return (
+    <Card>
+      <CardHeader title="Profile" />
+      <CardBody className="p-0">
+        <Row
+          title="Username"
+          description={me.data?.username ? <Link to={`/u/${me.data.username}`} className="text-accent-text">View your profile</Link>
+            : "How friends find you. Not your real name unless you want it to be."}
+          control={
+            <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); update.mutate({ username: name }); }}>
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="username" aria-label="Username"
+                     className="w-36 rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content" />
+              <Button size="sm" type="submit" disabled={!dirty || !name.trim()} loading={update.isPending}>Save</Button>
+            </form>
+          }
+        />
+        {update.isError ? <p role="alert" className="px-5 pb-3 text-sm text-negative">{update.error?.message}</p> : null}
+        <Row
+          title="Who can see your bets"
+          description="Public profiles can appear on the leaderboards."
+          control={
+            <select value={me.data?.visibility ?? "private"} aria-label="Who can see your bets"
+                    onChange={(e) => update.mutate({ visibility: e.target.value })}
+                    className="rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content">
+              <option value="private">Only me</option>
+              <option value="followers">Followers</option>
+              <option value="public">Everyone</option>
+            </select>
+          }
+        />
+      </CardBody>
+    </Card>
+  );
+}
+
 export default function SettingsPage({ league, setLeague }) {
   const { user, logout } = useAuth();
   const { theme } = useTheme();
@@ -35,6 +79,7 @@ export default function SettingsPage({ league, setLeague }) {
   return (
     <div className="space-y-4">
       <PageHeader title="Settings" className="mb-2" />
+      <ProfileCard />
       <Card>
         <CardHeader title="Appearance" />
         <div className="mt-2">
