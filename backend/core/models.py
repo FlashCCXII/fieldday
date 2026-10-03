@@ -166,6 +166,10 @@ class Bet(Base):
     market_book = Column(String, nullable=True)
     # Where the user says they placed it - their label (core/schemas.BetCreate).
     placed_book = Column(String, nullable=True)
+    # SOFT delete. Hidden from the owner's own views; the row stays so a
+    # delete can be undone and so public stats can't be gamed by deleting
+    # losses - see core/social.counts_publicly for the rule.
+    deleted_at = Column(DateTime(timezone=True), nullable=True, index=True)
 
     # --- Settlement ---
     # The stat the player/team actually recorded, kept so the history screen can

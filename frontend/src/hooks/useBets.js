@@ -89,3 +89,22 @@ export function useDeleteBet() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bets"] }),
   });
 }
+
+export function useDeleteSlip() {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (slipId) => api.delete(`/bets/slips/${encodeURIComponent(slipId)}`, token),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bets"] }),
+  });
+}
+
+/** Undo a delete (deletes are soft - backend core/models.Bet.deleted_at). */
+export function useRestoreBets() {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ids) => api.post("/bets/restore", { ids }, token),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bets"] }),
+  });
+}

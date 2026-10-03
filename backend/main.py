@@ -9,6 +9,7 @@ for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 
 import json
 import uuid
+from pydantic import BaseModel
 import sys
 from fastapi import FastAPI, Depends, HTTPException, status, Query, Header
 from sqlalchemy.orm import Session
@@ -447,6 +448,9 @@ def _snapshot_market_line(db: Session, bet: Bet) -> None:
 def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     _validate_bet_payload(bet)
     new_bet = _build_bet(bet, current_user.id)
+    # A single is a one-leg slip; giving it an id keeps "no slip_id" meaning
+    # exactly "tracked before slips existed" (database/cleanup_legacy_bets.py).
+    new_bet.slip_id = uuid.uuid4().hex
     link_at_placement(db, new_bet, datetime.utcnow())
     _snapshot_model(db, new_bet)
     _snapshot_market_line(db, new_bet)
@@ -498,7 +502,7 @@ def read_user_bets(
     current_user: User = Depends(get_current_user),
     bet_status: Optional[BetStatus] = Query(None, alias="status"),
 ):
-    query = db.query(Bet).filter(Bet.user_id == current_user.id)
+    query = db.query(Bet).filter(Bet.user_id == current_user.id, Bet.deleted_at.is_(None))
     if bet_status is not None:
         query = query.filter(Bet.status == bet_status)
     bets = query.order_by(desc(Bet.created_at)).all()
@@ -515,7 +519,7 @@ def read_user_slips(
     each with its slip-level result. Singles (and pre-slip bets) come back as
     one-leg slips with slip_id None. Rule: core/slips.py.
     """
-    bets = (db.query(Bet).filter(Bet.user_id == current_user.id)
+    bets = (db.query(Bet).filter(Bet.user_id == current_user.id, Bet.deleted_at.is_(None))
             .order_by(desc(Bet.created_at), desc(Bet.id)).all())
     out = []
     for g in slips.group(bets):
@@ -553,10 +557,13 @@ def resolve_pending_bets(
         for bet in changed:
             db.refresh(bet)
 
+    # Deleted bets are still settled (above) - a deleted loss mustn't escape
+    # the public record - but they're not reported back to the owner.
+    visible = [b for b in changed if b.deleted_at is None]
     return BetResolveResult(
-        checked=len(pending),
-        settled=len(changed),
-        bets=[serialize_bet(db, bet) for bet in changed],
+        checked=len([b for b in pending if b.deleted_at is None]),
+        settled=len(visible),
+        bets=[serialize_bet(db, bet) for bet in visible],
     )
 
 
@@ -600,12 +607,51 @@ def delete_bet(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    bet = db.query(Bet).filter(Bet.id == bet_id, Bet.user_id == current_user.id).first()
+    bet = db.query(Bet).filter(Bet.id == bet_id, Bet.user_id == current_user.id,
+                               Bet.deleted_at.is_(None)).first()
     if bet is None:
         raise HTTPException(404, "Bet not found.")
-    db.delete(bet)
+    # Soft delete (core/models.Bet.deleted_at): undoable, and not a way to
+    # wipe a loss off a public record.
+    bet.deleted_at = func.now()
     db.commit()
-    return {"deleted": bet_id}
+    return {"deleted": [bet_id]}
+
+
+@app.delete("/bets/slips/{slip_id}")
+def delete_slip(
+    slip_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Soft-delete every leg of one of the user's slips."""
+    legs = db.query(Bet).filter(Bet.slip_id == slip_id, Bet.user_id == current_user.id,
+                                Bet.deleted_at.is_(None)).all()
+    if not legs:
+        raise HTTPException(404, "Slip not found.")
+    for b in legs:
+        b.deleted_at = func.now()
+    db.commit()
+    return {"deleted": [b.id for b in legs]}
+
+
+class _RestoreRequest(BaseModel):
+    ids: List[int]
+
+
+@app.post("/bets/restore")
+def restore_bets(
+    body: _RestoreRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Undo a delete."""
+    legs = db.query(Bet).filter(Bet.id.in_(body.ids), Bet.user_id == current_user.id,
+                                Bet.deleted_at.isnot(None)).all()
+    for b in legs:
+        b.deleted_at = None
+    db.commit()
+    return {"restored": [b.id for b in legs]}
 
 # --- Basketball Data ---
 @app.get("/players", response_model=List[NBAPlayerBase])

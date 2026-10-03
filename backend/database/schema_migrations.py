@@ -47,6 +47,7 @@ ADDITIVE_COLUMNS = [
     ("bets", "market_line", "DOUBLE PRECISION"),
     ("bets", "market_book", "VARCHAR"),
     ("bets", "placed_book", "VARCHAR"),
+    ("bets", "deleted_at", "TIMESTAMP WITH TIME ZONE"),
     # Game environment from the nflverse schedule. Added here as well as in the
     # models so the API boots against a database seeded before they existed -
     # otherwise every game query fails with UndefinedColumn until a reseed.
