@@ -10,8 +10,8 @@
 // view hides. The bet slip is NOT here any more - it lives in the app shell
 // (components/layout/AppShell.jsx) so it's visible from every screen.
 
-import React, { useEffect, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
@@ -25,6 +25,9 @@ import { recordOf } from "../utils/games.js";
 import GamePicks from "../components/matchup/GamePicks.jsx";
 import { useTrackNow } from "../hooks/useSubmitSlip.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import GameNav from "../components/matchup/GameNav.jsx";
+import { useGameList } from "../hooks/useGameList.js";
+import { useSwipe } from "../hooks/useSwipe.js";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useMatchupRoster } from "../hooks/useSchedule.js";
 import { gameMeta } from "../utils/games.js";
@@ -102,6 +105,16 @@ export default function MatchupPage() {
   const [showAll, setShowAll] = useState(false);
   const [side, setSide] = useState("away");
   const [activeSubject, setActiveSubject] = useState(null);
+  // Switching games keeps the route mounted, so close any open panel - it
+  // belongs to the previous game. The slip itself persists.
+  useEffect(() => { setActiveSubject(null); }, [gameId]);
+  const nav = useGameList(league, gameId);
+  const navigateTo = useNavigate();
+  const pageRef = useRef(null);
+  useSwipe(pageRef, {
+    onLeft: () => nav.next && navigateTo(`/matchups/${league}/${nav.next.game_id}`),
+    onRight: () => nav.prev && navigateTo(`/matchups/${league}/${nav.prev.game_id}`),
+  });
 
   const matchup = data?.matchup;
 
@@ -204,11 +217,14 @@ export default function MatchupPage() {
   const positions = league === "nfl" ? POSITION_FILTERS : [];
 
   return (
-    <div className="space-y-4">
+    <div ref={pageRef} className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
       <Link to="/games" className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted hover:text-content">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         All games
       </Link>
+        <GameNav league={league} gameId={gameId} />
+      </div>
 
       {/* Header: the matchup at a glance */}
       <Card className="p-4 sm:p-5">

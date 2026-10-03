@@ -8,8 +8,8 @@
 // hooks, so the fair line, stepper, "how we got here" and add-to-slip all come
 // with it rather than being rebuilt.
 
-import React, { useEffect, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, ArrowLeft, ChevronRight } from "lucide-react";
 
@@ -21,6 +21,9 @@ import TeamRecord from "../components/data/TeamRecord.jsx";
 import PlayerProjectionPanel from "../components/matchup/PlayerProjectionPanel.jsx";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import GameNav from "../components/matchup/GameNav.jsx";
+import { useGameList } from "../hooks/useGameList.js";
+import { useSwipe } from "../hooks/useSwipe.js";
 import { useTrackNow } from "../hooks/useSubmitSlip.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { api } from "../services/api.js";
@@ -69,6 +72,16 @@ export default function GameLinesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const slip = useBetSlip();
   const [active, setActive] = useState(null);
+  // Switching games keeps the route mounted, so close any open panel - it
+  // belongs to the previous game. The slip itself persists.
+  useEffect(() => { setActive(null); }, [gameId]);
+  const nav = useGameList(league, gameId);
+  const navigateTo = useNavigate();
+  const pageRef = useRef(null);
+  useSwipe(pageRef, {
+    onLeft: () => nav.next && navigateTo(`/matchups/${league}/${nav.next.game_id}`),
+    onRight: () => nav.prev && navigateTo(`/matchups/${league}/${nav.prev.game_id}`),
+  });
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["gamelines-game", league, gameId],
@@ -132,11 +145,14 @@ export default function GameLinesPage() {
   const home = side(matchup, true);
 
   return (
-    <div className="space-y-4">
+    <div ref={pageRef} className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
       <Link to="/games" className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted hover:text-content">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         All games
       </Link>
+        <GameNav league={league} gameId={gameId} />
+      </div>
 
       <Card className="p-4 sm:p-5">
         <div className="flex items-center justify-between gap-3">
