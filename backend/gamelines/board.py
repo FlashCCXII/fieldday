@@ -140,6 +140,11 @@ def board(db: Session, league: str, days: int = 8, today: date = None) -> dict:
     # Games under way are priced off pre-game lines - not what a live bettor
     # needs - so the board drops them at kickoff (they stay on the schedule).
     games = [g for g in games if not (g.start_time and clock.has_started(clock.iso_utc(g.start_time), now))]
+    # This week only: the earliest (season, week) still to be played.
+    weeks = [(g.season, g.week) for g in games if g.week is not None]
+    if weeks:
+        current = min(weeks)
+        games = [g for g in games if g.week is None or (g.season, g.week) == current]
     teams = engine._teams(db, {g.home_team_id for g in games} | {g.away_team_id for g in games})
     rows = []
     for g in games:

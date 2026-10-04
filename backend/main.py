@@ -1521,6 +1521,10 @@ def get_board(
         return hit[1]
     matchups = [m for m in get_schedule(league=league, days=days, db=db)
                 if not m.is_final and not clock.has_started(m.start_at)]
+    # This week's slate only (NBA: tonight's), the same rule Top Picks uses -
+    # an 8-day window reaches into next week's Thursday game otherwise
+    # (reported Oct 2026: next week's game in Upset Alert).
+    matchups = _current_slate(matchups, sport)
     rows = []
     for m in matchups:
         has_line = m.spread_line is not None and m.total_line is not None

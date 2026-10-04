@@ -54,6 +54,9 @@ db.add_all([
     NFLGame(id=2, game_id_str="b", season=2026, week=5, game_date=T, kickoff_time="16:25",
             home_team_abbr="NYJ", away_team_abbr="MIA", spread_line=-6.5, total_line=40.5),
 ])
+# Next week's Thursday game, inside the 8-day window - must NOT appear.
+db.add(NFLGame(id=3, game_id_str="c", season=2026, week=6, game_date=T + timedelta(days=6), kickoff_time="20:15",
+               home_team_abbr="KC", away_team_abbr="MIA", spread_line=-9.5, total_line=47.5))
 db.add_all([Team(id=1, full_name="Boston Celtics", abbreviation="BOS"),
             Team(id=2, full_name="New York Knicks", abbreviation="NYK")])
 db.add(Game(id=900, game_date=T, home_team_id=1, away_team_id=2))
@@ -62,7 +65,8 @@ client = TestClient(main.app)
 
 b = client.get("/board?league=nfl").json()
 sec = {x["key"]: x for x in b["sections"]}
-check("NFL board: both games priced", (b["games"], b["priced_games"]), (2, 2))
+check("NFL board: this week's two games only (next week's Thursday excluded)",
+      (b["games"], b["priced_games"]), (2, 2))
 check("NFL upset watch: Bills +2.5 first, then Jets (home dog +6.5)",
       [i["team_name"] for i in sec["upsets"]["items"]], ["Buffalo Bills", "New York Jets"])
 check("NFL coin flip is the 2.5 game", [i["game"]["game_id"] for i in sec["coin_flips"]["items"]], [1])
