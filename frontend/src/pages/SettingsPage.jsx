@@ -1,7 +1,9 @@
 // src/pages/SettingsPage.jsx
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { useMyProfile, useUpdateProfile } from "../hooks/useSocial.js";
+import { useAvatar, useMyProfile, useUpdateProfile } from "../hooks/useSocial.js";
+import UserAvatar from "../components/social/UserAvatar.jsx";
+import { toAvatarDataUrl } from "../utils/avatarImage.js";
 import { LogOut } from "lucide-react";
 
 import PageHeader from "../components/layout/PageHeader.jsx";
@@ -31,10 +33,39 @@ function ProfileCard() {
   const [name, setName] = useState("");
   useEffect(() => { setName(me.data?.username ?? ""); }, [me.data?.username]);
   const dirty = name.trim().toLowerCase() !== (me.data?.username ?? "");
+  const avatar = useAvatar();
+  const [picError, setPicError] = useState(null);
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setPicError(null);
+    try {
+      avatar.mutate(await toAvatarDataUrl(file), { onError: (err) => setPicError(err.message) });
+    } catch (err) {
+      setPicError(err.message);
+    }
+  };
   return (
     <Card>
       <CardHeader title="Profile" />
       <CardBody className="p-0">
+        <Row
+          title="Profile picture"
+          description={picError ? <span className="text-negative">{picError}</span> : "Optional. Shown on Community and your profile."}
+          control={
+            <div className="flex items-center gap-2">
+              <UserAvatar username={me.data?.username ?? "?"} url={me.data?.avatar_url} size="md" />
+              <label className="cursor-pointer rounded-md border border-line px-2.5 py-1 text-xs font-semibold text-muted hover:border-line-strong hover:text-content">
+                {avatar.isPending ? "Uploading…" : me.data?.avatar_url ? "Change" : "Upload"}
+                <input type="file" accept="image/*" className="sr-only" onChange={pick} disabled={avatar.isPending} />
+              </label>
+              {me.data?.avatar_url ? (
+                <button type="button" onClick={() => avatar.mutate(null)} className="text-xs text-subtle hover:text-negative">Remove</button>
+              ) : null}
+            </div>
+          }
+        />
         <Row
           title="Username"
           description={me.data?.username ? <Link to={`/u/${me.data.username}`} className="text-accent-text">View your profile</Link>

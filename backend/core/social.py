@@ -186,11 +186,12 @@ def boards(db, today: Optional[date] = None) -> dict:
     for u in users:
         slips = settled_slips(db, u.id)
         week = summarise([s for s in slips if s["day"] and start <= s["day"] <= end])
+        avatar = f"/avatars/{u.username}?v={u.avatar_version or 0}" if u.avatar else None
         if week["won"] + week["lost"] >= MIN_WEEKLY_SLIPS:
-            weekly.append({"username": u.username, **week})
+            weekly.append({"username": u.username, "avatar_url": avatar, **week})
         st = current_streak(slips)
         if st["kind"] == "W" and st["length"] >= MIN_STREAK:
-            hot.append({"username": u.username, "streak": st["length"], **summarise(slips)})
+            hot.append({"username": u.username, "avatar_url": avatar, "streak": st["length"], **summarise(slips)})
     weekly.sort(key=lambda r: (-(r["win_rate"] or 0), -r["won"], r["username"]))
     hot.sort(key=lambda r: (-r["streak"], r["username"]))
     return {"week_start": start.isoformat(), "week_end": end.isoformat(),

@@ -8,6 +8,7 @@ import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import Stats from "../components/social/Stats.jsx";
+import UserAvatar from "../components/social/UserAvatar.jsx";
 import CopyLineup from "../components/social/CopyLineup.jsx";
 import { SlipItem } from "../components/history/SlipViews.jsx";
 import { useFollow, useUserProfile, useUserSlips } from "../hooks/useSocial.js";
@@ -33,7 +34,10 @@ export default function ProfilePage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <div className="flex items-center gap-4">
+        <UserAvatar username={p.username} url={p.avatar_url} size="xl" />
+        <div className="min-w-0 flex-1">
+      <PageHeader className="mb-0"
         overline={VIS[p.visibility]}
         title={`@${p.username}`}
         subtitle={`${p.followers} followers · ${p.following} following${p.follows_you ? " · follows you" : ""}`}
@@ -46,6 +50,8 @@ export default function ProfilePage() {
           </Button>
         )}
       />
+        </div>
+      </div>
 
       {p.can_view ? (
         <>

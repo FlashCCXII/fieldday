@@ -5,16 +5,18 @@ import { Flame, Search, Trophy, Users } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
+import UserAvatar from "../components/social/UserAvatar.jsx";
 import { useFollowing, useLeaderboard, useMyProfile, useUserSearch } from "../hooks/useSocial.js";
 import { cn } from "../utils/cn.js";
 
 const pct = (v) => (v == null ? "—" : `${v}%`);
 
-function Row({ rank, username, right, sub }) {
+function Row({ rank, username, avatarUrl, right, sub }) {
   return (
     <li>
       <Link to={`/u/${username}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-elevated">
         {rank != null ? <span className="tnum w-6 text-right text-sm font-semibold text-subtle">{rank}</span> : null}
+        <UserAvatar username={username} url={avatarUrl} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-content">@{username}</p>
           {sub ? <p className="tnum truncate text-2xs text-muted">{sub}</p> : null}
@@ -65,7 +67,7 @@ export default function CommunityPage() {
         {q.trim().length >= 2 ? (
           <Card className={cn("absolute inset-x-0 top-full z-10 mt-1 overflow-hidden")}>
             {search.data?.length ? (
-              <ul className="divide-y divide-line">{search.data.map((u) => <Row key={u.username} username={u.username} />)}</ul>
+              <ul className="divide-y divide-line">{search.data.map((u) => <Row key={u.username} username={u.username} avatarUrl={u.avatar_url} />)}</ul>
             ) : <p className="px-4 py-3 text-sm text-muted">{search.isLoading ? "Searching…" : "No one found."}</p>}
           </Card>
         ) : null}
@@ -76,20 +78,20 @@ export default function CommunityPage() {
                blurb={b ? `Best win rate, ${b.min_slips}+ settled slips this week.` : null}
                empty="No one has enough slips this week yet.">
           {b?.weekly?.length ? b.weekly.map((r, i) => (
-            <Row key={r.username} rank={i + 1} username={r.username} right={pct(r.win_rate)} sub={`${r.won}-${r.lost}`} />
+            <Row key={r.username} rank={i + 1} username={r.username} avatarUrl={r.avatar_url} right={pct(r.win_rate)} sub={`${r.won}-${r.lost}`} />
           )) : null}
         </Board>
         <Board icon={Flame} title="On fire" blurb={b ? `Current win streaks of ${b.min_streak}+ slips.` : null}
                empty="No hot streaks right now.">
           {b?.hot?.length ? b.hot.map((r, i) => (
-            <Row key={r.username} rank={i + 1} username={r.username} right={`W${r.streak}`} sub={`${pct(r.win_rate)} overall`} />
+            <Row key={r.username} rank={i + 1} username={r.username} avatarUrl={r.avatar_url} right={`W${r.streak}`} sub={`${pct(r.win_rate)} overall`} />
           )) : null}
         </Board>
       </div>
 
       <Board icon={Users} title="Following" empty="You're not following anyone yet.">
         {following.data?.length ? following.data.map((u) => (
-          <Row key={u.username} username={u.username}
+          <Row key={u.username} username={u.username} avatarUrl={u.avatar_url}
                right={u.can_view ? pct(u.win_rate) : "Private"}
                sub={u.streak?.length ? `${u.streak.kind}${u.streak.length} streak` : null} />
         )) : null}

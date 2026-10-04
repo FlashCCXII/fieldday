@@ -4,7 +4,7 @@
 
 from sqlalchemy import (
     Column, Integer, String, Float, DateTime, ForeignKey, Enum as SQLAlchemyEnum, Boolean,
-    UniqueConstraint,
+    UniqueConstraint, LargeBinary,
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -45,6 +45,12 @@ class User(Base):
     # nobody's betting history becomes visible without them choosing it.
     username = Column(String, unique=True, index=True, nullable=True)
     visibility = Column(String, nullable=False, default="private", server_default="private")
+    # Optional profile picture: a small JPEG/PNG/WebP the user uploads
+    # (resized to 256px in the browser), stored in the row - no file store to
+    # run. avatar_version busts caches when it changes. main.put_avatar.
+    avatar = Column(LargeBinary, nullable=True)
+    avatar_type = Column(String, nullable=True)
+    avatar_version = Column(Integer, nullable=False, default=0, server_default="0")
     bets = relationship("Bet", back_populates="user")
 
 

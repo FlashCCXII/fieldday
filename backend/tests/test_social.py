@@ -138,6 +138,21 @@ as_user(1)
 cat_bet = bet(3, "PENDING", future); db.commit()
 check("copying a private user's bet is refused", client.post("/copy-check", json={"bet_ids": [cat_bet.id]}).status_code, 403)
 
+# --- profile pictures -------------------------------------------------------------
+import base64  # noqa: E402
+png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
+r = client.put("/me/avatar", json={"data": "data:image/png;base64," + base64.b64encode(png).decode()})
+check("avatar upload returns a versioned url", (r.status_code, (r.json().get("avatar_url") or "").startswith("/avatars/sharp_dan?v=")), (200, True))
+img = client.get("/avatars/sharp_dan")
+check("served with its real type and nosniff", (img.status_code, img.headers["content-type"], img.headers["x-content-type-options"]),
+      (200, "image/png", "nosniff"))
+html = base64.b64encode(b"<script>alert(1)</script>").decode()
+check("non-image refused even when labelled image", client.put("/me/avatar", json={"data": "data:image/png;base64," + html}).status_code, 400)
+big = base64.b64encode(b"\xff\xd8\xff" + b"\x00" * 400_000).decode()
+check("oversized refused", client.put("/me/avatar", json={"data": "data:image/jpeg;base64," + big}).status_code, 413)
+client.delete("/me/avatar")
+check("removed", client.get("/avatars/sharp_dan").status_code, 404)
+
 # Regression: Game Radar after the leaderboard was cached (shared cache -> 500).
 client.get("/leaderboard")
 check("Game Radar still loads after the leaderboard", client.get("/board?league=nfl").status_code, 200)

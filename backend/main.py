@@ -1232,6 +1232,29 @@ class _CopyCheck(BaseModel):
     bet_ids: List[int]
 
 
+class _AvatarUpload(BaseModel):
+    data: str          # data URL: "data:image/jpeg;base64,..."
+
+
+AVATAR_MAX_BYTES = 300_000
+# Recognised by their first bytes, not the client's claim - only real images
+# are stored and served, always with their true type and nosniff.
+_AVATAR_MAGIC = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "image/png"))
+
+
+def _avatar_type(raw: bytes) -> Optional[str]:
+    for magic, mime in _AVATAR_MAGIC:
+        if raw.startswith(magic):
+            return mime
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _avatar_url(u: User) -> Optional[str]:
+    return f"/avatars/{u.username}?v={u.avatar_version or 0}" if u.avatar and u.username else None
+
+
 def _user_by_name(db, username: str) -> User:
     u = db.query(User).filter(User.username == (username or "").lower().lstrip("@")).first()
     if u is None:
@@ -1243,6 +1266,7 @@ def _profile_out(db, viewer: User, u: User) -> dict:
     visible = social.can_view(db, viewer, u)
     return {
         "username": u.username,
+        "avatar_url": _avatar_url(u),
         "visibility": u.visibility or "private",
         "is_you": viewer.id == u.id,
         "followers": db.query(Follow).filter(Follow.followee_id == u.id).count(),
@@ -1278,15 +1302,58 @@ def update_my_profile(body: _ProfileUpdate, db: Session = Depends(get_db),
     return _profile_out(db, current_user, current_user)
 
 
+@app.put("/me/avatar")
+def put_avatar(body: _AvatarUpload, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    import base64
+    head, _, payload = (body.data or "").partition(",")
+    if not head.startswith("data:image/") or ";base64" not in head:
+        raise HTTPException(400, "Send the picture as an image data URL.")
+    try:
+        raw = base64.b64decode(payload, validate=True)
+    except Exception:
+        raise HTTPException(400, "That picture couldn't be read.")
+    if len(raw) > AVATAR_MAX_BYTES:
+        raise HTTPException(413, "That picture is too large.")
+    mime = _avatar_type(raw)
+    if mime is None:
+        raise HTTPException(400, "Use a JPEG, PNG or WebP picture.")
+    current_user.avatar, current_user.avatar_type = raw, mime
+    current_user.avatar_version = (current_user.avatar_version or 0) + 1
+    db.commit()
+    return _profile_out(db, current_user, current_user)
+
+
+@app.delete("/me/avatar")
+def delete_avatar(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    current_user.avatar, current_user.avatar_type = None, None
+    current_user.avatar_version = (current_user.avatar_version or 0) + 1
+    db.commit()
+    return _profile_out(db, current_user, current_user)
+
+
+@app.get("/avatars/{username}")
+def get_avatar(username: str, db: Session = Depends(get_db)):
+    """Public so <img> can load it (no auth header). Only ever an image we validated."""
+    from fastapi.responses import Response
+    u = db.query(User).filter(User.username == (username or "").lower()).first()
+    if u is None or not u.avatar:
+        raise HTTPException(404, "No picture.")
+    return Response(content=u.avatar, media_type=u.avatar_type or "image/jpeg", headers={
+        "Cache-Control": "public, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+    })
+
+
 @app.get("/users/search")
 def search_users(q: str = Query("", max_length=20), db: Session = Depends(get_db),
                  current_user: User = Depends(get_current_user)):
     prefix = (q or "").strip().lower().lstrip("@")
     if len(prefix) < 2:
         return []
-    rows = (db.query(User.username).filter(User.username.isnot(None), User.username.like(f"{prefix}%"))
+    rows = (db.query(User).filter(User.username.isnot(None), User.username.like(f"{prefix}%"))
             .order_by(User.username).limit(20).all())
-    return [{"username": r.username} for r in rows]
+    return [{"username": r.username, "avatar_url": _avatar_url(r)} for r in rows]
 
 
 @app.get("/me/following")
@@ -1297,7 +1364,7 @@ def my_following(db: Session = Depends(get_db), current_user: User = Depends(get
     for u in rows:
         visible = social.can_view(db, current_user, u)
         stats = social.profile_stats(db, u.id) if visible else None
-        out.append({"username": u.username, "can_view": visible,
+        out.append({"username": u.username, "avatar_url": _avatar_url(u), "can_view": visible,
                     "win_rate": stats["all_time"]["win_rate"] if stats else None,
                     "streak": stats["streak"] if stats else None})
     return out

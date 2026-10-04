@@ -22,6 +22,15 @@ export function useUpdateProfile() {
   });
 }
 
+export function useAvatar() {
+  const { token } = useAuthed();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (dataUrl) => (dataUrl ? api.put("/me/avatar", { data: dataUrl }, token) : api.delete("/me/avatar", token)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["social"] }),
+  });
+}
+
 export function useUserProfile(username) {
   const { token, enabled } = useAuthed();
   return useQuery({

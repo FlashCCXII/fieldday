@@ -5,7 +5,7 @@
 // /teams resolves against the page's own host). `||` would treat "" as
 // missing and wrongly fall back to localhost in production, so use `??`,
 // which only substitutes when the variable is genuinely undefined.
-const API_BASE = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
+export const API_BASE = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
 // FastAPI returns errors as { "detail": "..." } (or a list of validation
 // errors for 422s). Older code here looked for `.message`, which FastAPI
