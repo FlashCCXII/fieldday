@@ -1340,12 +1340,16 @@ def user_slips(username: str, db: Session = Depends(get_db), current_user: User 
 
 @app.get("/leaderboard")
 def leaderboard(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    key = ("boards", clock.sports_today().isoformat())
-    hit = _BOARD_CACHE.get(key)
+    # Its OWN cache. It shared _BOARD_CACHE with Game Radar, whose eviction
+    # reads k[2] - this 2-tuple key raised IndexError there, so every Game
+    # Radar request 500'd once anyone had opened the leaderboard (Oct 2026).
+    key = clock.sports_today().isoformat()
+    hit = _LEADERBOARD_CACHE.get(key)
     if hit and _time.monotonic() - hit[0] < 300:
         return hit[1]
     result = social.boards(db)
-    _BOARD_CACHE[key] = (_time.monotonic(), result)
+    _LEADERBOARD_CACHE.clear()
+    _LEADERBOARD_CACHE[key] = (_time.monotonic(), result)
     return result
 
 
@@ -1413,6 +1417,7 @@ def copy_check(body: _CopyCheck, db: Session = Depends(get_db), current_user: Us
 # our model disagrees" section. Cached per league per day: two team
 # projections per game is the slow part.
 _BOARD_CACHE: dict = {}
+_LEADERBOARD_CACHE: dict = {}
 BOARD_TTL_SECONDS = 15 * 60
 
 
