@@ -525,7 +525,17 @@ class NFLProjectionConfig:
     # that role, shrink toward the league average for that position and role
     # with weight role_prior_k games. A first-time starter (Malik Willis,
     # Oct 2026) is otherwise projected off his backup games.
-    # Off until --role-sweep-v2 on the role-changed slice says otherwise.
+    # MEASURED 5 Oct 2026 (--role-window-sweep --only-role-change, 3000
+    # games) and NOT shipped: worse on the slice it was built for.
+    #   rushing yds   MAE +4.6 to +5.6, P<=0.01; calErr 4.8 -> 13-15
+    #   receiving yds MAE +2.3 to +3.2, P=0.00;  calErr 4.7 -> 13-14
+    #   passing yds   MAE -13 to -17 but n=35, P~0.8 (noise); bias +34 -> -51,
+    #                 calErr 4.8 -> 19
+    # Likely causes: the snap/touch bars mislabel rotational players who sit
+    # near them, and building the spread from a handful of role games makes
+    # the sd far too tight. A narrower QB-only version needs more QB changes
+    # than the data has. Starter IDENTIFICATION (main._nfl_usage) and depth
+    # overrides are separate and live.
     role_window: bool = False
     role_prior_k: float = 4.0
 
