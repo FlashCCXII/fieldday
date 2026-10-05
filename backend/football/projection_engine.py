@@ -541,7 +541,18 @@ class NFLProjectionConfig:
 
     # --- Teammates out (football/redistribution.py) -----------------------
     # 0 = off; 1 = the full proportional redistribution of absent teammates'
-    # targets/carries. Off until --redistribution-sweep --only-teammate-out.
+    # targets/carries.
+    #
+    # MEASURED 5 Oct 2026 (--redistribution-sweep --only-teammate-out
+    # --sample spread, 3000 games) and NOT shipped:
+    #   receiving yds  n=78  x0.5 MAE +0.62, x1.0 +1.30, both P=0.03;
+    #                        bias +2.4 -> +4.4 / +6.3; calErr 3.9 -> 6.3 / 7.7
+    #   receptions     n=79  +0.02 / +0.06, noise
+    #   rushing yds    n=6   too few to judge
+    # It pushes already-slightly-high projections higher: an absent player's
+    # targets don't all reach the remaining regulars (backups, a run-heavier
+    # plan, a worse offence). A v2 would need with/without splits per team -
+    # samples this small say to leave it.
     w_redistribution: float = 0.0
     # Look up absent teammates even when not applying them - the backtest's
     # --only-teammate-out slice needs every config scored on the same games.
