@@ -42,7 +42,7 @@ from core.projection_math import (
 from core import availability, defense, environment
 from core.request_cache import session_memo
 from core import consistency
-from football import roles
+from football import redistribution, roles
 from core.breakdown import Waterfall
 
 # --- Player Valid Stats ---
@@ -522,6 +522,15 @@ class NFLProjectionConfig:
     role_window: bool = False
     role_prior_k: float = 4.0
 
+    # --- Teammates out (football/redistribution.py) -----------------------
+    # 0 = off; 1 = the full proportional redistribution of absent teammates'
+    # targets/carries. Off until --redistribution-sweep --only-teammate-out.
+    w_redistribution: float = 0.0
+    # Look up absent teammates even when not applying them - the backtest's
+    # --only-teammate-out slice needs every config scored on the same games.
+    # Off live: three queries per projection for nothing.
+    track_teammates: bool = False
+
     # --- Opposing defence -------------------------------------------------
     #
     # Fitted on 2,419 held-out NFL player-games (--defense-sweep):
@@ -750,6 +759,25 @@ def _environment_multipliers(db: Session, player_id: str, opponent_team_id: int,
 
 
 @session_memo
+def _fixture(db: Session, opponent_team_id: int, team_abbr: str, as_of):
+    """The game being projected: the opponent's game on as_of (backtest), or
+    its next unplayed one (live), narrowed to the player's team when known."""
+    opponent_abbr = _team_abbr(db, opponent_team_id)
+    if not opponent_abbr:
+        return None
+    query = db.query(NFLGame).filter(
+        or_(NFLGame.home_team_abbr == opponent_abbr,
+            NFLGame.away_team_abbr == opponent_abbr)
+    )
+    if team_abbr:
+        query = query.filter(or_(NFLGame.home_team_abbr == team_abbr,
+                                 NFLGame.away_team_abbr == team_abbr))
+    if as_of is not None:
+        return query.filter(NFLGame.game_date == as_of).first()
+    return query.filter(NFLGame.home_score.is_(None)).order_by(NFLGame.game_date).first()
+
+
+@session_memo
 def _availability_status(db: Session, player_id: str, opponent_team_id: int,
                          team_abbr: str, as_of):
     """
@@ -777,22 +805,7 @@ def _availability_status(db: Session, player_id: str, opponent_team_id: int,
     In live use `as_of` is None, the game has not been played, and every row is
     pre-game by definition, so the flag is not applied.
     """
-    opponent_abbr = _team_abbr(db, opponent_team_id)
-    if not opponent_abbr:
-        return None
-
-    query = db.query(NFLGame).filter(
-        or_(NFLGame.home_team_abbr == opponent_abbr,
-            NFLGame.away_team_abbr == opponent_abbr)
-    )
-    if team_abbr:
-        query = query.filter(or_(NFLGame.home_team_abbr == team_abbr,
-                                 NFLGame.away_team_abbr == team_abbr))
-    if as_of is not None:
-        game = query.filter(NFLGame.game_date == as_of).first()
-    else:
-        game = (query.filter(NFLGame.home_score.is_(None))
-                .order_by(NFLGame.game_date).first())
+    game = _fixture(db, opponent_team_id, team_abbr, as_of)
     if game is None or game.season is None or game.week is None:
         return None
 
@@ -1019,6 +1032,18 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
                       else "Injury report", max(0.0, projected * availability_multiplier),
                       factor=availability_multiplier)
 
+    # Teammates out: their share of targets/carries goes to whoever's left.
+    raw_boost, absent = 1.0, []
+    if config.w_redistribution or config.track_teammates:
+        raw_boost, absent = redistribution.boost(
+            db, player_id, team_for(recent[0]), stat_col,
+            _fixture(db, opponent_team_id, team_for(recent[0]), as_of), as_of)
+    redistribution_factor = 1 + config.w_redistribution * (raw_boost - 1)
+    if absent and config.w_redistribution:
+        who = ", ".join(f"{a['name']} ({a['status']})" for a in absent[:3])
+        projected = wf.to("teammates", "Teammates out", projected * redistribution_factor,
+                          factor=redistribution_factor, note=f"{who} - more volume to go round")
+
     # A partial game says nothing about how widely his FULL games vary.
     full_values = [v for v, cut, r in zip(recent_values, early_exits, game_roles)
                    if not cut and (role_prior is None or r == current_role)] or recent_values
@@ -1059,6 +1084,10 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         "current_role": current_role,
         "role_changed": role_changed,
         "role_games": role_games,
+        # Absent teammates whose share was redistributed (always computed, so
+        # the backtest can slice on it; applied only with w_redistribution).
+        "teammates_out": absent,
+        "redistribution_factor": round(redistribution_factor, 3),
         # Surfaced so the backtest can slice on "did this player actually move
         # or change role", which is the only population these adjustments can
         # affect. Averaged over everyone they are diluted to nothing.

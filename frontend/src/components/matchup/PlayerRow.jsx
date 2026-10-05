@@ -4,9 +4,12 @@
 // opens the projection overlay. The role is shown because it's what decides
 // whether a player is in the default view (and in Top Picks).
 
+import { cn } from "../../utils/cn.js";
 import React from "react";
 import { ChevronRight } from "lucide-react";
 import PlayerAvatar from "../data/PlayerAvatar.jsx";
+
+const INJ = { Out: "Out", Doubtful: "D", Questionable: "Q" };
 
 export default function PlayerRow({ player, selectedCount, onOpen }) {
   const role = player.position ? `${player.position}${player.depth_rank ?? ""}` : null;
@@ -34,6 +37,13 @@ export default function PlayerRow({ player, selectedCount, onOpen }) {
           <span className="type-title block truncate">{player.name}</span>
           <span className="tnum block truncate text-2xs text-subtle">{meta}</span>
         </span>
+        {player.injury_status ? (
+          <span title={`Injury report: ${player.injury_status}`}
+                className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-2xs font-bold uppercase",
+                  ["Out", "Doubtful"].includes(player.injury_status) ? "bg-negative/15 text-negative" : "bg-warning/15 text-warning")}>
+            {INJ[player.injury_status] ?? player.injury_status}
+          </span>
+        ) : null}
         {role ? (
           <span className="shrink-0 rounded-md bg-elevated px-1.5 py-0.5 font-display text-xs font-bold uppercase tracking-wide text-muted">
             {role}

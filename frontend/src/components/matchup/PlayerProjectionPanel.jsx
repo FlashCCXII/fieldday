@@ -430,7 +430,9 @@ export default function PlayerProjectionPanel({
                     disabled={numericLine == null}
                     onClick={handleAdd}
                   >
-                    {moneyline
+                    {["Out", "Doubtful"].includes(detailData?.analysis?.availability_status)
+                      ? `Add anyway - ${detailData.analysis.availability_status.toLowerCase()}`
+                      : moneyline
                       ? `Add ${player.name} to win`
                       : isSpread(selectedProp)
                       ? `Add ${player.name} ${numericLine == null ? "—" : formatBookSpread(numericLine)}${direction === "UNDER" ? " (doesn't cover)" : ""} to slip`

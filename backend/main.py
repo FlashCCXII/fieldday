@@ -39,7 +39,7 @@ from basketball.team_projection_engine import get_team_projection, VALID_STATS a
 import football.roster as nfl_roster_rules
 from core import clock, records, slips, social
 from sqlalchemy.orm import object_session
-from football.models import NFLDepthOverride, NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
+from football.models import NFLDepthOverride, NFLGame, NFLInjury, NFLPlayer, NFLPlayerGameStats, NFLTeam
 from football.projection_engine import (
     get_nfl_player_projection,
     nfl_props_for_position,
@@ -1266,6 +1266,12 @@ def get_matchup_roster(
             usage_exempt=NFL_USAGE_EXEMPT_GROUPS,
         )
         ranked = _apply_depth_overrides(db, ranked, abbr)
+        if game.season is not None and game.week is not None and ranked:
+            designations = dict(db.query(NFLInjury.player_id, NFLInjury.report_status).filter(
+                NFLInjury.player_id.in_([p.id for p in ranked]), NFLInjury.season == game.season,
+                NFLInjury.week == game.week, NFLInjury.report_status.isnot(None)).all())
+            for p in ranked:
+                p.injury_status = designations.get(p.id)
         for p in ranked:
             p.props = nfl_props_for_position(p.position)
         # Read like a depth chart: QBs first, then backs, receivers, tight ends.

@@ -760,6 +760,10 @@ def load_injuries(years, games_df, upsert=False):
     injuries = injuries.reset_index(drop=True)
 
     df = injuries[list(available)].rename(columns=available)
+    if "team_abbr" in df.columns:
+        # Same codes as everywhere else ("LA" -> "LAR"), so a team's report
+        # joins to its games and roster.
+        df["team_abbr"] = df["team_abbr"].replace(TEAM_ABBR_MAP)
 
     # Safety computed on the FULL frame, before deduplicating, so the two are
     # aligned by construction rather than by a lookup that has to be correct.

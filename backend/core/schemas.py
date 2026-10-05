@@ -217,6 +217,8 @@ class RosterPlayer(BaseModel):
     # Position group, and rank within it by usage. 1 is the starter.
     position_group: Optional[str] = None
     depth_rank: Optional[int] = None
+    # This week's injury designation (Out / Doubtful / Questionable), NFL.
+    injury_status: Optional[str] = None
     # Whether this player belongs in the default (trimmed) roster view. The
     # rule differs by sport, so the server decides it rather than making every
     # client reimplement it.
