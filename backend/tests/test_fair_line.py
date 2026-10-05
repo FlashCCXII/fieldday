@@ -120,7 +120,9 @@ if body.get("ladder"):
 
 td = client.post("/nfl/projections/player?player_id=WR1&opponent_team_id=12"
                  "&is_home=true&prop_type=ANYTIME_TD").json()
-check("binary market: no ladder", td.get("ladder"), None)
+# Anytime TD is a count market now (Oct 2026): a Poisson ladder at whole-TD lines.
+check("touchdowns: Poisson ladder at 0.5/1.5/2.5/3.5",
+      (td["ladder"]["start"], td["ladder"]["step"], len(td["ladder"]["over_pct"])), (0.5, 1.0, 4))
 
 db.close()
 print(f"\n{'=' * 60}")

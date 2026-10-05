@@ -112,9 +112,11 @@ export function statIcon(prop) {
 /** "RECEIVING_YARDS" -> "Receiving yards". Sentence case, per the type rules. */
 export function marketLabel(prop) {
   const s = String(prop || "").replace(/_/g, " ").toLowerCase();
-  const special = { "anytime td": "Anytime TD", "fantasy half ppr": "Fantasy (½ PPR)",
+  const special = { "fantasy half ppr": "Fantasy (½ PPR)",
                     "rush rec yards": "Rush + rec yards", "pass rush yards": "Pass + rush yards",
                     "3pm": "3-pointers made", "3pa": "3-pointers attempted", pts: "Points",
+                    "yards per carry": "Yards per carry", "anytime td": "Anytime TD",
+                    pr: "Pts + reb", pa: "Pts + ast", ra: "Reb + ast", stocks: "Steals + blocks",
                     reb: "Rebounds", ast: "Assists", stl: "Steals", blk: "Blocks",
                     tov: "Turnovers", pra: "Pts + reb + ast" };
   if (special[s]) return special[s];

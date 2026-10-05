@@ -266,6 +266,7 @@ class RecentGame(BaseModel):
     # NFL: the player left early and the game was down-weighted (only when the
     # early-exit rule is switched on - football/projection_engine.py).
     cut_short: Optional[bool] = None
+    season: Optional[int] = None
 
 
 class MarketLine(BaseModel):

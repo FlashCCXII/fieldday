@@ -32,12 +32,11 @@ export function formatStatValue(statKey, value) {
   // same grid as 64.2 rushing yards and reads as a count.
   if (statKey === "COMPLETION_PCT") return `${num.toFixed(1)}%`;
 
-  // ANYTIME_TD is a yes/no market. The API's number is the EXPECTED touchdown
-  // count (a Poisson rate), which people read as nonsense ("0.55 TDs?") or,
-  // worse, as a probability. Shown as the chance of scoring at least one,
-  // 1 - e^-rate - the same Poisson the backend prices it with
-  // (football/projection_engine.poisson_over at a 0.5 line).
-  if (statKey === "ANYTIME_TD") return `${Math.round((1 - Math.exp(-num)) * 100)}%`;
+  // ANYTIME_TD is a count now (Oct 2026): projected rush + rec TDs per game,
+  // with lines at 0.5 / 1.5 like any other prop. Two decimals - 0.55 vs 0.48
+  // is the difference that matters at a 0.5 line.
+  if (statKey === "ANYTIME_TD") return num.toFixed(2);
+  if (statKey === "YARDS_PER_CARRY") return num.toFixed(1);
 
   return Number.isInteger(num) ? String(num) : num.toFixed(1);
 }

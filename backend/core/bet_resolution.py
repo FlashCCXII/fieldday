@@ -28,6 +28,7 @@ from football.models import NFLGame, NFLPlayerGameStats, NFLTeam, NFLTeamGameSta
 from football.projection_engine import (
     NFL_ANYTIME_TD,
     NFL_COMPOSITE_STATS,
+    NFL_RATE_STATS,
     NFL_VALID_PLAYER_STATS,
 )
 from football.team_projection_engine import NFL_VALID_TEAM_STATS
@@ -125,8 +126,10 @@ def _nfl_final(game: NFLGame) -> bool:
 
 def _nba_actual(db: Session, bet: Bet, game: Game, prop: str) -> Verdict:
     if bet.basketball_player_id:
+        from basketball.projection_engine import COMPOSITE_STATS as NBA_COMBOS
+        combo = NBA_COMBOS.get(prop.lower())
         stat_col = NBA_PLAYER_STATS.get(prop.lower())
-        if not stat_col:
+        if not stat_col and not combo:
             return _pending(f"No NBA player stat mapped to '{bet.prop_type}'.")
         row = (
             db.query(PlayerGameStats)
@@ -140,6 +143,9 @@ def _nba_actual(db: Session, bet: Bet, game: Game, prop: str) -> Verdict:
             # The game is final but this player has no box-score line: they did
             # not play. That is not a loss - most books void a DNP prop.
             return Verdict(BetStatus.VOID, None, "Player did not appear in this game.")
+        if combo:
+            # PRA and friends: the same columns that were summed to project it.
+            return Verdict(None, float(sum(getattr(row, c) or 0 for c in combo)), "")
         return Verdict(None, float(getattr(row, stat_col) or 0), "")
 
     if prop == "COMBINED_SCORE":
@@ -208,6 +214,20 @@ def _nfl_actual(db: Session, bet: Bet, game: NFLGame, prop: str) -> Verdict:
                 for col, weight in NFL_COMPOSITE_STATS[prop].items()
             )
             return Verdict(None, float(total), "")
+
+        if prop in NFL_RATE_STATS:
+            # Completion %, yards per carry: this game's ratio. No attempts
+            # means no rate - void, not zero.
+            num, den, scale = NFL_RATE_STATS[prop][:3]
+            row = (db.query(NFLPlayerGameStats)
+                   .filter(NFLPlayerGameStats.player_id == bet.nfl_player_id,
+                           NFLPlayerGameStats.game_id == game.id).first())
+            if row is None:
+                return Verdict(BetStatus.VOID, None, "Player did not appear in this game.")
+            d = getattr(row, den, 0) or 0
+            if not d:
+                return Verdict(BetStatus.VOID, None, "No attempts - no rate to settle on.")
+            return Verdict(None, round((getattr(row, num, 0) or 0) / d * scale, 2), "")
 
         stat_col = NFL_VALID_PLAYER_STATS.get(prop)
         if not stat_col:

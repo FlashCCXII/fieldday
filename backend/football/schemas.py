@@ -132,6 +132,7 @@ class NFLPlayerProjectionSummary(BaseModel):
     # market missing from it is silently dropped from the response with no
     # error anywhere - which is what happened to LONGEST_PASS above.
     COMPLETION_PCT: Optional[float] = None
+    YARDS_PER_CARRY: Optional[float] = None
     # Composite and binary markets. Same allowlist trap as above: absent here
     # means silently dropped from the response with no error anywhere.
     RUSH_REC_YARDS: Optional[float] = None

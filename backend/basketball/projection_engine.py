@@ -57,6 +57,20 @@ VALID_STATS = {
 # Every NBA counting stat here scales with minutes played.
 MINUTE_SCALED = set(VALID_STATS.values())
 
+# Combo markets books and DFS apps post. Each component is projected through
+# the full engine (own recency, opponent, minutes), summed, and its sd
+# combined with a common correlation; the last-N strip is summed PER GAME.
+COMPOSITE_STATS = {
+    "pra": ("points", "rebounds", "assists"),
+    "pr": ("points", "rebounds"),
+    "pa": ("points", "assists"),
+    "ra": ("rebounds", "assists"),
+    "stocks": ("steals", "blocks"),
+}
+# Assumed, not fitted: a player's lines move together with his minutes, but
+# not perfectly. Stated plainly, as for the NFL composites.
+COMPOSITE_CORRELATION = 0.3
+
 
 @dataclass(frozen=True)
 class ProjectionConfig:
@@ -390,6 +404,37 @@ def _split_avg(stats, get, want_home):
     return round(statistics.mean(allv), 1) if allv else 0.0
 
 
+def _project_composite(db, player_id, opponent_team_id, cols, is_home, as_of, config):
+    parts = [project_player_stat(db, player_id, opponent_team_id, c, is_home, as_of=as_of, config=config)
+             for c in cols]
+    if any(p is None for p in parts):
+        return None
+    sds = [p["sd"] for p in parts]
+    var = sum(x * x for x in sds)
+    for i, a in enumerate(sds):
+        for b in sds[i + 1:]:
+            var += 2 * COMPOSITE_CORRELATION * a * b
+    first = parts[0]
+    # Strip: components come from the same game list, newest first - sum by
+    # position (and date, to be safe).
+    strip = []
+    for games in zip(*(p.get("recent_games") or [] for p in parts)):
+        if len({g.get("date") for g in games}) == 1:
+            strip.append({**games[0], "value": round(sum(g["value"] for g in games), 1)})
+    return {
+        "projected": sum(p["projected"] for p in parts),
+        "sd": var ** 0.5,
+        "recent_avg": round(sum(p["recent_avg"] for p in parts), 1),
+        "vs_opponent_avg": first["vs_opponent_avg"] if not all(isinstance(p["vs_opponent_avg"], (int, float)) for p in parts)
+        else round(sum(p["vs_opponent_avg"] for p in parts), 1),
+        "home_avg": round(sum(p["home_avg"] for p in parts), 1),
+        "away_avg": round(sum(p["away_avg"] for p in parts), 1),
+        "projected_minutes": first["projected_minutes"],
+        "games_in_pool": first["games_in_pool"],
+        "recent_games": strip,
+    }
+
+
 def get_player_projection(
     db: Session,
     player_id: int,
@@ -401,13 +446,17 @@ def get_player_projection(
     as_of=None,
     config: ProjectionConfig = DEFAULT_CONFIG,
 ):
-    stat_col = VALID_STATS.get((prop_type or "").lower())
-    if not stat_col:
-        return {"error": f"Invalid prop_type '{prop_type}'. Use one of: {', '.join(VALID_STATS.keys())}"}
-
-    result = project_player_stat(
-        db, player_id, opponent_team_id, stat_col, is_home, as_of=as_of, config=config
-    )
+    key = (prop_type or "").lower()
+    if key in COMPOSITE_STATS:
+        result = _project_composite(db, player_id, opponent_team_id, COMPOSITE_STATS[key], is_home, as_of, config)
+    else:
+        stat_col = VALID_STATS.get(key)
+        if not stat_col:
+            return {"error": f"Invalid prop_type '{prop_type}'. Use one of: "
+                             f"{', '.join([*VALID_STATS, *COMPOSITE_STATS])}"}
+        result = project_player_stat(
+            db, player_id, opponent_team_id, stat_col, is_home, as_of=as_of, config=config
+        )
     if result is None:
         return {"error": f"No recent game data with minutes played found for player ID {player_id}"}
 

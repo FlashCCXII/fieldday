@@ -73,8 +73,15 @@ NFL_VALID_PLAYER_STATS = {
 # every projection here works by averaging a per-game value, and averaging a
 # per-game ratio is the wrong operation. See project_nfl_rate_stat.
 NFL_RATE_STATS = {
+    # (numerator, denominator, scale, kind). "proportion" is bounded by scale
+    # and gets a binomial sd; "ratio" is unbounded (yards per carry) and uses
+    # the player's observed spread.
     # completions / attempts, as a percentage
-    "COMPLETION_PCT": ("pass_completions", "pass_attempts", 100.0),
+    "COMPLETION_PCT": ("pass_completions", "pass_attempts", 100.0, "proportion"),
+    # Yards per carry: TOTAL yards / TOTAL carries across the window
+    # (carry-weighted), never an average of per-game YPC - 3 carries for 40
+    # yards is a fluke, not a 13.3 YPC back.
+    "YARDS_PER_CARRY": ("rushing_yards", "rushing_attempts", 1.0, "ratio"),
 }
 
 
@@ -172,7 +179,7 @@ NFL_PROPS_BY_POSITION = {
         "PASS_RUSH_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
     ],
     "RB": [
-        "RUSHING_YARDS", "RUSHING_ATTEMPTS", "RUSHING_TDS", "LONGEST_RUSH",
+        "RUSHING_YARDS", "RUSHING_ATTEMPTS", "YARDS_PER_CARRY", "RUSHING_TDS", "LONGEST_RUSH",
         "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
         "FUMBLES_LOST",
         "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
@@ -1074,6 +1081,8 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
                              else s.game.home_team_abbr) if s.game else None,
                 "is_home": bool(s.game and s.game.home_team_abbr == team_for(s)),
                 "value": round(float(get(s)), 1),
+                # Lets the chart mark where last season's games begin.
+                "season": s.game.season if s.game else None,
                 # Left early; counted at early_exit_weight (config).
                 "cut_short": bool(cut),
                 "snaps": getattr(s, "offense_snaps", None),
@@ -1113,6 +1122,34 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     }
 
 
+def recent_series(db: Session, player_id: str, value_fn, config, as_of=None):
+    """
+    The last-N-games strip for markets that aren't one column - combos,
+    rates, touchdowns. Each game's value is computed FROM THAT GAME'S ROW
+    (rush + rec yards summed per game, completions / attempts per game), then
+    windowed - never stitched together from separately windowed components.
+    Same N and order as every other market: the player's last
+    config.recent_games appearances, newest first, crossing into last season
+    when this one is short (each game carries its season).
+    """
+    rows = _fetch_recent(db, player_id, config.recent_games, as_of)
+    out = []
+    for s in rows:
+        g = s.game
+        team = getattr(s, "team_abbr", None)
+        v = value_fn(s)
+        if v is None:
+            continue
+        out.append({
+            "date": g.game_date.isoformat() if g and g.game_date else None,
+            "opponent": (g.away_team_abbr if g.home_team_abbr == team else g.home_team_abbr) if g else None,
+            "is_home": bool(g and g.home_team_abbr == team),
+            "value": round(float(v), 1),
+            "season": g.season if g else None,
+        })
+    return out
+
+
 def project_nfl_rate_stat(db: Session, player_id: str, opponent_team_id: int, prop_type: str,
                           is_home: bool, as_of=None, config: NFLProjectionConfig = DEFAULT_CONFIG):
     """
@@ -1144,7 +1181,7 @@ def project_nfl_rate_stat(db: Session, player_id: str, opponent_team_id: int, pr
     rate also moves with defence and weather - more variation than coin flips
     alone would produce.
     """
-    numerator_col, denominator_col, scale = NFL_RATE_STATS[(prop_type or "").upper()]
+    numerator_col, denominator_col, scale, kind = NFL_RATE_STATS[(prop_type or "").upper()]
 
     numerator = project_nfl_player_stat(
         db, player_id, opponent_team_id, numerator_col, is_home, as_of=as_of, config=config
@@ -1163,18 +1200,22 @@ def project_nfl_rate_stat(db: Session, player_id: str, opponent_team_id: int, pr
         return None
 
     rate = (numerator["projected"] / attempts) * scale
-    # Clamp before computing the SE: a blend can land slightly outside [0, 1]
-    # on a tiny sample, and p(1-p) goes negative there.
-    rate = min(max(rate, 0.0), scale)
-
-    p = rate / scale
-    binomial_sd = ((p * (1 - p) / attempts) ** 0.5) * scale
-
-    # Observed dispersion of the player's own per-game rates, attempts-weighted
-    # so a 5-attempt game doesn't dominate the spread either.
     observed = _observed_rate_sd(db, player_id, numerator_col, denominator_col,
                                  scale, config, as_of)
-    sd = max(binomial_sd, observed or 0.0)
+    if kind == "ratio":
+        # Unbounded: no binomial shape. Observed spread, floored so a back
+        # with three steady games isn't priced as a certainty.
+        rate = max(rate, 0.0)
+        sd = max(observed or 0.0, 0.25 * rate, 0.5)
+    else:
+        # Clamp before computing the SE: a blend can land slightly outside
+        # [0, 1] on a tiny sample, and p(1-p) goes negative there.
+        rate = min(max(rate, 0.0), scale)
+        p = rate / scale
+        binomial_sd = ((p * (1 - p) / attempts) ** 0.5) * scale
+        # Observed dispersion of the player's own per-game rates is a floor:
+        # real rates move with defence and weather too.
+        sd = max(binomial_sd, observed or 0.0)
 
     return {
         "projected": rate,
@@ -1185,6 +1226,13 @@ def project_nfl_rate_stat(db: Session, player_id: str, opponent_team_id: int, pr
         "home_avg": numerator["home_avg"],
         "away_avg": numerator["away_avg"],
         "games_in_pool": min(numerator["games_in_pool"], denominator["games_in_pool"]),
+        # Per-game rate, for the strip only - the projection above is the
+        # attempt-weighted ratio, never an average of these.
+        "recent_games": recent_series(
+            db, player_id,
+            lambda r: (getattr(r, numerator_col, 0) or 0) / den * scale
+            if (den := (getattr(r, denominator_col, 0) or 0)) else None,
+            config, as_of),
     }
 
 
@@ -1285,6 +1333,10 @@ def project_nfl_composite_stat(db: Session, player_id: str, opponent_team_id: in
     return {
         "projected": max(0.0, total),
         "sd": sd,
+        # Summed per game, then windowed (recent_series).
+        "recent_games": recent_series(
+            db, player_id, lambda r: sum(w * (getattr(r, c, 0) or 0) for c, w in weights.items()),
+            config, as_of),
         "recent_avg": round(recent_total, 1),
         "vs_opponent_avg": vs_opponent,
         "home_avg": home_avg,
@@ -1410,21 +1462,33 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
         # is a real bet (at most one) and must not silently return the over.
         if direction and str(direction).upper() == "UNDER":
             probability = 1 - probability
+        # A COUNT market like any other (Oct 2026): projected TDs per game,
+        # a Poisson ladder at 0.5 / 1.5 / 2.5 / 3.5 so a 1.5 line prices as
+        # "2 or more", and the last-N strip of actual rush + rec TDs.
+        lines = [0.5, 1.5, 2.5, 3.5]
+        probs = [poisson_over(expected, ln) for ln in lines]
+        probs[0] = max(probs[0], 0.01)
+        best = min(range(len(lines)), key=lambda i: (abs(probs[i] - 0.5), lines[i]))
+        ladder = {"fair_line": lines[best], "fair_p_over": round(probs[best], 3), "start": 0.5, "step": 1.0,
+                  "over_pct": [as_likelihood(x)["percentage"] for x in probs],
+                  "under_pct": [as_likelihood(1 - x)["percentage"] for x in probs]}
+        strip = recent_series(db, player_id, lambda r: (r.rushing_tds or 0) + (r.receiving_tds or 0),
+                              config, as_of)
+        actual_avg = round(statistics.mean(g["value"] for g in strip), 2) if strip else round(expected, 2)
         return NFLPlayerProjectionResponse(
-            # The "projection" for a yes/no market is the expected number of
-            # touchdowns. Shown because it is the thing the probability is
-            # derived from, and a user comparing two 40% players should be
-            # able to see which one is closer to 50%.
             projected_stat=round(expected, 2),
-            upper_bound=round(expected, 2),
-            lower_bound=round(expected, 2),
+            upper_bound=round(expected + expected ** 0.5, 2),
+            lower_bound=round(max(0.0, expected - expected ** 0.5), 2),
             likelihood=as_likelihood(probability),
+            fair_line=ladder["fair_line"],
+            ladder=ladder,
+            recent_games=strip,
             analysis=NFLPlayerAnalysis(
-                recent_avg=round(expected, 2),
+                recent_avg=actual_avg,
                 vs_opponent_avg="N/A",
                 home_avg=0.0,
                 away_avg=0.0,
-                games_in_pool=0,
+                games_in_pool=len(strip),
             ),
         )
 
@@ -1432,7 +1496,7 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
         result = project_nfl_rate_stat(
             db, player_id, opponent_team_id, prop, is_home, as_of=as_of, config=config
         )
-        ceiling = NFL_RATE_STATS[prop][2]
+        ceiling = NFL_RATE_STATS[prop][2] if NFL_RATE_STATS[prop][3] == "proportion" else None
     elif prop in NFL_COMPOSITE_STATS:
         result = project_nfl_composite_stat(
             db, player_id, opponent_team_id, prop, is_home, as_of=as_of, config=config

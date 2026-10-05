@@ -19,6 +19,7 @@ ODDS_MARKETS = {
         "RUSHING_ATTEMPTS": "player_rush_attempts",
         "INTERCEPTIONS": "player_pass_interceptions",
         "LONGEST_RECEPTION": "player_reception_longest",
+        "ANYTIME_TD": "player_tds_over",
     },
     "nba": {
         "pts": "player_points",
@@ -27,6 +28,11 @@ ODDS_MARKETS = {
         "3pm": "player_threes",
         "blk": "player_blocks",
         "stl": "player_steals",
+        "pra": "player_points_rebounds_assists",
+        "pr": "player_points_rebounds",
+        "pa": "player_points_assists",
+        "ra": "player_rebounds_assists",
+        "stocks": "player_blocks_steals",
     },
 }
 

@@ -19,6 +19,11 @@ export default function RecentGamesChart({ games, line, className }) {
   const top = Math.max(1, Math.max(...ordered.map((g) => g.value)) * 1.18,
                        numericLine != null ? numericLine * 1.2 : 0);
   const over = numericLine == null ? null : ordered.filter((g) => g.value > numericLine).length;
+  // Early in a season the window reaches back into last season: those games
+  // are drawn lighter and labelled, so they aren't read as this year's form.
+  const seasons = ordered.map((g) => g.season).filter((x) => x != null);
+  const latestSeason = seasons.length ? Math.max(...seasons) : null;
+  const priorCount = latestSeason == null ? 0 : ordered.filter((g) => g.season != null && g.season < latestSeason).length;
 
   return (
     <div className={className}>
@@ -43,7 +48,8 @@ export default function RecentGamesChart({ games, line, className }) {
                     "w-full max-w-[1.75rem] rounded-t",
                     numericLine == null ? "bg-content/25" : cleared ? "bg-over/70" : "bg-under/60",
                     // Left early (injury etc.) - counted at reduced weight by the model.
-                    g.cut_short && "opacity-40 outline-dashed outline-1 outline-content/40"
+                    g.cut_short && "opacity-40 outline-dashed outline-1 outline-content/40",
+                    !g.cut_short && latestSeason != null && g.season != null && g.season < latestSeason && "opacity-50"
                   )}
                   style={{ height: `${Math.max(2, (g.value / top) * 100)}%` }}
                   title={`${g.date ?? ""} ${g.is_home ? "vs" : "@"} ${g.opponent ?? ""}: ${g.value}${g.cut_short ? " (left early - counted less)" : ""}`}
@@ -64,6 +70,11 @@ export default function RecentGamesChart({ games, line, className }) {
           </span>
         ))}
       </div>
+      {priorCount ? (
+        <p className="mt-1 text-2xs text-subtle">
+          Lighter bars: {priorCount} {priorCount === 1 ? "game" : "games"} from the {latestSeason - 1} season
+        </p>
+      ) : null}
     </div>
   );
 }

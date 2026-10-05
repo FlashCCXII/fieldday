@@ -38,6 +38,7 @@ from basketball.projection_engine import get_player_projection, VALID_STATS as P
 from basketball.team_projection_engine import get_team_projection, VALID_STATS as TEAM_VALID_STATS
 import football.roster as nfl_roster_rules
 from core import clock, records, slips, social
+from basketball.projection_engine import COMPOSITE_STATS as NBA_COMPOSITE_STATS
 from sqlalchemy.orm import object_session
 from football.models import NFLDepthOverride, NFLGame, NFLInjury, NFLPlayer, NFLPlayerGameStats, NFLTeam
 from football.projection_engine import (
@@ -1202,7 +1203,7 @@ def get_matchup_roster(
             ]
             # No positions in basketball_players, so there's one group and the
             # top of the rotation by minutes is what gets shown.
-            nba_props = [k.upper() for k in PLAYER_VALID_STATS.keys()]
+            nba_props = [k.upper() for k in [*PLAYER_VALID_STATS.keys(), *NBA_COMPOSITE_STATS.keys()]]
             ranked_nba = _rank_by_usage(
                 players,
                 _nba_usage(db, [p.id for p in players], game.game_date),
@@ -1220,7 +1221,7 @@ def get_matchup_roster(
             matchup=matchup,
             home_players=nba_roster(game.home_team_id, True),
             away_players=nba_roster(game.away_team_id, False),
-            player_props=[k.upper() for k in PLAYER_VALID_STATS.keys()],
+            player_props=[k.upper() for k in [*PLAYER_VALID_STATS.keys(), *NBA_COMPOSITE_STATS.keys()]],
             team_props=list(TEAM_VALID_STATS.keys()),
         )
 
@@ -1627,7 +1628,7 @@ TOP_PICK_MARKETS = {
     "TE": ["RECEIVING_YARDS", "RECEPTIONS", "LONGEST_RECEPTION"],
     "K": ["KICKING_POINTS", "FIELD_GOALS_MADE"],
 }
-NBA_TOP_PICK_MARKETS = ["PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV"]
+NBA_TOP_PICK_MARKETS = ["PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PR", "PA", "RA"]
 
 # One game's list ("the best bets in this game"): up to this many, and up to
 # two markets per player - a slate-wide list keeps one per player so a single
@@ -1989,7 +1990,7 @@ def create_player_projection(player_id: int, opponent_team_id: int, prop_type: s
 @app.get("/projections/summary", response_model=NBAPlayerProjectionSummary)
 def get_player_projection_summary(player_id: int, opponent_team_id: int, is_home: bool, db: Session = Depends(get_db)):
     summary = {}
-    for prop_key in PLAYER_VALID_STATS.keys():
+    for prop_key in [*PLAYER_VALID_STATS.keys(), *NBA_COMPOSITE_STATS.keys()]:
         proj = get_player_projection(db, player_id, opponent_team_id, prop_key, is_home=is_home)
         value = projection_field(proj, "projected_stat")
         if value is not None:
@@ -2035,6 +2036,36 @@ def create_nfl_team_projection(team_id: int, opponent_team_id: int, prop_type: s
     return proj
 
 # NFL Summary endpoints (similar to NBA)
+@app.get("/nfl/players/{player_id}/markets")
+def nfl_player_markets(player_id: str, db: Session = Depends(get_db)):
+    """
+    Every market this player has actually recorded something in over his last
+    10 games - for "+ Add stat" (a receiver who also runs the ball gets
+    rushing attempts). Markets with no history stay hidden, so the picker
+    isn't padded with zeros. `default` = already in his position's list.
+    """
+    from football.projection_engine import NFL_COMPOSITE_STATS, NFL_RATE_STATS, _fetch_recent
+    rows = _fetch_recent(db, player_id, 10)
+    if not rows:
+        return []
+    has = lambda col: any((getattr(r, col, 0) or 0) > 0 for r in rows)  # noqa: E731
+    position = db.query(NFLPlayer.position).filter(NFLPlayer.id == player_id).scalar()
+    defaults = set(nfl_props_for_position(position))
+    out = []
+    for key, col in NFL_VALID_PLAYER_STATS.items():
+        if has(col):
+            out.append(key)
+    for key, weights in NFL_COMPOSITE_STATS.items():
+        if sum(1 for c in weights if has(c)) >= (2 if len(weights) > 1 else 1):
+            out.append(key)
+    for key, spec in NFL_RATE_STATS.items():
+        if has(spec[1]):
+            out.append(key)
+    if has("rushing_tds") or has("receiving_tds"):
+        out.append(NFL_ANYTIME_TD)
+    return [{"market": k, "default": k in defaults} for k in dict.fromkeys(out)]
+
+
 @app.get("/nfl/projections/summary/player", response_model=NFLPlayerProjectionSummary)
 def get_nfl_player_projection_summary(player_id: str, opponent_team_id: int, is_home: bool = True, db: Session = Depends(get_db)):
     summary = {}

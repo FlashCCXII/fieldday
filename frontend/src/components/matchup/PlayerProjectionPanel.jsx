@@ -23,6 +23,7 @@ import RangeBar from "../data/RangeBar.jsx";
 import BreakdownRow from "../data/BreakdownRow.jsx";
 import OverUnderCall from "../data/OverUnderCall.jsx";
 import ConsistencyBadge from "../data/ConsistencyBadge.jsx";
+import { useExtraStats } from "../../hooks/useExtraStats.js";
 import PostedLines from "../data/PostedLines.jsx";
 import { formatStatValue } from "../../utils/format.js";
 import { useProjectionSummary, usePricedLine } from "../../hooks/useProjections.js";
@@ -160,12 +161,16 @@ export default function PlayerProjectionPanel({
 
   const [tracked, setTracked] = useState(null);     // "key" once tracked, or "error"
   const [tracking, setTracking] = useState(false);
+  const extra = useExtraStats(league, player?.id, open && mode === "player");
   if (!player || !matchup) return null;
 
   // Scoped to the player's position where the server says so - a kicker gets
   // FGM/FGA, not receiving yards. Falls back to the matchup-wide list rather
   // than rendering an empty grid.
-  const markets = player.props?.length ? player.props : propKeys;
+  const baseMarkets = player.props?.length ? player.props : propKeys;
+  // Plus anything the user added for this player ("+ Add stat").
+  const markets = [...baseMarkets, ...extra.added.filter((m) => !baseMarkets.includes(m))];
+  const addable = extra.available.filter((m) => !markets.includes(m));
   const detailData = priced.data;
   const moneyline = isMoneyline(selectedProp);
   const opponentName = player && matchup
@@ -299,6 +304,17 @@ export default function PlayerProjectionPanel({
                 />
               ))}
             </div>
+            {addable.length ? (
+              <label className="mt-2 inline-flex items-center gap-2 text-xs text-muted">
+                <span className="font-semibold text-accent-text">+ Add stat</span>
+                <select value="" aria-label="Add a stat"
+                        onChange={(e) => { if (e.target.value) { extra.add(e.target.value); handlePropSelect(e.target.value); } }}
+                        className="rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content">
+                  <option value="">Choose…</option>
+                  {addable.map((m) => <option key={m} value={m}>{marketLabel(m)}</option>)}
+                </select>
+              </label>
+            ) : null}
           </div>
         )}
 
