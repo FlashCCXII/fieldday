@@ -208,6 +208,14 @@ def run_migrations(engine) -> None:
     failures = []
     try:
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            if engine.dialect.name == "postgresql":
+                # Never wait forever for a lock. Even "ADD COLUMN IF NOT
+                # EXISTS" needs an exclusive lock on the table, so ANY open
+                # read on it - a long backtest or seed against the same
+                # database - made boot hang until Render gave up on the port
+                # (Oct 2026). A statement that can't get its lock in 5s is
+                # skipped and retried on the next boot/run.
+                conn.execute(text("SET lock_timeout = '5s'"))
             statements = [
                 *(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c} {ct}"
                   for t, c, ct in ADDITIVE_COLUMNS),
@@ -264,6 +272,7 @@ def _create_new_tables(engine) -> None:
     harmless everywhere else.
     """
     try:
+        from sqlalchemy import text as _text
         from database.base import Base
         from core.models import Follow
         from football.models import NFLDepthOverride
