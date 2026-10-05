@@ -68,8 +68,16 @@ def current_role(db, player_id, team_abbr, game_roles: List[Optional[str]]) -> O
 def _team_overrides(db, team_abbr) -> Dict[str, int]:
     """One query per team per request, not one per projection."""
     from football.models import NFLDepthOverride
-    return {str(pid): rank for pid, rank in db.query(NFLDepthOverride.player_id, NFLDepthOverride.rank)
-            .filter(NFLDepthOverride.team_abbr == team_abbr)}
+    from sqlalchemy.exc import SQLAlchemyError
+    try:
+        return {str(pid): rank for pid, rank in db.query(NFLDepthOverride.player_id, NFLDepthOverride.rank)
+                .filter(NFLDepthOverride.team_abbr == team_abbr)}
+    except SQLAlchemyError:
+        # No overrides table yet (a database not booted since it was added):
+        # no overrides, not a failed projection. Roll back so the session's
+        # transaction stays usable.
+        db.rollback()
+        return {}
 
 
 def role_changed(current, game_roles) -> bool:

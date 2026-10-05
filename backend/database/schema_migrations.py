@@ -194,6 +194,7 @@ def run_migrations(engine) -> None:
     a warning rather than stopping the app from booting, because the most likely
     cause is a database that is briefly unreachable, not a broken schema.
     """
+    _create_new_tables(engine)
     # PER-STATEMENT error handling, not one try around the lot.
     #
     # With a single wrapper, the FIRST failure aborted everything after it. A
@@ -250,3 +251,25 @@ def run_migrations(engine) -> None:
             print(f"      -> {type(exc).__name__}: {exc}")
     else:
         print("✅ Schema migrations applied")
+
+
+def _create_new_tables(engine) -> None:
+    """
+    Whole tables added after the original schema, created if missing.
+
+    The API creates every table on boot, but the backtest and the seeders
+    call only run_migrations - so a table added since a database was last
+    booted against (nfl_depth_overrides, Oct 2026) didn't exist there and the
+    first query on it failed the whole backtest. CREATE IF NOT EXISTS, so
+    harmless everywhere else.
+    """
+    try:
+        from database.base import Base
+        from core.models import Follow
+        from football.models import NFLDepthOverride
+        from odds.models import PropLine
+        Base.metadata.create_all(bind=engine, tables=[
+            NFLDepthOverride.__table__, Follow.__table__, PropLine.__table__,
+        ])
+    except Exception as exc:  # noqa: BLE001 - never stop a boot or a run over this
+        print(f"  (could not create new tables: {type(exc).__name__}: {exc})")
