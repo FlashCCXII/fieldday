@@ -39,7 +39,7 @@ from basketball.team_projection_engine import get_team_projection, VALID_STATS a
 import football.roster as nfl_roster_rules
 from core import clock, records, slips, social
 from sqlalchemy.orm import object_session
-from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
+from football.models import NFLDepthOverride, NFLGame, NFLPlayer, NFLPlayerGameStats, NFLTeam
 from football.projection_engine import (
     get_nfl_player_projection,
     nfl_props_for_position,
@@ -765,8 +765,13 @@ def _rank_by_usage(players, usage_by_id, group_of, primary_limit, usage_exempt=(
 
     ranked = []
     for group, members in by_group.items():
-        # Sort unknown usage to the bottom without letting None compare.
-        members.sort(key=lambda p: (p.usage is None, -(p.usage or 0), p.name))
+        # Sort unknown usage to the bottom without letting None compare. The
+        # ranking key is `rank_score` where the usage source supplies one
+        # (NFL: position-specific, current-team-first - _nfl_usage), else usage.
+        def score(p):
+            st = usage_by_id.get(str(p.id))
+            return st[3] if st and len(st) > 3 else p.usage
+        members.sort(key=lambda p: (score(p) is None, -(score(p) or 0), p.name))
         limit = primary_limit(group)
         exempt = group in usage_exempt
         if exempt:
@@ -811,37 +816,48 @@ def _summarise_usage(rows, games):
     }
 
 
-def _nfl_usage(db: Session, player_ids, before_date):
+# Who starts: current-team, current-season usage first; a player who hasn't
+# played for his current team this season (a new signing, a starter back
+# from injury) falls back to his own last appearances, discounted - real
+# evidence, but not evidence about THIS role. Ranked on a position-specific
+# measure, because snaps alone can't tell a starting QB from a backup who
+# took the field for a handful of plays: pass attempts for QBs, carries +
+# targets for backs, snaps for receivers and tight ends.
+#
+# Reported Oct 2026: Brady Cook listed as the Dolphins' QB1 off his Jets
+# snaps, over Malik Willis, who was starting for Miami.
+USAGE_CURRENT_GAMES = 4          # recent current-team games that define the role
+PRIOR_TEAM_DISCOUNT = 0.75       # weight on usage earned elsewhere / last season
+
+
+def _usage_score(position, row):
+    pos = (position or "").upper()
+    if pos == "QB":
+        return float(row.pass_attempts or 0)
+    if pos in ("RB", "FB"):
+        return float((row.rushing_attempts or 0) + (row.targets or 0))
+    return float(row.offense_snaps or 0)
+
+
+def _nfl_usage(db: Session, player_ids, before_date, team_abbr=None, season=None, positions=None):
     """
-    Snaps per game for these players, from THEIR OWN last appearances -
-    whoever they were playing for at the time.
+    {player_id: (snaps/game, games, team, rank_score)}.
 
-    This used to scope the lookup to the current team's games and to rows whose
-    team_abbr matched that team. A player who had just moved therefore matched
-    nothing: Kenneth Walker started every game for Seattle last season, but
-    none of those rows appear in Kansas City's fixtures, so the app reported
-    "no recent appearances" and - worse - marked him non-primary and hid him
-    from the default roster view entirely. He is the Chiefs' starting back.
+    rank_score is what the roster orders by (see the note above): the mean
+    position-specific usage over the player's last USAGE_CURRENT_GAMES games
+    for `team_abbr` in `season`; failing that, over his own last USAGE_GAMES
+    appearances anywhere, times PRIOR_TEAM_DISCOUNT. snaps/game stays the
+    displayed figure and what the Top Picks role filter reads.
 
-    What this question actually asks is "how heavily is this player used", and
-    that is a property of the player, not of the roster he currently sits on.
-    His Seattle snap counts are the best available answer until he plays a game
-    for Kansas City. The team he accumulated them with is returned alongside so
-    the UI can say so rather than presenting them as current-team numbers.
-
-    Note the projection engines were never affected: _fetch_recent filters on
-    player_id alone and always has.
+    Kenneth Walker (moved SEA -> KC, no KC games yet) still ranks off his
+    Seattle workload - that was the reason for reading prior appearances at
+    all - but no longer outranks a player starting for the team right now.
     """
     if not player_ids:
         return {}
-
+    positions = positions or {}
     q = (
-        db.query(
-            NFLPlayerGameStats.player_id,
-            NFLPlayerGameStats.offense_snaps,
-            NFLPlayerGameStats.team_abbr,
-            NFLGame.game_date,
-        )
+        db.query(NFLPlayerGameStats, NFLGame.game_date, NFLGame.season)
         .join(NFLGame, NFLPlayerGameStats.game_id == NFLGame.id)
         .filter(NFLPlayerGameStats.player_id.in_(list(player_ids)))
     )
@@ -851,7 +867,50 @@ def _nfl_usage(db: Session, player_ids, before_date):
             NFLGame.game_date >= before_date - timedelta(days=USAGE_LOOKBACK_DAYS),
         )
     rows = q.order_by(desc(NFLGame.game_date)).all()
-    return _summarise_usage(rows, USAGE_GAMES)
+    by_player = {}
+    for stat, _d, gseason in rows:
+        by_player.setdefault(str(stat.player_id), []).append((stat, gseason))
+    out = {}
+    for pid, items in by_player.items():
+        pos = positions.get(pid)
+        current = [st for st, gs in items
+                   if team_abbr and st.team_abbr == team_abbr and (season is None or gs == season)]
+        current = current[:USAGE_CURRENT_GAMES]
+        recent = [st for st, _ in items][:USAGE_GAMES]
+        if current:
+            snaps = sum(float(x.offense_snaps or 0) for x in current) / len(current)
+            score = sum(_usage_score(pos, x) for x in current) / len(current)
+            out[pid] = (snaps, len(current), team_abbr, score)
+        elif recent:
+            snaps = sum(float(x.offense_snaps or 0) for x in recent) / len(recent)
+            score = PRIOR_TEAM_DISCOUNT * sum(_usage_score(pos, x) for x in recent) / len(recent)
+            out[pid] = (snaps, len(recent), recent[0].team_abbr, score)
+    return out
+
+
+def _apply_depth_overrides(db: Session, ranked, team_abbr):
+    """Hand-set ranks (nfl_depth_overrides) beat the heuristic within a group."""
+    rows = {r.player_id: r.rank for r in db.query(NFLDepthOverride).filter(NFLDepthOverride.team_abbr == team_abbr)}
+    if not rows:
+        return ranked
+    groups = {}
+    for p in ranked:
+        groups.setdefault(p.position_group, []).append(p)
+    out = []
+    for group, members in groups.items():
+        pinned = sorted((p for p in members if str(p.id) in rows), key=lambda p: rows[str(p.id)])
+        rest = [p for p in members if str(p.id) not in rows]
+        ordered = list(rest)
+        for p in pinned:
+            ordered.insert(min(max(rows[str(p.id)] - 1, 0), len(ordered)), p)
+        limit = NFL_PRIMARY_DEPTH.get(group, 0)
+        exempt = group in NFL_USAGE_EXEMPT_GROUPS
+        for i, p in enumerate(ordered, start=1):
+            p.depth_rank = i
+            # An override says "he plays", whatever his box scores say.
+            p.is_primary = i <= limit and (exempt or str(p.id) in rows or (p.usage is not None and p.usage > 0))
+        out.extend(ordered)
+    return out
 
 
 def _nba_usage(db: Session, player_ids, before_date):
@@ -1200,11 +1259,13 @@ def get_matchup_roster(
         ]
         ranked = _rank_by_usage(
             players,
-            _nfl_usage(db, [p.id for p in players], game.game_date),
+            _nfl_usage(db, [p.id for p in players], game.game_date, team_abbr=abbr, season=game.season,
+                       positions={str(p.id): p.position for p in players}),
             group_of=lambda p: NFL_POSITION_GROUP.get((p.position or "").upper(), "OTHER"),
             primary_limit=lambda group: NFL_PRIMARY_DEPTH.get(group, 0),
             usage_exempt=NFL_USAGE_EXEMPT_GROUPS,
         )
+        ranked = _apply_depth_overrides(db, ranked, abbr)
         for p in ranked:
             p.props = nfl_props_for_position(p.position)
         # Read like a depth chart: QBs first, then backs, receivers, tight ends.

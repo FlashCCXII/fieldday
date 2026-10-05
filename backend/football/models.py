@@ -3,6 +3,7 @@
 # This version is expanded to include detailed player and team stats.
 
 from sqlalchemy import (
+    UniqueConstraint,
     Boolean,
     Column,
     Date,
@@ -237,3 +238,19 @@ class NFLInjury(Base):
     # re-derived at every query - see _injury_as_of_safe in the seeder.
     as_of_safe = Column(Boolean, default=True, index=True)
 
+
+
+class NFLDepthOverride(Base):
+    """
+    A hand-set depth rank that beats the usage heuristic - for when a starter
+    is visibly wrong (a new starter who hasn't played for the team yet, a
+    benching the box scores can't see). Edited with
+    database/depth_override.py. main._apply_depth_overrides.
+    """
+    __tablename__ = "nfl_depth_overrides"
+    id = Column(Integer, primary_key=True)
+    team_abbr = Column(String, nullable=False, index=True)
+    player_id = Column(String, nullable=False, index=True)
+    rank = Column(Integer, nullable=False)          # 1 = starter in his position group
+    note = Column(String, nullable=True)
+    __table_args__ = (UniqueConstraint("team_abbr", "player_id", name="uq_nfl_depth_override"),)
