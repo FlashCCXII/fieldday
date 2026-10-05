@@ -766,6 +766,15 @@ NFL_EARLY_EXIT_SWEEP = [
     ("<65% of median snaps, x0.25", NFLProjectionConfig(early_exit_ratio=0.65, early_exit_weight=0.25)),
 ]
 
+# Role-conditioned form (football/roles.py). Judge on --only-role-change:
+# role changes are rare, so over everyone this is invisible by construction.
+NFL_ROLE_WINDOW_SWEEP = [
+    ("off (live)", NFLProjectionConfig()),
+    ("role window, prior k=2", NFLProjectionConfig(role_window=True, role_prior_k=2.0)),
+    ("role window, prior k=4", NFLProjectionConfig(role_window=True, role_prior_k=4.0)),
+    ("role window, prior k=8", NFLProjectionConfig(role_window=True, role_prior_k=8.0)),
+]
+
 NFL_ENVIRONMENT_SWEEP = [
     ("live config (wind on)", NFLProjectionConfig()),
     # Implied team total, at increasing weight, on top of the live config.
@@ -818,6 +827,7 @@ LEAGUES = {
                 defense_sweep=DEFENSE_SWEEP_NFL, cv_sweep=NFL_CV_SWEEP,
                 environment_sweep=NFL_ENVIRONMENT_SWEEP,
                 early_exit_sweep=NFL_EARLY_EXIT_SWEEP,
+                role_window_sweep=NFL_ROLE_WINDOW_SWEEP,
                 default=NFLProjectionConfig(),
                 project=project_nfl_player_stat, default_stat="RECEIVING_YARDS"),
 }
@@ -846,6 +856,10 @@ def main():
                         help="Isolate the game-environment layer (implied team "
                              "total, wind) against the CURRENT default. Needs a "
                              "reseed first - the columns arrive empty.")
+    parser.add_argument("--role-window-sweep", action="store_true", dest="role_window_sweep",
+                        help="Role-conditioned form window (starter/backup games) with league-average shrinkage.")
+    parser.add_argument("--only-role-change", action="store_true", dest="only_role_change",
+                        help="Score only players whose current role differs from most of their window.")
     parser.add_argument("--early-exit-sweep", action="store_true", dest="early_exit_sweep",
                         help="Down-weight games the player left early (injury etc.).")
     parser.add_argument("--only-after-exit", action="store_true", dest="only_after_exit",
@@ -929,7 +943,12 @@ def main():
             stat_col = league["stats"][stat_key]
             print(f"\n=== {stat_key.upper()} ===")
 
-            if getattr(args, "early_exit_sweep", False):
+            if getattr(args, "role_window_sweep", False):
+                configs = league.get("role_window_sweep")
+                if not configs:
+                    print("  (no role-window sweep defined for this league)")
+                    continue
+            elif getattr(args, "early_exit_sweep", False):
                 configs = league.get("early_exit_sweep")
                 if not configs:
                     print("  (no early-exit sweep defined for this league)")
@@ -960,7 +979,11 @@ def main():
                 def subset(result, _flags=early_exit_flags):
                     snaps = [g.get("snaps") for g in result.get("recent_games") or []]
                     return any(_flags(snaps, 0.5))
-            if args.only_after_exit:
+            if args.only_role_change:
+                def subset(result):
+                    return bool(result.get("role_changed"))
+                print("  (restricted to players whose role changed - starter <-> backup)")
+            elif args.only_after_exit:
                 print("  (restricted to players with a game cut short in their window)")
             elif subset:
                 print("  (restricted to players who changed team or workload)")

@@ -42,6 +42,7 @@ from core.projection_math import (
 from core import availability, defense, environment
 from core.request_cache import session_memo
 from core import consistency
+from football import roles
 from core.breakdown import Waterfall
 
 # --- Player Valid Stats ---
@@ -510,6 +511,17 @@ class NFLProjectionConfig:
     early_exit_ratio: float | None = None
     early_exit_weight: float = 0.0
 
+    # --- Role-conditioned form (football/roles.py) -------------------------
+    #
+    # Build the form window from games in the player's CURRENT role (starter
+    # vs backup, by position-specific usage), and when he has few games in
+    # that role, shrink toward the league average for that position and role
+    # with weight role_prior_k games. A first-time starter (Malik Willis,
+    # Oct 2026) is otherwise projected off his backup games.
+    # Off until --role-sweep-v2 on the role-changed slice says otherwise.
+    role_window: bool = False
+    role_prior_k: float = 4.0
+
     # --- Opposing defence -------------------------------------------------
     #
     # Fitted on 2,419 held-out NFL player-games (--defense-sweep):
@@ -861,7 +873,24 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         # projection must never vanish because of this rule.
         weights = [1.0] * len(weights)
 
+    # Role: computed always (the backtest slices on it), applied only when on.
+    position = roles.position_of(db, player_id)
+    game_roles = [roles.game_role(position, s, cut) for s, cut in zip(recent, early_exits)]
+    current_role = roles.current_role(db, player_id, latest_team, game_roles)
+    role_changed = roles.role_changed(current_role, game_roles)
+    role_games = sum(1 for r in game_roles if r == current_role)
+    role_prior = None
+    if config.role_window and current_role and position in roles.ROLE_POSITIONS:
+        if role_games:
+            weights = [w if r == current_role else 0.0 for w, r in zip(weights, game_roles)]
+        role_prior = roles.league_average(db, position, stat_col, current_role, as_of)
+
     baseline = weighted_mean(recent_values, weights)
+    if role_prior is not None and baseline is not None:
+        # Few games in this role -> lean on what players in it usually do.
+        k = config.role_prior_k
+        n = role_games
+        baseline = (n * (baseline if n else 0.0) + k * role_prior) / (n + k)
     if baseline is None:
         return None
 
@@ -874,6 +903,10 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         role_note = "earlier games for another team count less"
     elif usage_shift is not None and abs(usage_shift - 1.0) > 0.1:
         role_note = f"playing {'more' if usage_shift > 1 else 'less'} lately ({usage_shift:.0%} of his usual snaps)"
+    if role_prior is not None:
+        role_bit = (f"as a {current_role}: {role_games} game{'s' if role_games != 1 else ''} in this role, "
+                    f"blended with the {position} {current_role} average")
+        role_note = f"{role_note}; {role_bit}" if role_note else role_bit
     n_cut = sum(early_exits)
     if n_cut:
         cut_note = (f"{n_cut} game{'s' if n_cut > 1 else ''} cut short "
@@ -887,7 +920,12 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     # Games cut short are left out of the context samples too, or the 18-yard
     # game would come back in through "history vs" and home/away.
     cut_game_ids = {s.game_id for s, cut in zip(recent, early_exits) if cut}
-    opp_values = [get(s) for s in vs_opponent if s.game_id not in cut_game_ids]
+    if role_prior is not None:
+        # Off-role games are left out of the context samples too, or the
+        # backup games come back in through "history vs" and home/away.
+        cut_game_ids |= {s.game_id for s, r in zip(recent, game_roles) if r != current_role}
+    opp_values = [get(s) for s in vs_opponent if s.game_id not in cut_game_ids
+                  and (role_prior is None or roles.game_role(position, s) == current_role)]
 
     # Home/away resolved per game from the team the player was actually on,
     # so a trade no longer misattributes his history.
@@ -982,7 +1020,8 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
                       factor=availability_multiplier)
 
     # A partial game says nothing about how widely his FULL games vary.
-    full_values = [v for v, cut in zip(recent_values, early_exits) if not cut] or recent_values
+    full_values = [v for v, cut, r in zip(recent_values, early_exits, game_roles)
+                   if not cut and (role_prior is None or r == current_role)] or recent_values
     sd = dispersion(full_values, fallback_mean=projected) * config.sd_inflation
     sd = cv_corrected_sd(sd, projected, config)
 
@@ -1017,6 +1056,9 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
             for s, cut in zip(recent, early_exits)
         ],
         "early_exits": n_cut,
+        "current_role": current_role,
+        "role_changed": role_changed,
+        "role_games": role_games,
         # Surfaced so the backtest can slice on "did this player actually move
         # or change role", which is the only population these adjustments can
         # affect. Averaged over everyone they are diluted to nothing.
