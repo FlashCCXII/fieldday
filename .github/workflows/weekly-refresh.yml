@@ -49,7 +49,7 @@ on:
       target:
         description: "What to refresh (leagues come from backend/core/leagues.py)"
         type: choice
-        options: [all, nfl, nba, cfb, nfl-injuries]
+        options: [all, nfl, nba, cfb, nhl, mlb, epl, nfl-injuries]
         default: all
       mode:
         description: "auto = refresh the current season; full = rebuild every season"
@@ -65,7 +65,7 @@ concurrency:
 jobs:
   reseed:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
 
     env:
       # The EXTERNAL database URL - the internal one is only routable from
@@ -74,6 +74,8 @@ jobs:
       # CollegeFootballData.com API key, for the CFB seeder (not yet built).
       # Free tier: 1,000 calls/month; the daily CFB job needs a handful.
       CFBD_KEY: ${{ secrets.CFBD_KEY }}
+      # football-data.org free key, for the soccer seeder.
+      FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
 
     steps:
       - uses: actions/checkout@v4
@@ -138,6 +140,13 @@ jobs:
               # --full on a manual "full" run backfills 3 seasons + current
               # (the ratings need last season); daily runs refresh this one.
               cfb:results)  python database/cfb_seeder.py $FLAG ;;
+              # NHL / MLB: resumable - a long --full run that times out picks
+              # up where it stopped when run again.
+              nhl:results)  python database/nhl_seeder.py $FLAG ;;
+              mlb:results)  python database/mlb_seeder.py $FLAG ;;
+              # Every soccer competition (EPL, La Liga, Bundesliga, Ligue 1,
+              # UCL) in one run - they share a ratings pool.
+              epl:results)  python database/soccer_seeder.py $FLAG ;;
               *) echo "::error::No command for $JOB - add it here"; exit 1 ;;
             esac
             echo "::endgroup::"

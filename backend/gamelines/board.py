@@ -48,8 +48,23 @@ UPSET_FLOOR = 0.25          # below this an underdog isn't a live upset
 COIN_FLIP_SPREAD = 3.5
 
 
-def _win_prob(league: str, home_margin: float) -> float:
-    return 1 - NormalDist(home_margin, SD_MARGIN[league]).cdf(0.0)
+def _win_prob(league: str, home_margin: float, total: float = None) -> float:
+    """P(home wins). Normal leagues: margin ~ N(m, sd). Poisson leagues
+    (hockey, soccer): from the goal model - a soccer draw is not a win."""
+    from gamelines import sports
+    if sports.config(league)["family"] == "poisson" and total:
+        return pricing.price(league, "MONEYLINE", home_margin, total)["p_win"]
+    sd = SD_MARGIN.get(league) or (sports.config(league).get("sds") or (12.0,))[0]
+    return 1 - NormalDist(home_margin, sd).cdf(0.0)
+
+
+def _is_toss_up(league: str, margin: float, p_home: float) -> bool:
+    """A close game: a spread of COIN_FLIP_SPREAD or less in football/basketball;
+    in low-scoring sports (where every spread is small) a win chance of 43-57%."""
+    from gamelines import sports
+    if sports.config(league)["family"] == "poisson" or league == "mlb":
+        return abs(p_home - 0.5) <= 0.07
+    return abs(margin) <= COIN_FLIP_SPREAD
 
 
 def build(league: str, rows: List[dict], games_total: int, days: int) -> dict:
@@ -70,7 +85,7 @@ def build(league: str, rows: List[dict], games_total: int, days: int) -> dict:
     upsets, flips, totals, gaps = [], [], [], []
     for r in priced:
         m, t = float(r["margin"]), float(r["total"])
-        p_home = _win_prob(league, m)
+        p_home = _win_prob(league, m, t)
         fav_home = m > 0
         dog = r["away_id"] if fav_home else r["home_id"]
         fav_name = r["home_name"] if fav_home else r["away_name"]
@@ -78,7 +93,7 @@ def build(league: str, rows: List[dict], games_total: int, days: int) -> dict:
         if m != 0 and p_dog >= UPSET_FLOOR:
             upsets.append(item(r, dog, "MONEYLINE", f"{round(p_dog * 100)}% to win",
                                f"+{abs(m):g} underdog vs {fav_name}", p_dog))
-        if abs(m) <= COIN_FLIP_SPREAD:
+        if _is_toss_up(league, m, p_home):
             fav = r["home_id"] if m >= 0 else r["away_id"]
             flips.append(item(r, fav, "SPREAD",
                               "Pick'em" if m == 0 else f"{fav_name} -{abs(m):g}",
@@ -113,7 +128,8 @@ def build(league: str, rows: List[dict], games_total: int, days: int) -> dict:
              "blurb": "Underdogs with a real shot to win outright.",
              "items": upsets[:PER_SECTION]},
             {"key": "coin_flips", "title": "Toss-Ups",
-             "blurb": f"Spreads of {COIN_FLIP_SPREAD:g} or less.",
+             "blurb": ("The closest games on the board." if league in ("nhl", "mlb") or league not in SD_MARGIN
+                       else f"Spreads of {COIN_FLIP_SPREAD:g} or less."),
              "items": flips[:PER_SECTION]},
             {"key": "shootouts", "title": "Shootouts",
              "blurb": "Highest totals on the board.",

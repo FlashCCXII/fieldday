@@ -80,8 +80,11 @@ class Ratings:
 
 
 def fit(games: List[GameResult], as_of: date, season: int,
-        priors: Optional[Dict[int, float]] = None) -> Optional[Ratings]:
-    """Ratings from games strictly before `as_of`, this season and last."""
+        priors: Optional[Dict[int, float]] = None, margin_cap: float = MARGIN_CAP,
+        ridge: float = RIDGE, prior_weight: float = PRIOR_SEASON_WEIGHT) -> Optional[Ratings]:
+    """Ratings from games strictly before `as_of`, this season and last.
+    margin_cap / ridge / prior_weight default to CFB's; other sports pass
+    their own (gamelines/sports.py) - a 28-point cap means nothing in hockey."""
     use = [g for g in games if g.date < as_of and g.season in (season, season - 1)]
     if len(use) < MIN_GAMES:
         return None
@@ -89,7 +92,7 @@ def fit(games: List[GameResult], as_of: date, season: int,
     teams = sorted({g.home for g in use} | {g.away for g in use})
     idx = {t: i for i, t in enumerate(teams)}
     n = len(teams)
-    w = np.array([1.0 if g.season == season else PRIOR_SEASON_WEIGHT for g in use], dtype=float)
+    w = np.array([1.0 if g.season == season else prior_weight for g in use], dtype=float)
 
     # Normal equations are accumulated directly (A = X'WX, b = X'Wy) rather
     # than building the dense design matrices: each game touches 3 (margin) or
@@ -100,7 +103,7 @@ def fit(games: List[GameResult], as_of: date, season: int,
     away = np.array([idx[g.away] for g in use])
     hfa_col = np.array([0.0 if g.neutral else 1.0 for g in use])
     y = np.clip(np.array([g.home_pts - g.away_pts for g in use], dtype=float),
-                -MARGIN_CAP, MARGIN_CAP)
+                -margin_cap, margin_cap)
 
     # --- margin ratings + HFA ------------------------------------------------
     # Row k: +1 at home, -1 at away, hfa at column n.
@@ -120,7 +123,7 @@ def fit(games: List[GameResult], as_of: date, season: int,
     np.add.at(bvec, away, -w * y)
     bvec[H] += float(np.sum(w * hfa_col * y))
     prior_vec = np.array([priors.get(t, 0.0) for t in teams] + [0.0])
-    penalty = np.full(n + 1, RIDGE)
+    penalty = np.full(n + 1, ridge)
     penalty[H] = 0.0                       # HFA itself is not shrunk
     beta = np.linalg.solve(A + np.diag(penalty), bvec + penalty * prior_vec)
     margin = {t: float(beta[idx[t]]) for t in teams}
@@ -144,7 +147,7 @@ def fit(games: List[GameResult], as_of: date, season: int,
         for cj, vj in cols:
             np.add.at(Ap, (ci, cj), wp * vi * vj)
         np.add.at(bp_vec, ci, wp * vi * pts)
-    pen = np.full(m, RIDGE)
+    pen = np.full(m, ridge)
     pen[MU] = 0.0
     pen[HP] = 0.0
     # FCS priors split between worse offence and worse defence.
@@ -169,6 +172,8 @@ def _ridge(X, y, w, penalty, prior):
     return np.linalg.solve(A, b)
 
 
-def priors_from_classification(classification: Dict[int, str]) -> Dict[int, float]:
-    return {t: (FCS_PRIOR if (c or "").lower() != "fbs" else 0.0)
+def priors_from_classification(classification: Dict) -> Dict:
+    """FCS teams start at FCS_PRIOR; everyone else - FBS, and every team in a
+    league with no classes (NHL, MLB, soccer: classification NULL) - at 0."""
+    return {t: (FCS_PRIOR if c and c.lower() != "fbs" else 0.0)
             for t, c in classification.items()}

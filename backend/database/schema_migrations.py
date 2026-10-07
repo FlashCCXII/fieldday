@@ -48,6 +48,10 @@ ADDITIVE_COLUMNS = [
     ("bets", "market_book", "VARCHAR"),
     ("bets", "placed_book", "VARCHAR"),
     ("bets", "deleted_at", "TIMESTAMP WITH TIME ZONE"),
+    ("league_games", "decided_in", "VARCHAR"),
+    ("league_games", "home_score_reg", "INTEGER"),
+    ("league_games", "away_score_reg", "INTEGER"),
+    ("league_games", "extra", "JSON"),
     ("users", "username", "VARCHAR"),
     ("users", "visibility", "VARCHAR DEFAULT 'private'"),
     ("users", "avatar", "BYTEA"),
@@ -277,8 +281,11 @@ def _create_new_tables(engine) -> None:
         from core.models import Follow
         from football.models import NFLDepthOverride
         from odds.models import PropLine
+        from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat, LeagueTeam
         Base.metadata.create_all(bind=engine, tables=[
             NFLDepthOverride.__table__, Follow.__table__, PropLine.__table__,
+            LeagueTeam.__table__, LeagueGame.__table__,
+            LeaguePlayer.__table__, LeaguePlayerGameStat.__table__,
         ])
     except Exception as exc:  # noqa: BLE001 - never stop a boot or a run over this
         print(f"  (could not create new tables: {type(exc).__name__}: {exc})")

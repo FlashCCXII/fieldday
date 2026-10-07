@@ -113,7 +113,7 @@ app.add_middleware(
 # leagues stored in the generic tables. Registered here, well before the SPA
 # catch-all at the bottom of this file.
 from gamelines import bets as gl_bets, engine as gl_engine, routes as gl_routes  # noqa: E402
-from gamelines.models import LeagueGame, LeagueTeam  # noqa: E402,F401  (create_all)
+from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat, LeagueTeam  # noqa: E402,F401  (create_all)
 from odds.models import PropLine  # noqa: E402,F401  (create_all)
 from odds import lookup as odds_lookup  # noqa: E402
 from gamelines import board as slate_board  # noqa: E402
@@ -246,6 +246,11 @@ def serialize_bet(db: Session, bet: Bet) -> BetOut:
             out.team_name = names.get(int(team_id)) or "Unknown team"
         if bet.opponent_team_id is not None:
             out.opponent_name = names.get(int(bet.opponent_team_id)) or "Unknown opponent"
+        if player_id is not None:
+            lp = db.query(LeaguePlayer).filter(LeaguePlayer.id == int(player_id)).first()
+            out.player_name = lp.name if lp else "Unknown player"
+            if lp is not None and lp.team_id is not None and not out.team_name:
+                out.team_name = db.query(LeagueTeam.name).filter(LeagueTeam.id == lp.team_id).scalar()
         if game_id is not None:
             g = db.query(LeagueGame).filter(LeagueGame.id == int(game_id)).first()
             if g is not None:
@@ -406,12 +411,17 @@ def _snapshot_model(db: Session, bet: Bet) -> None:
             else:
                 return
         elif league in leagues.LEAGUES and leagues.get(league).storage == "gamelines":
-            if not (bet.game_ref and bet.subject_kind == "team" and bet.subject_ref):
+            if not (bet.game_ref and bet.subject_kind in ("team", "player") and bet.subject_ref):
                 return
             game = db.query(LeagueGame).filter(LeagueGame.id == int(bet.game_ref)).first()
             if game is None:
                 return
-            proj = gl_engine.price(db, league, game, int(bet.subject_ref), bet.prop_type, line, direction)
+            if bet.subject_kind == "player":
+                from gamelines import props as gl_props
+                proj = gl_props.price(db, league, int(bet.subject_ref), bet.prop_type,
+                                      bet.opponent_team_id, line, direction)
+            else:
+                proj = gl_engine.price(db, league, game, int(bet.subject_ref), bet.prop_type, line, direction)
             if proj is None:
                 return
         else:
@@ -1052,6 +1062,11 @@ def get_schedule(
     scheduled at all does it fall back to the most recent completed slate.
     `is_final` and the dates tell the client which it got.
     """
+    lg_id = (league or "").lower()
+    if lg_id in leagues.LEAGUES and leagues.get(lg_id).storage == "gamelines" and leagues.is_live(lg_id):
+        from gamelines import engine as gl_engine
+        return [MatchupOut(**{k: v for k, v in m.items() if k in MatchupOut.model_fields})
+                for m in gl_engine.schedule(db, lg_id, days)]
     sport = _league_or_400(league)
     # Eastern, not the server's UTC date - see core/clock.py. And a game
     # stays listed until it has a result (up to a day after its date), so a
@@ -1151,6 +1166,31 @@ def get_schedule(
     return [_nfl_matchup(g, teams_by_abbr) for g in upcoming]
 
 
+def _gamelines_roster(db: Session, league: str, game_id: int) -> MatchupRoster:
+    """Leagues stored in the generic tables (NHL, MLB...): same shape as the
+    NFL/NBA roster, so the matchup screen works unchanged (gamelines/props.py)."""
+    from gamelines import engine as gl_engine, props as gl_props, sports as gl_sports
+    g = db.query(LeagueGame).filter(LeagueGame.league == league, LeagueGame.id == game_id).first()
+    if g is None:
+        raise HTTPException(404, "Game not found.")
+    teams = gl_engine._teams(db, [g.home_team_id, g.away_team_id])
+    m = gl_engine.matchup(g, teams)
+
+    def side(team_id, is_home):
+        t = teams.get(team_id)
+        out = []
+        for r in gl_props.roster(db, league, g, team_id, is_home):
+            out.append(RosterPlayer(**{k: v for k, v in r.items() if k in RosterPlayer.model_fields},
+                                    team_abbr=getattr(t, "abbr", None), team_color=getattr(t, "color", None)))
+        return out
+    return MatchupRoster(
+        matchup=MatchupOut(**{k: v for k, v in m.items() if k in MatchupOut.model_fields}),
+        home_players=side(g.home_team_id, True), away_players=side(g.away_team_id, False),
+        player_props=list(gl_props.MARKETS.get(league, {}).keys()),
+        team_props=list(gl_sports.markets(league)),
+    )
+
+
 @app.get("/matchups/{game_id}/roster", response_model=MatchupRoster)
 def get_matchup_roster(
     game_id: int,
@@ -1164,6 +1204,9 @@ def get_matchup_roster(
     nfl_games.id are independent integer sequences that overlap heavily, so a
     bare game id names two different games.
     """
+    lg_id = (league or "").lower()
+    if lg_id in leagues.LEAGUES and leagues.get(lg_id).storage == "gamelines" and leagues.is_live(lg_id):
+        return _gamelines_roster(db, lg_id, game_id)
     sport = _league_or_400(league)
 
     if sport == Sport.BASKETBALL:

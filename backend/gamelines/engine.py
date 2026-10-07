@@ -15,7 +15,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, object_session
 
 from core import branding, clock, records
-from gamelines import data, pricing
+from gamelines import data, pricing, sports
 from gamelines.models import LeagueGame, LeagueTeam
 
 MARKETS = pricing.MARKETS
@@ -101,14 +101,17 @@ def _model(db: Session, league: str, game: LeagueGame) -> Optional[dict]:
     # Rated as of the game's date: for a future game that's everything played
     # so far; for a past one, what the model knew beforehand.
     r = data.fitted(db, league, min(game.game_date, clock.sports_today() + timedelta(days=1)), game.season)
-    return r.predict(game.home_team_id, game.away_team_id, bool(game.neutral_site)) if r else None
+    if not r:
+        return None
+    return r.predict(data.team_key(db, league, game.home_team_id),
+                     data.team_key(db, league, game.away_team_id), bool(game.neutral_site))
 
 
 def price(db: Session, league: str, game: LeagueGame, team_id: int, market: str,
           line=None, direction=None) -> Optional[dict]:
     """One market from one team's side, market-anchored where a line exists."""
     market = market.upper()
-    if market not in MARKETS or team_id not in (game.home_team_id, game.away_team_id):
+    if market not in sports.markets(league) or team_id not in (game.home_team_id, game.away_team_id):
         return None
     is_home = team_id == game.home_team_id
     sign = 1.0 if is_home else -1.0
@@ -125,7 +128,7 @@ def price(db: Session, league: str, game: LeagueGame, team_id: int, market: str,
     team_pts, opp_pts = total / 2 + margin / 2, total / 2 - margin / 2
 
     def pick(m, t):
-        return {"SPREAD": m, "COMBINED_SCORE": t, "TEAM_POINTS": t / 2 + m / 2, "MONEYLINE": m}[market]
+        return {"SPREAD": m, "COMBINED_SCORE": t, "TEAM_POINTS": t / 2 + m / 2, "MONEYLINE": m}.get(market)
 
     model_value = pick(sign * model["margin"], model["total"]) if model else None
     market_value = pick(sign * game.market_home_margin, game.market_total) if posted else None
@@ -155,6 +158,7 @@ def price(db: Session, league: str, game: LeagueGame, team_id: int, market: str,
         breakdown = [s for s in breakdown if s["kind"] != "add" or abs(s["delta"]) > 1e-9]
 
     return {
+        # Yes/no markets (DRAW, BTTS): the headline is the chance, in %.
         "projected_stat": round(priced["mean"], 1) if market != "MONEYLINE" else 0.0,
         "upper_bound": round(priced["mean"] + priced["sd"], 1),
         "lower_bound": round(priced["mean"] - priced["sd"], 1),
@@ -176,7 +180,7 @@ def price(db: Session, league: str, game: LeagueGame, team_id: int, market: str,
 def summary(db: Session, league: str, game: LeagueGame, team_id: int) -> dict:
     """Headline number per market for one side (the market tiles)."""
     out = {}
-    for m in MARKETS:
+    for m in sports.markets(league):
         p = price(db, league, game, team_id, m)
         if p is None:
             continue

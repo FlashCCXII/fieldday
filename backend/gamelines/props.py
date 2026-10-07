@@ -1,0 +1,347 @@
+"""
+Player props for league-generic leagues (NHL, MLB; soccer when a player-stat
+source is connected).
+
+Each market is a weighted sum of the league's own stat keys (stored per
+player-game in league_player_game_stats.stats), so a new market is a line in
+MARKETS, not code. Projection, for one player and market:
+
+  form       recency-weighted mean of his last N games in which the market
+             applies to him (half-life 4 games) - the same shape as the
+             NFL/NBA engines' first step
+  opponent   how much the opponent concedes in this market to players of his
+             group, per game over its last 10, against the league average -
+             shrunk toward 1 by sample size and capped at +-15%
+  spread     every market here is a COUNT (goals, shots, hits, strikeouts),
+             so the distribution is a negative binomial: Poisson when the
+             player's games don't vary more than a Poisson would, wider
+             when they do. A 1.5 line is "2 or more" - integer outcomes,
+             not a curve through 1.5.
+
+Not yet (stated so nobody assumes otherwise): ice time / batting order
+changes, line combinations, the opposing goalie or pitcher in particular,
+park factors. None has been backtested here yet - analysis/ has the tools.
+"""
+import math
+from datetime import date
+from typing import Dict, List, Optional
+
+from sqlalchemy import desc
+
+from core.projection_math import as_likelihood
+from core.request_cache import session_memo
+
+N_GAMES = 10
+HALF_LIFE = 4.0
+OPP_GAMES = 10
+OPP_SHRINK = 10.0
+OPP_CAP = 0.15
+
+# group: who the market applies to. stats: {stat key: weight}.
+MARKETS: Dict[str, Dict[str, dict]] = {
+    "nhl": {
+        "GOALS": {"group": "skater", "stats": {"goals": 1}},
+        "ASSISTS": {"group": "skater", "stats": {"assists": 1}},
+        "POINTS": {"group": "skater", "stats": {"points": 1}},
+        "SHOTS_ON_GOAL": {"group": "skater", "stats": {"sog": 1}},
+        "BLOCKED_SHOTS": {"group": "skater", "stats": {"blockedShots": 1}},
+        "HITS": {"group": "skater", "stats": {"hits": 1}},
+        "POWER_PLAY_GOALS": {"group": "skater", "stats": {"powerPlayGoals": 1}},
+        "SAVES": {"group": "goalie", "stats": {"saves": 1}},
+        "GOALS_AGAINST": {"group": "goalie", "stats": {"goalsAgainst": 1}},
+    },
+    "mlb": {
+        "HITS": {"group": "batter", "stats": {"hits": 1}},
+        "TOTAL_BASES": {"group": "batter", "stats": {"totalBases": 1}},
+        "HOME_RUNS": {"group": "batter", "stats": {"homeRuns": 1}},
+        "RBIS": {"group": "batter", "stats": {"rbi": 1}},
+        "RUNS": {"group": "batter", "stats": {"runs": 1}},
+        "HITS_RUNS_RBIS": {"group": "batter", "stats": {"hits": 1, "runs": 1, "rbi": 1}},
+        "STOLEN_BASES": {"group": "batter", "stats": {"stolenBases": 1}},
+        "BATTER_WALKS": {"group": "batter", "stats": {"baseOnBalls": 1}},
+        "BATTER_STRIKEOUTS": {"group": "batter", "stats": {"strikeOuts": 1}},
+        "PITCHER_STRIKEOUTS": {"group": "pitcher", "stats": {"p_strikeOuts": 1}},
+        "PITCHER_OUTS": {"group": "pitcher", "stats": {"p_outs": 1}},
+        "EARNED_RUNS": {"group": "pitcher", "stats": {"p_earnedRuns": 1}},
+        "HITS_ALLOWED": {"group": "pitcher", "stats": {"p_hits": 1}},
+        "WALKS_ALLOWED": {"group": "pitcher", "stats": {"p_baseOnBalls": 1}},
+    },
+}
+
+
+def market(league: str, key: str) -> Optional[dict]:
+    return MARKETS.get(league, {}).get((key or "").upper())
+
+
+def value(spec: dict, stats: dict) -> Optional[float]:
+    """The market's value in one game, or None when the player didn't take
+    part in that phase (a pitcher's batting line; a batter's pitching)."""
+    keys = list(spec["stats"])
+    if not any(k in stats for k in keys):
+        return None
+    return float(sum(w * float(stats.get(k) or 0) for k, w in spec["stats"].items()))
+
+
+def group_of(league: str, position: Optional[str]) -> List[str]:
+    pos = (position or "").upper()
+    if league == "nhl":
+        return ["goalie"] if pos == "G" else ["skater"]
+    if league == "mlb":
+        if pos in ("TWP", "TWO-WAY PLAYER"):
+            return ["batter", "pitcher"]
+        return ["pitcher"] if pos == "P" else ["batter"]
+    return []
+
+
+def markets_for(league: str, position: Optional[str]) -> List[str]:
+    groups = group_of(league, position)
+    return [k for k, m in MARKETS.get(league, {}).items() if m["group"] in groups]
+
+
+# --- counts -------------------------------------------------------------------
+
+def nb_over(mean: float, var: float, line: float) -> float:
+    """P(X > line) for a count with this mean/variance: Poisson when var <= mean,
+    else negative binomial (r = mean^2 / (var - mean))."""
+    if mean <= 0:
+        return 0.0
+    k = int(math.floor(line))
+    if k < 0:
+        return 1.0
+    if var <= mean * 1.02:
+        term, cum = math.exp(-mean), 0.0
+        for i in range(k + 1):
+            if i:
+                term *= mean / i
+            cum += term
+        return max(0.0, min(1.0, 1 - cum))
+    r = mean * mean / (var - mean)
+    p = r / (r + mean)                     # success prob
+    # P(X=0) = p^r ; P(X=i) = P(X=i-1) * (i-1+r)/i * (1-p)
+    term = math.exp(r * math.log(p))
+    cum = 0.0
+    for i in range(k + 1):
+        if i:
+            term *= (i - 1 + r) / i * (1 - p)
+        cum += term
+    return max(0.0, min(1.0, 1 - cum))
+
+
+def ladder(mean: float, var: float):
+    sd = math.sqrt(max(var, mean, 1e-9))
+    lo = max(0.5, math.floor(mean - 3 * sd) + 0.5)
+    hi = max(lo + 2, math.ceil(mean + 3 * sd) + 0.5)
+    lines = []
+    x = lo
+    while x <= hi and len(lines) < 40:
+        lines.append(x)
+        x += 1.0
+    probs = [nb_over(mean, var, ln) for ln in lines]
+    best = min(range(len(lines)), key=lambda i: (abs(probs[i] - 0.5), lines[i]))
+    return {"fair_line": lines[best], "fair_p_over": round(probs[best], 3), "start": lines[0], "step": 1.0,
+            "over_pct": [as_likelihood(p)["percentage"] for p in probs],
+            "under_pct": [as_likelihood(1 - p)["percentage"] for p in probs]}
+
+
+# --- data --------------------------------------------------------------------------
+
+def _recent(db, league, player_id, before: Optional[date], limit=40):
+    from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
+    q = (db.query(S, LeagueGame).join(LeagueGame, LeagueGame.id == S.game_id)
+         .filter(S.league == league, S.player_id == player_id, LeagueGame.home_score.isnot(None)))
+    if before is not None:
+        q = q.filter(LeagueGame.game_date < before)
+    return q.order_by(desc(LeagueGame.game_date)).limit(limit).all()
+
+
+@session_memo
+def _league_avg(db, league, mkey, before) -> Optional[float]:
+    """Mean per TEAM-GAME of what one side's players of this group produce."""
+    from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
+    spec = MARKETS[league][mkey]
+    q = (db.query(S.game_id, S.team_id, S.stats).join(LeagueGame, LeagueGame.id == S.game_id)
+         .filter(S.league == league, LeagueGame.home_score.isnot(None)))
+    if before is not None:
+        q = q.filter(LeagueGame.game_date < before)
+    rows = q.order_by(desc(LeagueGame.game_date)).limit(6000).all()
+    per = {}
+    for gid, tid, stats in rows:
+        v = value(spec, stats or {})
+        if v is not None:
+            per[(gid, tid)] = per.get((gid, tid), 0.0) + v
+    return sum(per.values()) / len(per) if per else None
+
+
+@session_memo
+def _opponent_allowed(db, league, mkey, opp_team_id, before):
+    """(mean per game conceded to this group by opp_team_id, games)."""
+    from sqlalchemy import or_
+    from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
+    spec = MARKETS[league][mkey]
+    gq = (db.query(LeagueGame.id).filter(LeagueGame.league == league, LeagueGame.home_score.isnot(None),
+                                          or_(LeagueGame.home_team_id == opp_team_id,
+                                              LeagueGame.away_team_id == opp_team_id)))
+    if before is not None:
+        gq = gq.filter(LeagueGame.game_date < before)
+    gids = [g for (g,) in gq.order_by(desc(LeagueGame.game_date)).limit(OPP_GAMES).all()]
+    if not gids:
+        return None, 0
+    rows = (db.query(S.game_id, S.stats).filter(S.league == league, S.game_id.in_(gids),
+                                                S.team_id != opp_team_id).all())
+    per = {}
+    for gid, stats in rows:
+        v = value(spec, stats or {})
+        if v is not None:
+            per[gid] = per.get(gid, 0.0) + v
+    return (sum(per.values()) / len(per), len(per)) if per else (None, 0)
+
+
+def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Optional[int],
+            as_of: Optional[date] = None) -> Optional[dict]:
+    spec = market(league, mkey)
+    if spec is None:
+        return None
+    mkey = mkey.upper()
+    rows = _recent(db, league, player_id, as_of)
+    games = []
+    for st, g in rows:
+        v = value(spec, st.stats or {})
+        if v is None:
+            continue
+        if spec["group"] == "pitcher" and not (st.stats or {}).get("p_outs") and not (st.stats or {}).get("p_battersFaced"):
+            continue
+        games.append((st, g, v))
+        if len(games) >= N_GAMES:
+            break
+    if not games:
+        return None
+    # A starting pitcher's line isn't a reliever's: if his latest appearance
+    # was a start, project from starts only (and vice versa).
+    if spec["group"] == "pitcher":
+        role = bool(games[0][0].starter)
+        same = [x for x in games if bool(x[0].starter) == role]
+        games = same or games
+    vals = [v for _, _, v in games]
+    w = [0.5 ** (i / HALF_LIFE) for i in range(len(vals))]
+    mean = sum(a * b for a, b in zip(w, vals)) / sum(w)
+    var = sum(wi * (v - mean) ** 2 for wi, v in zip(w, vals)) / sum(w) if len(vals) > 1 else mean
+    form = mean
+
+    factor, opp_note = 1.0, None
+    if opponent_team_id is not None:
+        allowed, n = _opponent_allowed(db, league, mkey, opponent_team_id, as_of)
+        avg = _league_avg(db, league, mkey, as_of)
+        if allowed is not None and avg:
+            raw = allowed / avg
+            factor = 1 + (raw - 1) * n / (n + OPP_SHRINK)
+            factor = min(1 + OPP_CAP, max(1 - OPP_CAP, factor))
+            opp_note = f"opponent allows {raw:.0%} of the league average"
+    mean = max(0.0, mean * factor)
+    var = max(var * factor * factor, mean)
+    from gamelines.models import LeagueTeam
+    abbr = dict(db.query(LeagueTeam.id, LeagueTeam.abbr).filter(LeagueTeam.league == league).all())
+    strip = []
+    for st, g, v in games:
+        home = g.home_team_id == st.team_id
+        strip.append({"date": g.game_date.isoformat(), "opponent": abbr.get(g.away_team_id if home else g.home_team_id),
+                      "is_home": home, "value": round(v, 1), "season": g.season})
+    breakdown = [
+        {"key": "form", "label": f"Last {len(vals)} games, recent weighted up", "kind": "start", "value": round(form, 2)},
+    ]
+    if factor != 1.0:
+        breakdown.append({"key": "opponent", "label": "Opponent", "kind": "mult", "factor": round(factor, 3),
+                          "delta": round(mean - form, 2), "note": opp_note})
+    breakdown.append({"key": "final", "label": "Projection", "kind": "final", "value": round(mean, 2)})
+    home_vals = [x["value"] for x in strip if x["is_home"]]
+    away_vals = [x["value"] for x in strip if not x["is_home"]]
+    avg = lambda xs: round(sum(xs) / len(xs), 2) if xs else round(form, 2)  # noqa: E731
+    return {"mean": mean, "var": var, "form": form, "games": len(vals), "recent_games": strip,
+            "breakdown": breakdown, "home_avg": avg(home_vals), "away_avg": avg(away_vals),
+            "recent_avg": round(sum(vals) / len(vals), 2)}
+
+
+def price(db, league: str, player_id: int, mkey: str, opponent_team_id: Optional[int],
+          line=None, direction=None, as_of=None) -> Optional[dict]:
+    p = project(db, league, player_id, mkey, opponent_team_id, as_of)
+    if p is None:
+        return None
+    mean, var = p["mean"], p["var"]
+    lad = ladder(mean, var)
+    likelihood = None
+    if line is not None and direction is not None:
+        po = nb_over(mean, var, float(line))
+        likelihood = as_likelihood(po if str(direction).upper() == "OVER" else 1 - po)
+    sd = math.sqrt(max(var, 0.0))
+    return {
+        "projected_stat": round(mean, 2 if mean < 3 else 1),
+        "upper_bound": round(mean + sd, 1),
+        "lower_bound": round(max(0.0, mean - sd), 1),
+        "likelihood": likelihood,
+        "fair_line": lad["fair_line"],
+        "ladder": lad,
+        "breakdown": p["breakdown"],
+        "recent_games": p["recent_games"],
+        "analysis": {"recent_avg": p["recent_avg"], "vs_opponent_avg": "N/A",
+                     "home_avg": p["home_avg"], "away_avg": p["away_avg"], "games_in_pool": p["games"]},
+        "market_lines": [],
+    }
+
+
+# --- rosters ----------------------------------------------------------------------
+
+# Default (trimmed) view per group: how many to show before "Full roster".
+PRIMARY = {"nhl": {"skater": 12, "goalie": 1}, "mlb": {"batter": 9, "pitcher": 1}}
+ROSTER_GAMES = 10
+
+
+def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
+    """
+    Players for one side: anyone who appeared for this team in its last
+    ROSTER_GAMES games, plus anyone listed on the team now (a trade). Ranked
+    per group by recent usage (ice time / plate appearances / batters faced);
+    MLB's listed probable starter is the primary pitcher.
+    """
+    from sqlalchemy import or_
+    from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat as S
+    gids = [g for (g,) in db.query(LeagueGame.id)
+            .filter(LeagueGame.league == league, LeagueGame.home_score.isnot(None),
+                    LeagueGame.game_date <= game.game_date,
+                    or_(LeagueGame.home_team_id == team_id, LeagueGame.away_team_id == team_id))
+            .order_by(desc(LeagueGame.game_date)).limit(ROSTER_GAMES).all()]
+    usage, apps, starts = {}, {}, {}
+    if gids:
+        for pid, u, st in (db.query(S.player_id, S.usage, S.starter)
+                           .filter(S.league == league, S.team_id == team_id, S.game_id.in_(gids)).all()):
+            usage[pid] = usage.get(pid, 0.0) + float(u or 0)
+            apps[pid] = apps.get(pid, 0) + 1
+            starts[pid] = starts.get(pid, 0) + (1 if st else 0)
+    ids = set(usage) | {pid for (pid,) in db.query(LeaguePlayer.id).filter(
+        LeaguePlayer.league == league, LeaguePlayer.team_id == team_id)}
+    players = db.query(LeaguePlayer).filter(LeaguePlayer.id.in_(list(ids))).all() if ids else []
+    # A player since traded away still has rows for this team - drop him.
+    players = [p for p in players if p.team_id in (None, team_id)]
+    probable = None
+    extra = game.extra or {}
+    if league == "mlb":
+        probable = (extra.get("probable_home") if is_home else extra.get("probable_away"))
+    out = []
+    by_group = {}
+    for p in players:
+        groups = group_of(league, p.position)
+        g = groups[0] if groups else "other"
+        per = usage.get(p.id, 0.0) / apps[p.id] if apps.get(p.id) else None
+        score = (1e9 if probable and str(p.ext_id) == str(probable) else 0) + (per or 0) * (apps.get(p.id, 0))
+        by_group.setdefault(g, []).append((score, p, per))
+    limits = PRIMARY.get(league, {})
+    for g, members in by_group.items():
+        members.sort(key=lambda x: (-x[0], x[1].name))
+        for rank, (score, p, per) in enumerate(members, start=1):
+            out.append({"id": p.id, "name": p.name, "position": p.position, "position_group": g,
+                        "depth_rank": rank, "usage": round(per, 1) if per is not None else None,
+                        "usage_games": apps.get(p.id, 0),
+                        "is_primary": bool(rank <= limits.get(g, 0) and (apps.get(p.id) or score >= 1e9)),
+                        "headshot_url": p.headshot_url, "props": markets_for(league, p.position),
+                        "is_home": is_home, "team_id": team_id})
+    order = {"skater": 0, "goalie": 1, "batter": 0, "pitcher": 1}
+    out.sort(key=lambda r: (order.get(r["position_group"], 9), r["depth_rank"]))
+    return out

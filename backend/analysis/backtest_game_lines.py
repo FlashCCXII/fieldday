@@ -133,7 +133,8 @@ def load_cfb(db, limit: int, seed: int) -> List[GameLine]:
         if len(out) >= limit:
             break
         r = gl_data.fitted(db, "cfb", g.game_date, g.season)
-        pred = r.predict(g.home_team_id, g.away_team_id, bool(g.neutral_site)) if r else None
+        pred = (r.predict(gl_data.team_key(db, "cfb", g.home_team_id), gl_data.team_key(db, "cfb", g.away_team_id),
+                          bool(g.neutral_site)) if r else None)
         if pred is None:
             continue
         out.append(GameLine(

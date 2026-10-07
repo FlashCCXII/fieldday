@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from core import leagues
 from database.db_updater import SessionLocal
-from gamelines import board as slate_board, engine
+from gamelines import board as slate_board, engine, sports
 from gamelines.models import LeagueGame
 
 router = APIRouter()
@@ -51,7 +51,7 @@ def game(league: str, game_id: int, db: Session = Depends(_db)):
     teams = engine._teams(db, [g.home_team_id, g.away_team_id])
     return {
         "matchup": engine.matchup(g, teams),
-        "markets": list(engine.MARKETS),
+        "markets": list(sports.markets(lg)),
         "home": engine.summary(db, lg, g, g.home_team_id),
         "away": engine.summary(db, lg, g, g.away_team_id),
     }
@@ -74,3 +74,49 @@ def board(league: str, days: int = Query(8, ge=1, le=21), db: Session = Depends(
     """The slate board (gamelines/board.py) - what game-lines leagues show
     in place of Top Picks."""
     return slate_board.board(db, _league(league), days)
+
+
+# --- players (leagues with player markets) ---------------------------------------
+
+def _player(db, league, player_id):
+    from gamelines.models import LeaguePlayer
+    p = db.query(LeaguePlayer).filter(LeaguePlayer.league == league, LeaguePlayer.id == player_id).first()
+    if p is None:
+        raise HTTPException(404, "Player not found.")
+    return p
+
+
+def _opponent(g, team_id):
+    return g.away_team_id if team_id == g.home_team_id else g.home_team_id
+
+
+@router.get("/leagues/{league}/players/{player_id}/summary")
+def player_summary(league: str, player_id: int, game_id: int, db: Session = Depends(_db)):
+    from gamelines import props
+    lg = _league(league)
+    g, p = _game(db, lg, game_id), _player(db, lg, player_id)
+    opp = _opponent(g, p.team_id)
+    out = {}
+    for m in props.markets_for(lg, p.position):
+        r = props.project(db, lg, p.id, m, opp)
+        if r is not None:
+            out[m] = round(r["mean"], 2 if r["mean"] < 3 else 1)
+    return out
+
+
+@router.post("/leagues/{league}/players/{player_id}/price")
+def player_price(league: str, player_id: int, game_id: int, market: str,
+                 line: Optional[float] = None, direction: Optional[str] = None,
+                 db: Session = Depends(_db)):
+    from gamelines import props
+    from odds import lookup as odds_lookup
+    lg = _league(league)
+    g, p = _game(db, lg, game_id), _player(db, lg, player_id)
+    out = props.price(db, lg, p.id, market, _opponent(g, p.team_id), line, direction)
+    if out is None:
+        raise HTTPException(404, "No history to project that market from.")
+    try:
+        out["market_lines"] = odds_lookup.lines_for(db, lg, p.id, market.upper())
+    except Exception:  # noqa: BLE001
+        out["market_lines"] = []
+    return out

@@ -31,23 +31,56 @@ def _is_final(game: LeagueGame) -> bool:
 
 
 def _actual(db, bet, game: LeagueGame, prop: str):
-    from core.bet_resolution import Verdict, _moneyline_verdict, _pending, _spread_verdict
+    from core.bet_resolution import BetStatus, Verdict, _moneyline_verdict, _pending, _spread_verdict
+    from gamelines import sports
+    if bet.subject_kind == "player":
+        return _player_actual(db, bet, game, prop)
     if bet.subject_kind != "team":
-        return _pending("Only team markets exist for this league.")
+        return _pending("Bet must be on a team or a player.")
     team = int(bet.subject_ref)
-    args = (bet, team, game.home_team_id, game.away_team_id, game.home_score, game.away_score)
+    draw_sport = sports.config(game.league)["ties"] == "draw"
+    # Soccer markets settle on 90 minutes; everything else on the final score
+    # (NHL's includes OT and the shootout winner's goal, as books settle).
+    hs, as_ = game.home_score, game.away_score
+    if draw_sport and game.home_score_reg is not None and game.away_score_reg is not None:
+        hs, as_ = game.home_score_reg, game.away_score_reg
+    args = (bet, team, game.home_team_id, game.away_team_id, hs, as_)
     if prop == "MONEYLINE":
+        if draw_sport and hs == as_:
+            return Verdict(BetStatus.LOST, float(hs), "Draw - a 'wins in 90' bet loses.")
         return _moneyline_verdict(*args)
     if prop == "SPREAD":
         return _spread_verdict(*args)
     if team not in (game.home_team_id, game.away_team_id):
         return _pending("Bet's team is not one of the two sides in this game.")
     if prop == "COMBINED_SCORE":
-        return Verdict(None, float(game.home_score + game.away_score), "")
+        return Verdict(None, float(hs + as_), "")
     if prop == "TEAM_POINTS":
-        mine = game.home_score if team == game.home_team_id else game.away_score
-        return Verdict(None, float(mine), "")
+        return Verdict(None, float(hs if team == game.home_team_id else as_), "")
+    # Yes/no markets: 1 = yes, settled against a 0.5 line (OVER = yes).
+    if prop == "DRAW":
+        return Verdict(None, 1.0 if hs == as_ else 0.0, "")
+    if prop == "BTTS":
+        return Verdict(None, 1.0 if hs > 0 and as_ > 0 else 0.0, "")
     return _pending(f"'{prop}' can't be settled automatically - confirm it manually.")
+
+
+def _player_actual(db, bet, game: LeagueGame, prop: str):
+    from core.bet_resolution import BetStatus, Verdict, _pending
+    from gamelines import props
+    from gamelines.models import LeaguePlayerGameStat
+    spec = props.market(game.league, prop)
+    if spec is None:
+        return _pending(f"No {game.league.upper()} player market '{prop}'.")
+    row = (db.query(LeaguePlayerGameStat)
+           .filter(LeaguePlayerGameStat.league == game.league, LeaguePlayerGameStat.game_id == game.id,
+                   LeaguePlayerGameStat.player_id == int(bet.subject_ref)).first())
+    if row is None:
+        return Verdict(BetStatus.VOID, None, "Player did not appear in this game.")
+    value = props.value(spec, row.stats or {})
+    if value is None:
+        return Verdict(BetStatus.VOID, None, "No line recorded for that market.")
+    return Verdict(None, float(value), "")
 
 
 def _match(db, bet, start, end, unplayed_only) -> Optional[int]:

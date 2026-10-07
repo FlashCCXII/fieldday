@@ -82,11 +82,11 @@ print("--- gating ---")
 check("CFB is listed", "cfb" in [x["id"] for x in client.get("/leagues").json()], True)
 check("NFL isn't served on the generic routes", client.get("/leagues/nfl/schedule").status_code, 404)
 os.environ["FIELDDAY_PREVIEW_LEAGUES"] = ""
-check("a planned league is hidden", client.get("/leagues/epl/schedule").status_code, 404)
-check("and not listed", "epl" in [x["id"] for x in client.get("/leagues").json()], False)
-os.environ["FIELDDAY_PREVIEW_LEAGUES"] = "epl"
-check("previewing serves it", client.get("/leagues/epl/schedule").status_code, 200)
-check("and lists it", "epl" in [x["id"] for x in client.get("/leagues").json()], True)
+check("a planned league is hidden", client.get("/leagues/worldcup/schedule").status_code, 404)
+check("and not listed", "worldcup" in [x["id"] for x in client.get("/leagues").json()], False)
+os.environ["FIELDDAY_PREVIEW_LEAGUES"] = "worldcup"
+check("previewing serves it", client.get("/leagues/worldcup/schedule").status_code, 200)
+check("and lists it", "worldcup" in [x["id"] for x in client.get("/leagues").json()], True)
 os.environ["FIELDDAY_PREVIEW_LEAGUES"] = ""
 
 # Market-anchored assertions below; the model-centred mode is checked at the end.
