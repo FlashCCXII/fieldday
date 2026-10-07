@@ -39,6 +39,24 @@ def main():
     if not players:
         print(f"No player matching '{args.name}'.")
         return
+
+    # The table as a whole: is this season's report arriving at all?
+    from sqlalchemy import func
+    by_week = (db.query(NFLInjury.week, func.count(NFLInjury.id), func.count(NFLInjury.report_status))
+               .filter(NFLInjury.season == season).group_by(NFLInjury.week).order_by(NFLInjury.week).all())
+    print(f"Stored {season} injury rows by week (rows / with a game status): "
+          + (", ".join(f"wk{w}: {n}/{d}" for w, n, d in by_week) or "NONE"))
+
+    feed = None
+    if args.feed:
+        import nfl_data_py as nfl
+        feed = nfl.import_injuries([season])
+        print(f"Feed {season}: {len(feed):,} rows, weeks {sorted(feed['week'].dropna().unique().astype(int).tolist())}")
+        print(f"Feed columns: {', '.join(feed.columns)}")
+        id_col = next((c for c in ("gsis_id", "player_id") if c in feed.columns), None)
+        if id_col is None:
+            print("  !! the feed has no gsis_id/player_id column - nothing can be joined to players")
+            feed = None
     for p in players:
         print(f"\n{p.display_name} ({p.id})  {p.position}  team={p.team_abbr}  "
               f"roster_season={p.roster_season}  roster_status={p.roster_status}  "
@@ -56,10 +74,9 @@ def main():
         for r in rows:
             print(f"  stored  wk {r.week:>2}  status={r.report_status!s:<12} practice={r.practice_status!s:<40} "
                   f"modified={r.date_modified}")
-        if args.feed:
-            import nfl_data_py as nfl
-            feed = nfl.import_injuries([season])
-            mine = feed[feed["gsis_id"] == p.id].sort_values(["week", "date_modified"])
+        if feed is not None:
+            sort = [c for c in ("week", "date_modified") if c in feed.columns]
+            mine = feed[feed[id_col] == p.id].sort_values(sort)
             if mine.empty:
                 print("  feed: no rows for him this season")
             for _, r in mine.tail(6).iterrows():
