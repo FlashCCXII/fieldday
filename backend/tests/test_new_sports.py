@@ -167,6 +167,14 @@ pit = next(p for p in ro["home_players"] if p["name"] == "Chris Sale")
 check("probable starter is the primary pitcher", (pit["position_group"], pit["is_primary"], pit["depth_rank"]), ("pitcher", True, 1))
 k = client.post(f"/leagues/mlb/players/{pit['id']}/price?game_id={nxt.id}&market=PITCHER_STRIKEOUTS").json()
 check("pitcher strikeouts projected from his starts", round(k["projected_stat"]), 8)
+check("postseason game shows the series, not the season record",
+      (ro["matchup"]["home_record"], ro["matchup"]["away_record"]), ("(0-0)", "(0-0)"))
+nxt.home_score, nxt.away_score = 4, 2
+db.commit()
+ro2 = client.get(f"/matchups/{nxt.id}/roster?league=mlb").json()
+check("series updates with a result", (ro2["matchup"]["home_record"], ro2["matchup"]["away_record"]), ("(1-0)", "(0-1)"))
+nxt.home_score = nxt.away_score = None
+db.commit()
 
 
 # --- soccer ------------------------------------------------------------------------------

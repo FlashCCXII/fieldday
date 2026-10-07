@@ -137,6 +137,40 @@ function Scorecard({ card, title }) {
   );
 }
 
+const DAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** The week's games in the order they were played - pick one to see it. */
+function GameStrip({ games, selected, onSelect }) {
+  if (!games.length) return null;
+  return (
+    <div role="tablist" aria-label="Games" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+      {games.map((g) => {
+        const kick = g.kickoff_at ? new Date(g.kickoff_at) : null;
+        const when = kick ? `${DAY.format(kick)} ${TIME.format(kick)}` : g.game_date;
+        const final = g.away_score != null && g.home_score != null;
+        return (
+          <button key={g.game_id} type="button" role="tab" aria-selected={selected === g.game_id}
+                  onClick={() => onSelect(g.game_id)}
+                  className={cn("w-36 shrink-0 rounded-lg border px-3 py-2 text-left transition-colors",
+                                selected === g.game_id ? "border-accent bg-accent/10" : "border-line hover:border-line-strong")}>
+            <p className="text-2xs text-subtle">{when}</p>
+            <p className="tnum text-sm font-semibold text-content">
+              {g.away_abbr ?? g.matchup?.split(" @ ")[0]} {final ? g.away_score : ""}
+              <span className="text-subtle"> @ </span>
+              {g.home_abbr ?? g.matchup?.split(" @ ")[1]} {final ? g.home_score : ""}
+            </p>
+            <p className="text-2xs text-muted">
+              {g.graded ? `${g.hits}/${g.graded} picks hit` : `${g.projections} projections`}
+              {g.reconstructed ? " · recon." : ""}
+            </p>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function ResultRow({ r }) {
   const pending = !r.settled;
   return (
@@ -195,11 +229,15 @@ export default function PastWeeksPage({ league }) {
 
   const rows = useMemo(() => (data.data?.rows ?? []).filter(
     (r) => (!position || r.position === position) && (!market || r.market === market)), [data.data, position, market]);
-  const byGame = useMemo(() => {
-    const m = new Map();
-    rows.forEach((r) => { if (!m.has(r.matchup)) m.set(r.matchup, []); m.get(r.matchup).push(r); });
-    return [...m.entries()];
-  }, [rows]);
+  // One game at a time, picked from the week's games in kickoff order.
+  const games = data.data?.games ?? [];
+  const [pickedGame, setPickedGame] = useState(null);
+  const game = games.find((g) => g.game_id === pickedGame) ?? games[0] ?? null;
+  const gameRows = useMemo(() => rows.filter((r) => game && r.game_id === game.game_id), [rows, game]);
+  const sides = game ? [
+    [game.away_abbr ?? gameRows.find((r) => !r.is_home)?.team_abbr, gameRows.filter((r) => !r.is_home)],
+    [game.home_abbr ?? gameRows.find((r) => r.is_home)?.team_abbr, gameRows.filter((r) => r.is_home)],
+  ] : [];
   const markets = useMemo(() => [...new Set((data.data?.rows ?? []).map((r) => r.market))].sort(), [data.data]);
 
   const header = (
@@ -276,13 +314,25 @@ export default function PastWeeksPage({ league }) {
             </select>
           </div>
 
-          {byGame.map(([matchup, rs]) => (
-            <Card key={matchup} className="overflow-hidden">
-              <h3 className="border-b border-line px-4 py-2.5 type-title">{matchup}</h3>
-              <ul className="divide-y divide-line">{rs.map((r) => <ResultRow key={r.id} r={r} />)}</ul>
-            </Card>
-          ))}
-          {!byGame.length ? <Card><p className="type-body p-4">Nothing matches this filter.</p></Card> : null}
+          <GameStrip games={games} selected={game?.game_id} onSelect={setPickedGame} />
+
+          {game ? (
+            <div className="grid gap-4 lg:grid-cols-2">
+              {sides.map(([abbr, rs], i) => (
+                <Card key={i} className="overflow-hidden">
+                  <h3 className="flex items-center justify-between border-b border-line px-4 py-2.5">
+                    <span className="type-title">{abbr} {i === 0 ? "(away)" : "(home)"}</span>
+                    <span className="tnum text-sm text-muted">
+                      {i === 0 ? game.away_score ?? "" : game.home_score ?? ""}
+                    </span>
+                  </h3>
+                  {rs.length ? (
+                    <ul className="divide-y divide-line">{rs.map((r) => <ResultRow key={r.id} r={r} />)}</ul>
+                  ) : <p className="type-body px-4 py-4">Nothing matches this filter.</p>}
+                </Card>
+              ))}
+            </div>
+          ) : <Card><p className="type-body p-4">No games archived for this week.</p></Card>}
         </>
       ) : null}
     </div>

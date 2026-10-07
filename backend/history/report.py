@@ -51,6 +51,8 @@ def _row(s: S) -> dict:
         hit = (s.actual > s.line) if side == "OVER" else (s.actual < s.line)
     return {
         "id": s.id, "game_id": s.game_id, "matchup": s.matchup, "game_date": s.game_date,
+        "kickoff_at": s.kickoff_at.isoformat() + "Z" if s.kickoff_at else None,
+        "is_home": s.is_home, "depth_rank": s.depth_rank,
         "player_id": s.player_id, "player_name": s.player_name, "position": s.position,
         "team_abbr": s.team_abbr, "opponent_abbr": s.opponent_abbr, "market": s.market,
         "projected": round(s.projected, 1), "lower": s.lower, "upper": s.upper,
@@ -123,12 +125,44 @@ def _group(rows, key):
     return out
 
 
+POSITION_ORDER = {"QB": 0, "RB": 1, "FB": 1, "WR": 2, "TE": 3}
+
+
+def _games(db: Session, league: str, rows: List[dict]) -> List[dict]:
+    """The week's games in the order they were played, each with its score
+    and how its projections did."""
+    by = defaultdict(list)
+    for r in rows:
+        by[r["game_id"]].append(r)
+    scores = {}
+    if league == "nfl" and by:
+        from football.models import NFLGame
+        for g in db.query(NFLGame).filter(NFLGame.id.in_(list(by))):
+            scores[g.id] = (g.away_team_abbr, g.away_score, g.home_team_abbr, g.home_score, g.kickoff_time)
+    out = []
+    for gid, rs in by.items():
+        first = rs[0]
+        graded = [r for r in rs if r["hit"] is not None]
+        away, a_sc, home, h_sc, kick = scores.get(gid, (None, None, None, None, None))
+        out.append({"game_id": gid, "matchup": first["matchup"], "game_date": first["game_date"],
+                    "kickoff_at": first["kickoff_at"], "kickoff_time": kick,
+                    "away_abbr": away, "home_abbr": home, "away_score": a_sc, "home_score": h_sc,
+                    "projections": len(rs), "graded": len(graded), "hits": sum(1 for r in graded if r["hit"]),
+                    "reconstructed": any(r["kind"] == "reconstructed" for r in rs)})
+    return sorted(out, key=lambda g: (str(g["game_date"]), g["kickoff_at"] or g["kickoff_time"] or "", g["game_id"]))
+
+
 def week_report(db: Session, league: str, season: int, week: int) -> dict:
-    rows = sorted((_row(s) for s in _chosen(db, league, season, week)),
-                  key=lambda r: (str(r["game_date"]), r["matchup"] or "", r["team_abbr"] or "",
-                                 r["player_name"] or "", r["market"]))
+    chosen = [_row(s) for s in _chosen(db, league, season, week)]
+    games = _games(db, league, chosen)
+    order = {g["game_id"]: i for i, g in enumerate(games)}
+    # Kickoff order, then away side before home, then a depth chart:
+    # QB, RB, WR, TE by rank - the way the games were played and read.
+    rows = sorted(chosen, key=lambda r: (order.get(r["game_id"], 99), bool(r["is_home"]),
+                                         POSITION_ORDER.get((r["position"] or "").upper(), 9),
+                                         r["depth_rank"] or 99, r["player_name"] or "", r["market"]))
     season_rows = [_row(s) for s in _chosen(db, league, season, through=week)]
     return {"league": league, "season": season, "week": week,
             "kinds": sorted({r["kind"] for r in rows}),
-            "rows": rows, "scorecard": scorecard(rows), "season_scorecard": scorecard(season_rows),
+            "games": games, "rows": rows, "scorecard": scorecard(rows), "season_scorecard": scorecard(season_rows),
             "small_n": SMALL_N}

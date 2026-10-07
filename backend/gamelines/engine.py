@@ -34,7 +34,13 @@ def _teams(db: Session, ids) -> dict:
 
 def _records(game: LeagueGame) -> dict:
     db = object_session(game)
-    rec = records.league(db, game.league, game.season) if db is not None else {}
+    if db is None:
+        return {"home_record": None, "away_record": None}
+    series = records.league_series(db, game)
+    if series:
+        # Postseason: the series score, not the regular-season record.
+        return {"home_record": series[0], "away_record": series[1]}
+    rec = records.league(db, game.league, game.season)
     return {"home_record": rec.get(game.home_team_id), "away_record": rec.get(game.away_team_id)}
 
 

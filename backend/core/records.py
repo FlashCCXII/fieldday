@@ -8,7 +8,9 @@ Regular season only, from completed games in our own tables:
        known. A PLAYOFF game (3) shows the SERIES instead - "(3-1)", the
        games these two have played against each other in this postseason up
        to that game (nba_series below).
-  CFB  league_games, season_type 'regular', the game's season
+  CFB, NHL, MLB...  league_games, season_type 'regular', the game's season.
+       A postseason game in a series sport shows the series instead
+       (league_series below), same as the NBA.
 
 It's the record ENTERING nothing in particular - simply the season so far,
 which is what a schedule shows. One query per league-season, memoised for a
@@ -126,6 +128,38 @@ def nba_series(db, game) -> Optional[Tuple[str, str]]:
                         (G.home_team_id == a) & (G.away_team_id == h))).all())
     hw = aw = 0
     for home_id, hs, as_ in rows:
+        winner = home_id if hs > as_ else (a if home_id == h else h)
+        if winner == h:
+            hw += 1
+        else:
+            aw += 1
+    return f"({hw}-{aw})", f"({aw}-{hw})"
+
+
+def league_series(db, game) -> Optional[Tuple[str, str]]:
+    """
+    Postseason series score for a league_games game (MLB, NHL), the NBA rule:
+    ("(2-1)", "(1-2)") for (home, away) from the completed postseason games
+    between these two teams this season, up to and including this game's
+    date. None outside the postseason, and for leagues where draws stand
+    (soccer knockouts are two-leg aggregates, not series).
+    """
+    if getattr(game, "season_type", None) != "postseason" or game.game_date is None:
+        return None
+    from gamelines import sports
+    if sports.config(game.league).get("ties") == "draw":
+        return None
+    from gamelines.models import LeagueGame as G
+    h, a = game.home_team_id, game.away_team_id
+    rows = (db.query(G.home_team_id, G.home_score, G.away_score)
+            .filter(G.league == game.league, G.season == game.season, G.season_type == "postseason",
+                    G.game_date <= game.game_date, G.home_score.isnot(None), G.away_score.isnot(None),
+                    or_((G.home_team_id == h) & (G.away_team_id == a),
+                        (G.home_team_id == a) & (G.away_team_id == h))).all())
+    hw = aw = 0
+    for home_id, hs, as_ in rows:
+        if hs == as_:
+            continue
         winner = home_id if hs > as_ else (a if home_id == h else h)
         if winner == h:
             hw += 1

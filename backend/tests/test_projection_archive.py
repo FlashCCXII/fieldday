@@ -123,6 +123,10 @@ check("calibration buckets and range coverage present",
       (len(sc["calibration"]), sc["range"]["nominal"]), (5, 68.3))
 check("split by market, position and consistency tier",
       ("RECEIVING_YARDS" in sc["by_market"], "WR" in sc["by_position"], bool(sc["by_consistency"])), (True, True, True))
+check("games listed in kickoff order with how they did",
+      [(g["matchup"], g["projections"] > 0, g["away_score"], g["home_score"]) for g in rep["games"]],
+      [("DEN @ KC", True, 17, 27)])
+check("rows run away side first, then home", rep["rows"][0]["team_abbr"], "DEN")
 check("weeks list", [(w["season"], w["week"], w["live"] > 0) for w in report.weeks(db, "nfl")], [(2026, 11, True)])
 
 # --- 4. reconstructed weeks ------------------------------------------------------------------------------

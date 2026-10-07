@@ -902,6 +902,68 @@ def _nfl_usage(db: Session, player_ids, before_date, team_abbr=None, season=None
     return out
 
 
+# Ruled out for this game, or as good as: these players drop below every
+# healthy player in their position group, so the backup reads as QB1.
+NFL_INACTIVE_STATUSES = {"Out", "Doubtful"}
+# Last week's Out carries into this week until this week's report says
+# otherwise: the Friday game status is days away when the week starts, and a
+# starter who was out on Sunday is still out on Wednesday far more often than not.
+CARRIED_OUT = "Out last week"
+FULL_PRACTICE = "full participation in practice"
+
+
+def _apply_nfl_injuries(db: Session, ranked, season: int, week: int):
+    """
+    Tag each player with his injury status for THIS game's week and re-rank
+    each position group with the unavailable at the bottom.
+
+    Unavailable = Out or Doubtful on this week's report, or Out last week with
+    nothing on this week's report yet that clears him (no game status and not
+    a full practice). The demoted player stays listed - with his tag - so a
+    user looking for him finds him and sees why he isn't the starter; the man
+    behind him takes his rank and his place in the default view.
+    """
+    ids = [p.id for p in ranked]
+    rows = (db.query(NFLInjury.player_id, NFLInjury.week, NFLInjury.report_status, NFLInjury.practice_status)
+            .filter(NFLInjury.player_id.in_(ids), NFLInjury.season == season,
+                    NFLInjury.week.in_([week, week - 1])).all())
+    this_week = {pid: (status, practice) for pid, wk, status, practice in rows if wk == week}
+    last_out = {pid for pid, wk, status, _ in rows if wk == week - 1 and status == "Out"}
+    for p in ranked:
+        status, practice = this_week.get(p.id, (None, None))
+        if status:
+            p.injury_status = status
+        elif p.id in last_out and FULL_PRACTICE not in str(practice or "").lower():
+            p.injury_status = CARRIED_OUT
+        else:
+            p.injury_status = None
+
+    out = []
+    groups = {}
+    for p in ranked:
+        groups.setdefault(p.position_group, []).append(p)
+    for group, members in groups.items():
+        down = lambda p: p.injury_status in NFL_INACTIVE_STATUSES or p.injury_status == CARRIED_OUT  # noqa: E731
+        if not any(down(p) for p in members):
+            out.extend(members)
+            continue
+        was_primary = {p.id for p in members if p.is_primary}
+        healthy = [p for p in members if not down(p)]
+        hurt = [p for p in members if down(p)]
+        limit = NFL_PRIMARY_DEPTH.get(group, 0)
+        for i, p in enumerate(healthy, start=1):
+            p.depth_rank = i
+            # Moving up into a starting slot because the starter is out makes
+            # him primary even with few snaps on record - that's the point.
+            p.is_primary = i <= limit
+        for j, p in enumerate(hurt, start=len(healthy) + 1):
+            p.depth_rank = j
+            # Still shown in the default view if he was a starter, tagged.
+            p.is_primary = p.id in was_primary
+        out.extend(healthy + hurt)
+    return out
+
+
 def _apply_depth_overrides(db: Session, ranked, team_abbr):
     """Hand-set ranks (nfl_depth_overrides) beat the heuristic within a group."""
     rows = {r.player_id: r.rank for r in db.query(NFLDepthOverride).filter(NFLDepthOverride.team_abbr == team_abbr)}
@@ -1314,11 +1376,7 @@ def get_matchup_roster(
         )
         ranked = _apply_depth_overrides(db, ranked, abbr)
         if game.season is not None and game.week is not None and ranked:
-            designations = dict(db.query(NFLInjury.player_id, NFLInjury.report_status).filter(
-                NFLInjury.player_id.in_([p.id for p in ranked]), NFLInjury.season == game.season,
-                NFLInjury.week == game.week, NFLInjury.report_status.isnot(None)).all())
-            for p in ranked:
-                p.injury_status = designations.get(p.id)
+            ranked = _apply_nfl_injuries(db, ranked, game.season, game.week)
         for p in ranked:
             p.props = nfl_props_for_position(p.position)
         # Read like a depth chart: QBs first, then backs, receivers, tight ends.
