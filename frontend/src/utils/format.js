@@ -31,6 +31,8 @@ export function formatStatValue(statKey, value) {
   // Rate markets carry a unit. Without the sign a projected 64.2 sits in the
   // same grid as 64.2 rushing yards and reads as a count.
   if (statKey === "COMPLETION_PCT") return `${num.toFixed(1)}%`;
+  // Yes/no markets come back as the chance of "yes".
+  if (statKey === "DRAW" || statKey === "BTTS") return `${Math.round(num)}%`;
 
   // ANYTIME_TD is a count now (Oct 2026): projected rush + rec TDs per game,
   // with lines at 0.5 / 1.5 like any other prop. Two decimals - 0.55 vs 0.48

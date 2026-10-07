@@ -41,6 +41,7 @@ export function formatBookSpread(book) {
 
 /** Direction labels: spreads cover or don't; everything else is over/under. */
 export function directionLabels(prop) {
+  if (isYesNo(prop)) return { OVER: "Yes", UNDER: "No", OVER_SHORT: "Yes", UNDER_SHORT: "No" };
   return isSpread(prop)
     ? { OVER: "Covers", UNDER: "Doesn't cover", OVER_SHORT: "Cov", UNDER_SHORT: "No" }
     : null;
@@ -48,3 +49,6 @@ export function directionLabels(prop) {
 
 /** Moneyline: "does this team win" - no line, no over/under. */
 export const isMoneyline = (prop) => String(prop || "").toUpperCase() === "MONEYLINE";
+
+/** Yes/no markets (soccer draw, both teams score): no line, OVER = yes. */
+export const isYesNo = (prop) => ["DRAW", "BTTS"].includes(String(prop || "").toUpperCase());

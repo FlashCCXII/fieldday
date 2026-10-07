@@ -58,6 +58,29 @@ def _win_prob(league: str, home_margin: float, total: float = None) -> float:
     return 1 - NormalDist(home_margin, sd).cdf(0.0)
 
 
+def _win_probs(league: str, home_margin: float, total: float = None):
+    """(P home wins, P away wins). They sum to 1 except where draws stand."""
+    p_home = _win_prob(league, home_margin, total)
+    from gamelines import sports
+    if sports.config(league).get("ties") == "draw":
+        return p_home, _win_prob(league, -home_margin, total)
+    return p_home, 1 - p_home
+
+
+# What a margin is counted in, for the words on the board.
+UNITS = {"nhl": "goals", "mlb": "runs"}
+
+
+def _units(league: str) -> str:
+    from gamelines import sports
+    return UNITS.get(league) or ("goals" if sports.config(league).get("ties") == "draw" else "pts")
+
+
+def _low_scoring(league: str) -> bool:
+    from gamelines import sports
+    return sports.config(league)["family"] == "poisson" or league == "mlb"
+
+
 def _is_toss_up(league: str, margin: float, p_home: float) -> bool:
     """A close game: a spread of COIN_FLIP_SPREAD or less in football/basketball;
     in low-scoring sports (where every spread is small) a win chance of 43-57%."""
@@ -85,20 +108,25 @@ def build(league: str, rows: List[dict], games_total: int, days: int) -> dict:
     upsets, flips, totals, gaps = [], [], [], []
     for r in priced:
         m, t = float(r["margin"]), float(r["total"])
-        p_home = _win_prob(league, m, t)
+        p_home, p_away = _win_probs(league, m, t)
         fav_home = m > 0
         dog = r["away_id"] if fav_home else r["home_id"]
         fav_name = r["home_name"] if fav_home else r["away_name"]
-        p_dog = 1 - p_home if fav_home else p_home
+        p_dog, p_fav = (p_away, p_home) if fav_home else (p_home, p_away)
+        low = _low_scoring(league)
         if m != 0 and p_dog >= UPSET_FLOOR:
+            # Low-scoring sports have no meaningful spread to quote ("+0.3"),
+            # so the favourite's chance does the talking there.
             upsets.append(item(r, dog, "MONEYLINE", f"{round(p_dog * 100)}% to win",
-                               f"+{abs(m):g} underdog vs {fav_name}", p_dog))
-        if _is_toss_up(league, m, p_home):
+                               f"underdog vs {fav_name} ({round(p_fav * 100)}%)" if low
+                               else f"+{abs(m):g} underdog vs {fav_name}", p_dog))
+        if _is_toss_up(league, m, p_home if not low else 0.5 + (p_home - p_away) / 2):
             fav = r["home_id"] if m >= 0 else r["away_id"]
-            flips.append(item(r, fav, "SPREAD",
-                              "Pick'em" if m == 0 else f"{fav_name} -{abs(m):g}",
-                              f"{round(max(p_home, 1 - p_home) * 100)}% / "
-                              f"{round(min(p_home, 1 - p_home) * 100)}% to win", abs(m)))
+            draw = 1 - p_home - p_away
+            flips.append(item(r, fav, "MONEYLINE" if low else "SPREAD",
+                              "Pick'em" if m == 0 else (f"{fav_name} slight favourite" if low else f"{fav_name} -{abs(m):g}"),
+                              f"{round(max(p_home, p_away) * 100)}% / {round(min(p_home, p_away) * 100)}% to win"
+                              + (f", {round(draw * 100)}% draw" if draw > 0.01 else ""), abs(m)))
         totals.append((t, r))
         mm = r.get("model_margin")
         if mm is not None:
@@ -108,7 +136,7 @@ def build(league: str, rows: List[dict], games_total: int, days: int) -> dict:
             model_side = mm if gap > 0 else -mm
             line_side = m if gap > 0 else -m
             gaps.append(item(r, side, "SPREAD", f"Us {model_side:+.1f} · line {line_side:+g}",
-                             f"we have {name} {abs(gap):.1f} pts better than the line",
+                             f"we have {name} {abs(gap):.1f} {_units(league)} better than the line",
                              abs(gap)))
 
     upsets.sort(key=lambda x: -x["value"])

@@ -35,7 +35,7 @@ import TeamBadge from "../data/TeamBadge.jsx";
 import { DirectionToggle } from "../data/DirectionTag.jsx";
 import LineStepper from "../data/LineStepper.jsx";
 import FairLine from "../data/FairLine.jsx";
-import { bookFromMargin, directionLabels, formatBookSpread, isSpread, isMoneyline } from "../../utils/spread.js";
+import { bookFromMargin, directionLabels, formatBookSpread, isSpread, isMoneyline, isYesNo } from "../../utils/spread.js";
 import { cn } from "../../utils/cn.js";
 import ProjectionBreakdown from "../data/ProjectionBreakdown.jsx";
 import RecentGamesChart from "../data/RecentGamesChart.jsx";
@@ -58,6 +58,21 @@ const DEBOUNCE_MS = 400;
  * "player".
  */
 // Moneyline: who wins, as two plain percentages. No line, no over/under.
+/** Yes/no markets: the chance of each answer, the picked side highlighted. */
+function YesNoCall({ label, pYes, selected }) {
+  const yes = pYes == null ? null : Math.round(pYes);
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {[["OVER", "Yes", yes], ["UNDER", "No", yes == null ? null : 100 - yes]].map(([dir, word, p]) => (
+        <div key={dir} className={cn("rounded-lg border p-3", selected === dir ? "border-accent/40 bg-accent/5" : "border-line")}>
+          <p className="truncate text-xs text-muted">{label}: {word}</p>
+          <p className="type-stat-lg tnum text-content">{p == null ? "—" : `${p}%`}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function WinCall({ team, opponent, pWin }) {
   const mine = pWin == null ? null : Math.round(pWin);
   return (
@@ -173,6 +188,7 @@ export default function PlayerProjectionPanel({
   const addable = extra.available.filter((m) => !markets.includes(m));
   const detailData = priced.data;
   const moneyline = isMoneyline(selectedProp);
+  const yesNo = isYesNo(selectedProp);
   const opponentName = player && matchup
     ? (player.is_home ? matchup.away_team_name ?? matchup.away_team_abbr : matchup.home_team_name ?? matchup.home_team_abbr)
     : null;
@@ -197,7 +213,12 @@ export default function PlayerProjectionPanel({
     // least once"). Everything else waits for its fair line - NOT the
     // average, which on a skewed stat is a line the model says to take the
     // under on.
-    if (prop === "ANYTIME_TD") {
+    if (isYesNo(prop)) {
+      // Draw / both teams score: yes or no, nothing to step.
+      setLine("0.5");
+      setDirection("OVER");
+      setAwaitingFairLine(false);
+    } else if (prop === "ANYTIME_TD") {
       setLine("0.5");
       setAwaitingFairLine(false);
     } else if (isMoneyline(prop)) {
@@ -297,7 +318,7 @@ export default function PlayerProjectionPanel({
                 <StatTile
                   key={prop}
                   statKey={prop}
-                  label={prop.replace(/_/g, " ")}
+                  label={marketLabel(prop)}
                   value={summary.data?.[prop]}
                   selected={selectedProp === prop}
                   onSelect={handlePropSelect}
@@ -328,7 +349,10 @@ export default function PlayerProjectionPanel({
               ) : null}
             </div>
 
-            {moneyline ? null : <>
+            {yesNo ? (
+              <DirectionToggle value={direction} onChange={setDirection} labels={directionLabels(selectedProp)} />
+            ) : null}
+            {moneyline || yesNo ? null : <>
             <FairLine
               market={selectedProp}
               fairLine={priced.fairLine}
@@ -378,6 +402,8 @@ export default function PlayerProjectionPanel({
 
                 {moneyline ? (
                   <WinCall team={player.name} opponent={opponentName} pWin={priced.pOver} />
+                ) : yesNo ? (
+                  <YesNoCall label={marketLabel(selectedProp)} pYes={priced.pOver} selected={direction} />
                 ) : <OverUnderCall
                   projected={detailData.projected_stat}
                   line={line}
@@ -391,7 +417,7 @@ export default function PlayerProjectionPanel({
 
                 {/* A margin range against a book-style line would read
                     backwards, so spreads skip it. */}
-                {isSpread(selectedProp) || moneyline ? null : <RangeBar
+                {isSpread(selectedProp) || moneyline || yesNo ? null : <RangeBar
                   label="Boom / bust range"
                   lower={detailData.lower_bound}
                   upper={detailData.upper_bound}
@@ -399,9 +425,9 @@ export default function PlayerProjectionPanel({
                   line={numericLine}
                 />}
 
-                <RecentGamesChart games={detailData.recent_games} line={line} />
+                {yesNo ? null : <RecentGamesChart games={detailData.recent_games} line={line} />}
 
-                {detailData.breakdown ? (
+                {yesNo ? null : detailData.breakdown ? (
                   <ProjectionBreakdown market={selectedProp} steps={detailData.breakdown} />
                 ) : (
                   // Composite, rate, binary and team markets aren't one chain of
@@ -450,6 +476,8 @@ export default function PlayerProjectionPanel({
                       ? `Add anyway - ${detailData.analysis.availability_status.toLowerCase()}`
                       : moneyline
                       ? `Add ${player.name} to win`
+                      : yesNo
+                      ? `Add ${marketLabel(selectedProp).toLowerCase()}: ${direction === "UNDER" ? "no" : "yes"}`
                       : isSpread(selectedProp)
                       ? `Add ${player.name} ${numericLine == null ? "—" : formatBookSpread(numericLine)}${direction === "UNDER" ? " (doesn't cover)" : ""} to slip`
                       : `Add ${DIRECTION[direction].label.toLowerCase()} ${numericLine ?? "—"} to slip`}

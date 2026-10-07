@@ -60,6 +60,9 @@ export function useProjectionSummary({ league, mode, subject, opponent, isHome, 
     enabled: Boolean(enabled && subject && opponent && (!isGameLines || gameId != null)),
     queryKey: ["summary", league, mode, subject?.id, opponent?.id, isHome, isGameLines ? gameId : null],
     queryFn: async () => {
+      if (isGameLines && mode === "player") {
+        return api.get(`/leagues/${league}/players/${subject?.id}/summary?${qs({ game_id: gameId })}`);
+      }
       if (isGameLines) {
         // One request gives both sides' tiles; pick this subject's side.
         const game = await api.get(`/leagues/${league}/games/${gameId}`);
@@ -99,7 +102,16 @@ export function useProjectionDetail({
     queryKey: ["detail", league, mode, subject?.id, opponent?.id, isHome, propType, numericLine, direction,
                isGameLines ? gameId : null],
     queryFn: () =>
-      isGameLines
+      isGameLines && mode === "player"
+        ? api.post(
+            `/leagues/${league}/players/${subject?.id}/price?${qs({
+              game_id: gameId,
+              market: propType,
+              ...(numericLine != null ? { line: numericLine, direction } : {}),
+            })}`,
+            {}
+          )
+        : isGameLines
         ? api.post(
             `/leagues/${league}/games/${gameId}/price?${qs({
               team_id: subject?.id,

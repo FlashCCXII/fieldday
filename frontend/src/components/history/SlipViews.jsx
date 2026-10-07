@@ -12,7 +12,7 @@ import TeamBadge from "../data/TeamBadge.jsx";
 import StatusBadge from "../data/StatusBadge.jsx";
 import DirectionTag from "../data/DirectionTag.jsx";
 import SportIcon from "../brand/SportIcon.jsx";
-import { bookFromMargin, directionLabels, formatBookSpread, isMoneyline, isSpread } from "../../utils/spread.js";
+import { bookFromMargin, directionLabels, formatBookSpread, isMoneyline, isSpread, isYesNo } from "../../utils/spread.js";
 import { marketLabel, statIcon } from "../../design/icons.js";
 import { formatDay } from "../../utils/games.js";
 import { bookName } from "../../utils/books.js";
@@ -71,7 +71,8 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
               <span className="rounded-md bg-elevated px-1.5 py-0.5 text-xs font-semibold text-content">To win</span>
             ) : (
               <DirectionTag direction={bet.direction}
-                            line={isSpread(bet.prop_type) ? formatBookSpread(bookFromMargin(bet.line)) : bet.line}
+                            line={isSpread(bet.prop_type) ? formatBookSpread(bookFromMargin(bet.line))
+                                  : isYesNo(bet.prop_type) ? null : bet.line}
                             labels={directionLabels(bet.prop_type)} />
             )}
             {bet.actual_value != null ? (

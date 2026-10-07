@@ -50,12 +50,12 @@ export default function MatchupsPage({ league }) {
               ? "Pick a game to see every player's projections."
               : "Pick a game for its spread, total and moneyline."
       }
-      actions={
+      actions={meta.isGameLines ? null : (
         <Link to="/projections" className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-elevated hover:text-content">
           <Search className="h-4 w-4" aria-hidden="true" />
           <span className="hidden sm:inline">Find any player</span>
         </Link>
-      }
+      )}
     />
   );
 

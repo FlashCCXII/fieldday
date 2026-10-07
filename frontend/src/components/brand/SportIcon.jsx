@@ -1,7 +1,6 @@
 // src/components/brand/SportIcon.jsx
 //
-// NFL and NBA glyphs. Lucide (the app's icon set) has neither an American
-// football nor a basketball, so these are drawn to Lucide's grid and stroke
+// Sport glyphs. Lucide (the app's icon set) has no sport balls, so these are drawn to Lucide's grid and stroke
 // rules - 24x24, 2px round-capped strokes, currentColor - so they sit beside
 // Lucide icons without looking borrowed. Generic ball shapes, not league marks.
 
@@ -53,6 +52,36 @@ export function BasketballIcon(props) {
   );
 }
 
+export function HockeyIcon(props) {
+  return (
+    <Base {...props}>
+      <path d="M8 3v11.5a2.5 2.5 0 0 0 2.5 2.5H14" />
+      <path d="M16 3v11.5a2.5 2.5 0 0 1-2.5 2.5" />
+      <ellipse cx="12" cy="20" rx="4" ry="1.5" />
+    </Base>
+  );
+}
+
+export function BaseballIcon(props) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M6.3 5.1c2 2 2.6 4.4 2.6 6.9s-.6 4.9-2.6 6.9" />
+      <path d="M17.7 5.1c-2 2-2.6 4.4-2.6 6.9s.6 4.9 2.6 6.9" />
+    </Base>
+  );
+}
+
+export function SoccerIcon(props) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m12 7.5 4 2.9-1.5 4.7h-5L8 10.4Z" />
+      <path d="M12 7.5V3.2M16 10.4l4.1-1.3M14.5 15.1l2.5 3.5M9.5 15.1 7 18.6M8 10.4 3.9 9.1" />
+    </Base>
+  );
+}
+
 // League ids and legacy bet sport values -> sport. Keyed explicitly: this used
 // to be `isNba ? basketball : football`, which would have drawn a football for
 // every league that isn't the NBA - MLB and the Premier League included.
@@ -60,7 +89,9 @@ const SPORT_OF = {
   nfl: "football", cfb: "football", football: "football",
   nba: "basketball", basketball: "basketball",
   mlb: "baseball", baseball: "baseball",
-  epl: "soccer", ucl: "soccer", soccer: "soccer",
+  nhl: "hockey", hockey: "hockey",
+  epl: "soccer", ucl: "soccer", laliga: "soccer", bundesliga: "soccer", ligue1: "soccer",
+  worldcup: "soccer", euro: "soccer", soccer: "soccer",
 };
 
 /** A neutral mark for a sport without its own glyph yet. */
@@ -77,5 +108,8 @@ export default function SportIcon({ sport, league, ...props }) {
   const kind = SPORT_OF[String(sport || league || "").toLowerCase()];
   if (kind === "basketball") return <BasketballIcon title={props.title ?? "Basketball"} {...props} />;
   if (kind === "football") return <FootballIcon title={props.title ?? "Football"} {...props} />;
+  if (kind === "hockey") return <HockeyIcon title={props.title ?? "Hockey"} {...props} />;
+  if (kind === "baseball") return <BaseballIcon title={props.title ?? "Baseball"} {...props} />;
+  if (kind === "soccer") return <SoccerIcon title={props.title ?? "Soccer"} {...props} />;
   return <GenericIcon title={props.title ?? ""} {...props} />;
 }

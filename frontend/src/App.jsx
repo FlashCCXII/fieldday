@@ -26,13 +26,13 @@ import GameLinesPage from "./pages/GameLinesPage.jsx";
 const guarded = (el) => <ErrorBoundary>{el}</ErrorBoundary>;
 
 /**
- * One game: rosters + props for NFL/NBA, game lines only for league-generic
- * leagues (CFB). Chosen from the league's registry entry, not its name.
+ * One game: rosters + props wherever the league has player markets (NFL, NBA,
+ * NHL, MLB), game lines only otherwise (CFB, soccer). Chosen from the league's registry entry, not its name.
  */
 function MatchupRoute() {
   const { league } = useParams();
-  const { isGameLines } = useLeagueMeta(league);
-  return isGameLines ? <GameLinesPage /> : <MatchupPage />;
+  const { isGameLines, hasPlayers } = useLeagueMeta(league);
+  return isGameLines && !hasPlayers ? <GameLinesPage /> : <MatchupPage />;
 }
 
 export default function App() {

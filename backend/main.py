@@ -1810,6 +1810,11 @@ def get_top_picks(
     confidence" list would put everything - the two facts together are why
     this ranks by gap rather than by probability.
     """
+    lg_id = (league or "").lower()
+    if lg_id in leagues.LEAGUES and leagues.get(lg_id).storage == "gamelines":
+        if not (leagues.is_live(lg_id) and leagues.get(lg_id).has_player_markets):
+            raise HTTPException(400, f"No player picks for '{league}'.")
+        return _gamelines_top_picks(db, lg_id, days, limit, game_id)
     sport = _league_or_400(league)
     matchups = get_schedule(league=league, days=days, db=db)
     if game_id is not None:
@@ -1958,6 +1963,86 @@ def get_top_picks(
     # One pick per player (his strongest) and a cap per game. Receiving yards
     # and receptions for one receiver are nearly the same bet, so listing both
     # double-counted a single opinion. One game's list allows two per player.
+    if game_id is not None:
+        return top_picks.select(candidates, min(limit, GAME_PICKS_LIMIT) if limit else GAME_PICKS_LIMIT,
+                                per_player=GAME_PICKS_PER_PLAYER, per_game=GAME_PICKS_LIMIT)
+    return top_picks.select(candidates, limit)
+
+
+# Markets ranked for NHL/MLB picks: the ones books post for nearly everyone
+# in the role, so a pick is something you could actually bet.
+GAMELINES_PICK_MARKETS = {
+    "skater": ["SHOTS_ON_GOAL", "POINTS"], "goalie": ["SAVES"],
+    "batter": ["HITS", "TOTAL_BASES"], "pitcher": ["PITCHER_STRIKEOUTS", "PITCHER_OUTS"],
+}
+
+
+def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_id: Optional[int]):
+    """Top Picks for leagues in the generic tables (gamelines/props.py): same
+    rules as NFL/NBA - recent form (or a posted line) as the line, ranked by
+    the gap in standard deviations, probability capped."""
+    import math as _math
+    from gamelines import props as gl_props
+    matchups = get_schedule(league=league, days=days, db=db)
+    if game_id is not None:
+        matchups = [m for m in matchups if m.game_id == game_id]
+    else:
+        # The current slate: the first two days with games.
+        dates = sorted({m.game_date for m in matchups if m.home_score is None})[:2]
+        matchups = [m for m in matchups if m.game_date in dates]
+    try:
+        posted_lines = odds_lookup.preload(db, league)
+    except Exception:  # noqa: BLE001
+        posted_lines = lambda subject, market: []  # noqa: E731
+    candidates = []
+    for matchup in matchups:
+        if matchup.home_score is not None or clock.has_started(matchup.start_at):
+            continue
+        try:
+            roster = _gamelines_roster(db, league, matchup.game_id)
+        except HTTPException:
+            continue
+        for player in [*roster.home_players, *roster.away_players]:
+            if not player.is_primary:
+                continue
+            opponent_id = matchup.away_team_id if player.is_home else matchup.home_team_id
+            for prop in GAMELINES_PICK_MARKETS.get(player.position_group or "", []):
+                p = gl_props.project(db, league, int(player.id), prop, opponent_id)
+                if p is None or p["games"] < 5:
+                    continue
+                mean, sd = p["mean"], _math.sqrt(max(p["var"], 1e-9))
+                recent = [g["value"] for g in p["recent_games"][:10]]
+                recent_avg = sum(recent) / len(recent) if recent else None
+                posted = posted_lines(player.id, prop)
+                if posted:
+                    line, line_book = float(posted[0]["line"]), posted[0]["book"]
+                elif recent_avg:
+                    line, line_book = _half_point(recent_avg), None
+                else:
+                    continue
+                if line < 0.5:
+                    continue
+                gap = (mean - line) / sd
+                if abs(gap) < TOP_PICK_MIN_GAP_SDS:
+                    continue
+                direction, probability = top_picks.favoured_side(gl_props.nb_over(mean, p["var"], line))
+                probability = round(probability)
+                if (direction == "OVER") != (mean > line):
+                    continue
+                if not (top_picks.MIN_PROBABILITY <= probability <= TOP_PICK_MAX_PROBABILITY):
+                    continue
+                pick = TopPick(
+                    league=league, game_id=matchup.game_id, game_date=matchup.game_date, week=None,
+                    matchup=f"{matchup.away_team_abbr} @ {matchup.home_team_abbr}",
+                    player_id=player.id, player_name=player.name, position=player.position,
+                    depth_rank=player.depth_rank, team_abbr=player.team_abbr,
+                    headshot_url=player.headshot_url, team_color=player.team_color,
+                    is_home=player.is_home, opponent_team_id=opponent_id, prop=prop, line=line,
+                    direction=direction, projected=round(mean, 1), recent_avg=round(recent_avg or 0, 1),
+                    gap_sds=round(gap, 2), probability=probability, line_book=line_book,
+                )
+                candidates.append(top_picks.Candidate(player_id=player.id, game_id=matchup.game_id,
+                                                      score=abs(gap), probability=probability, pick=pick))
     if game_id is not None:
         return top_picks.select(candidates, min(limit, GAME_PICKS_LIMIT) if limit else GAME_PICKS_LIMIT,
                                 per_player=GAME_PICKS_PER_PLAYER, per_game=GAME_PICKS_LIMIT)

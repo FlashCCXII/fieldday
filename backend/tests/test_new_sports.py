@@ -113,6 +113,10 @@ ml = client.post(f"/leagues/nhl/games/{up.id}/price?team_id={up.home_team_id}&ma
 check("NHL moneyline priced from the goal model", 1 < ml["likelihood"]["percentage"] < 99, True)
 check("NHL schedule served on /schedule too", [g["game_id"] for g in client.get("/schedule?league=nhl").json()], [up.id])
 
+tp = client.get(f"/top-picks?league=nhl&game_id={up.id}")
+check("NHL top picks served", (tp.status_code, isinstance(tp.json(), list)), (200, True))
+check("soccer has no player picks", client.get("/top-picks?league=epl").status_code, 400)
+
 # bet + settle a player prop
 b = client.post("/bets", json={"sport": "FOOTBALL", "league": "nhl", "prop_type": "SHOTS_ON_GOAL", "line": 3.5,
                                "direction": "OVER", "is_home": True, "opponent_team_id": up.away_team_id,

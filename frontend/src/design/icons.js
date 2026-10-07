@@ -118,7 +118,11 @@ export function marketLabel(prop) {
                     "yards per carry": "Yards per carry", "anytime td": "Anytime TD",
                     pr: "Pts + reb", pa: "Pts + ast", ra: "Reb + ast", stocks: "Steals + blocks",
                     reb: "Rebounds", ast: "Assists", stl: "Steals", blk: "Blocks",
-                    tov: "Turnovers", pra: "Pts + reb + ast" };
+                    tov: "Turnovers", pra: "Pts + reb + ast",
+                    btts: "Both teams score", rbis: "RBIs", "hits runs rbis": "Hits + runs + RBIs",
+                    "batter walks": "Walks", "batter strikeouts": "Strikeouts (batting)",
+                    "pitcher strikeouts": "Strikeouts", "pitcher outs": "Outs recorded",
+                    "shots on goal": "Shots on goal", "power play goals": "Power-play goals" };
   if (special[s]) return special[s];
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
