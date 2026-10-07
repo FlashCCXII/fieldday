@@ -282,7 +282,9 @@ def _create_new_tables(engine) -> None:
         from football.models import NFLDepthOverride
         from odds.models import PropLine
         from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat, LeagueTeam
+        from history.models import ProjectionSnapshot
         Base.metadata.create_all(bind=engine, tables=[
+            ProjectionSnapshot.__table__,
             NFLDepthOverride.__table__, Follow.__table__, PropLine.__table__,
             LeagueTeam.__table__, LeagueGame.__table__,
             LeaguePlayer.__table__, LeaguePlayerGameStat.__table__,

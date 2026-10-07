@@ -55,6 +55,17 @@ class NFLPlayerAnalysis(BaseModel):
     is_unavailable: Optional[bool] = False
 
 
+class DefenseContext(BaseModel):
+    text: str
+    rank: int
+    of: int
+    games: int
+    per_game: float
+    group: str
+    stat: str
+    adjusted_note: Optional[str] = None
+
+
 class NFLPlayerProjectionResponse(BaseModel):
     projected_stat: float
     upper_bound: float
@@ -68,6 +79,9 @@ class NFLPlayerProjectionResponse(BaseModel):
     market_lines: List[MarketLine] = []
     consistency: Optional[Consistency] = None
     ladder: Optional[ProbabilityLadder] = None
+    # "Allows the 4th-most receiving yards to WRs (last 6 games)" - see
+    # football/defense_vs_position.context. None when there's too little data.
+    defense_context: Optional[DefenseContext] = None
     # "How we got here" and the games behind it. None for composite, rate and
     # binary markets, which aren't built as one chain of steps.
     breakdown: Optional[List[BreakdownStep]] = None

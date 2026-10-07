@@ -1,0 +1,70 @@
+name: Projection snapshots
+
+# The projection archive (backend/history/): what the model said, written when
+# it said it, so "Past weeks" can show projections as they stood - never
+# recomputed afterwards. Settles finished games' actuals first, then snapshots
+# every bookable player in every game that hasn't kicked off. Unchanged rows
+# are skipped, so frequent runs cost little.
+#
+#   Wed 15:00 UTC      midweek
+#   Thu 22:30 UTC      before Thursday night (inactives ~90 min before kickoff)
+#   Sun 15:45 UTC      after the 1pm ET inactives (EDT; an hour early in EST)
+#   Sun 19:00 UTC      before the late window
+#   Sun 23:15 UTC      before Sunday night
+#   Mon 22:45 UTC      before Monday night
+#   Tue 12:00 UTC      settle Monday night
+on:
+  schedule:
+    - cron: "0 15 * * 3"
+    - cron: "30 22 * * 4"
+    - cron: "45 15 * * 0"
+    - cron: "0 19 * * 0"
+    - cron: "15 23 * * 0"
+    - cron: "45 22 * * 1"
+    - cron: "0 12 * * 2"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "snapshot | fill | reconstruct"
+        default: "snapshot"
+      season:
+        description: "reconstruct: season (e.g. 2026)"
+        default: ""
+      week:
+        description: "reconstruct: first week"
+        default: ""
+      through:
+        description: "reconstruct: last week (optional)"
+        default: ""
+
+concurrency:
+  group: projection-snapshots
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: Check secrets
+        run: '[ -n "$DATABASE_URL" ] || { echo "::error::DATABASE_URL secret is not set"; exit 1; }'
+      - name: Run
+        working-directory: backend
+        run: |
+          ACTION="${{ inputs.action || 'snapshot' }}"
+          if [ "$ACTION" = "reconstruct" ]; then
+            ARGS="--season ${{ inputs.season }} --week ${{ inputs.week }}"
+            [ -n "${{ inputs.through }}" ] && ARGS="$ARGS --through ${{ inputs.through }}"
+            python -m history.archive reconstruct $ARGS
+          else
+            python -m history.archive "$ACTION"
+          fi

@@ -188,7 +188,7 @@ def is_role_affected(result) -> bool:
 
 
 def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=None,
-        min_projection=0.25, market=None):
+        min_projection=0.25, market=None, split_positions=False):
     """
     `subset` optionally filters on the PROJECTION RESULT, not the sample, so a
     slice like "only players who changed role" is decided by what the engine
@@ -201,6 +201,7 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
     # them - the first NFL defence sweep returned identical numbers for every
     # parameter because the columns it read were NULL, and nothing said so.
     multipliers, no_data = [], 0
+    positions = {}
     calibration = defaultdict(lambda: {"n": 0, "hits": 0})
 
     project = project or project_player_stat
@@ -228,6 +229,13 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
         actual = getattr(stat_row, stat_col, 0) or 0
         projected, sd = result["projected"], result["sd"]
         collected.append((projected, sd, actual, stat_row.id))
+        if split_positions:
+            # The same split for every config (WR1 vs WR2+ from pre-game
+            # target baselines), so bias by position compares like with like.
+            from football import defense_vs_position as dvp
+            pos = result.get("position")
+            positions[stat_row.id] = (dvp.table(db, game.game_date).bucket_of(stat_row.player_id, pos, game.game_date)
+                                      if pos == "WR" else pos) or "?"
 
     # --- Drop samples whose projection is too small to say anything --------
     #
@@ -473,7 +481,13 @@ def run(db, samples, stat_col, config, label, skewed=True, project=None, subset=
             for b, d in calibration.items() if d["n"]) / total_n
     ) if total_n else None
 
+    by_pos = defaultdict(list)
+    for p_, _, a_, rid in collected:
+        if rid in positions:
+            by_pos[positions[rid]].append(p_ - a_)
     return {
+        "bias_by_position": {k: (statistics.mean(v), statistics.mean(abs(x) for x in v), len(v))
+                             for k, v in by_pos.items()},
         "noise_floor": noise_floor,
         "residuals": residuals,
         "cal_error": cal_error,
@@ -827,6 +841,20 @@ NFL_CV_SWEEP = [
     ("level 0.80 + slope 0.50", NFLProjectionConfig(cv_level=0.80, cv_slope=0.50)),
 ]
 
+# Defence by position and role (item 3d, football/defense_vs_position.py).
+# The control is today's team-level factor; "position" REPLACES it. Expect a
+# smaller gain than the original team-level one (-0.20 MAE) - most of the
+# signal was already captured. Read bias by position as well as the bootstrap.
+NFL_DVP_SWEEP = [
+    ("team-level (live)", NFLProjectionConfig()),
+    ("no defence adjustment", NFLProjectionConfig(w_defense=0.0)),
+    ("position", NFLProjectionConfig(defense_mode="position")),
+    ("position, volume x0.5", NFLProjectionConfig(defense_mode="position", dvp_w_volume=0.5)),
+    ("position, efficiency only", NFLProjectionConfig(defense_mode="position", dvp_w_volume=0.0)),
+    ("position, k=8", NFLProjectionConfig(defense_mode="position", dvp_k=8.0)),
+    ("position, w=1.0", NFLProjectionConfig(defense_mode="position", w_defense=1.0)),
+]
+
 LEAGUES = {
     "nba": dict(stats=VALID_STATS, sweep=SWEEP, role_sweep=ROLE_SWEEP_NBA,
                 defense_sweep=DEFENSE_SWEEP_NBA, default=ProjectionConfig(),
@@ -837,6 +865,7 @@ LEAGUES = {
                 early_exit_sweep=NFL_EARLY_EXIT_SWEEP,
                 role_window_sweep=NFL_ROLE_WINDOW_SWEEP,
                 redistribution_sweep=NFL_REDISTRIBUTION_SWEEP,
+                dvp_sweep=NFL_DVP_SWEEP,
                 default=NFLProjectionConfig(),
                 project=project_nfl_player_stat, default_stat="RECEIVING_YARDS"),
 }
@@ -855,6 +884,8 @@ def main():
     parser.add_argument("--seed", type=int, default=0,
                         help="Seed for --sample spread/windy, so runs are repeatable.")
     parser.add_argument("--sweep", action="store_true")
+    parser.add_argument("--dvp-sweep", action="store_true", dest="dvp_sweep",
+                        help="defence by position/role vs the team-level factor (NFL), with bias by position")
     parser.add_argument("--defense-sweep", action="store_true",
                         help="Sweep the opposing-defence adjustment. Run over the "
                              "full population - every game has an opponent.")
@@ -956,7 +987,12 @@ def main():
             stat_col = league["stats"][stat_key]
             print(f"\n=== {stat_key.upper()} ===")
 
-            if getattr(args, "redistribution_sweep", False):
+            if getattr(args, "dvp_sweep", False):
+                configs = league.get("dvp_sweep")
+                if not configs:
+                    print("  (no defence-by-position sweep defined for this league)")
+                    continue
+            elif getattr(args, "redistribution_sweep", False):
                 configs = league.get("redistribution_sweep")
                 if not configs:
                     print("  (no redistribution sweep defined for this league)")
@@ -1014,7 +1050,8 @@ def main():
             for label, cfg in configs:
                 r = run(db, samples, stat_col, cfg, label,
                         project=league["project"], subset=subset, min_projection=args.min_projection,
-                        market=stat_key if args.empirical else None)
+                        market=stat_key if args.empirical else None,
+                        split_positions=getattr(args, "dvp_sweep", False))
                 if r:
                     results.append(r)
                     extra = ""
@@ -1081,6 +1118,18 @@ def main():
                     verdict = "significant" if (p > 0.95 or p < 0.05) else "noise"
                     print(f"    {r['label']:<28} dMAE={r_mae-base_mae:+.3f} (paired n={shared})"
                           f"  P={p:.2f}  [{verdict}]")
+
+            if getattr(args, "dvp_sweep", False):
+                groups = sorted({g for r in results for g in r.get("bias_by_position", {})})
+                print("\n  Bias (projected - actual) by position / role, MAE in brackets:")
+                print("    " + " " * 28 + "".join(f"{g:>16}" for g in groups))
+                for r in results:
+                    row = r.get("bias_by_position", {})
+                    cells = "".join(
+                        f"{row[g][0]:>+8.2f} ({row[g][1]:5.2f})" if g in row else f"{'-':>16}" for g in groups)
+                    print(f"    {r['label']:<28}{cells}")
+                print("    n: " + ", ".join(f"{g}={results[0]['bias_by_position'].get(g, (0, 0, 0))[2]}"
+                                           for g in groups))
 
             # Only configs that ran on the SAME samples as the baseline can be
             # compared to the baseline's noise floor, or to each other, by raw

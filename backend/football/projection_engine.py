@@ -11,7 +11,8 @@
 
 import math
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Optional
 
 from sqlalchemy.orm import Session, contains_eager
 from sqlalchemy import desc, or_
@@ -606,6 +607,24 @@ class NFLProjectionConfig:
     defense_clip_low: float = 0.75
     defense_clip_high: float = 1.30
 
+    # --- Defence by position and role (item 3d; football/defense_vs_position.py)
+    #
+    # "team"      the factor above: yards allowed per game, team level.
+    # "position"  REPLACES it (never stacks): what this defence allowed to
+    #             this player's bucket (QB / RB / WR1 / WR2+ / TE), each past
+    #             game measured against those players' own baselines
+    #             (schedule-adjusted), shrunk toward the prior season.
+    # Same w_defense and clip either way, so the two compare on equal terms.
+    # Stays "team" until the paired bootstrap says otherwise:
+    #     python analysis/backtest.py --league nfl --dvp-sweep --games 3000
+    defense_mode: str = "team"
+    dvp_window: int = 6           # current-season games, recency-weighted
+    dvp_k: float = 4.0            # n/(n+k) away from the prior-season factor
+    dvp_prior_carry: float = 0.5  # how much of last season's factor survives
+    # 1.0 = total (volume x efficiency). Below 1 keeps less of the volume
+    # (game-script) part; lower it if the Vegas-total layer is switched on.
+    dvp_w_volume: float = 1.0
+
 
 DEFAULT_CONFIG = NFLProjectionConfig()
 
@@ -665,6 +684,24 @@ def _fetch_vs_opponent(db: Session, player_id: str, opponent_abbr: str, player_a
     if as_of is not None:
         q = q.filter(NFLGame.game_date < as_of)
     return q.order_by(desc(NFLGame.game_date)).limit(limit).all()
+
+
+def _position_defense(db: Session, player_id, opponent_team_id: int, stat_col: str, as_of,
+                      config: "NFLProjectionConfig"):
+    """(factor, n games, bucket) from football/defense_vs_position.py."""
+    from football import defense_vs_position as dvp
+    if not config.w_defense:
+        return 1.0, 0, None
+    position = roles.position_of(db, player_id)
+    override = None
+    if as_of is None and position == "WR":
+        # Depth overrides describe today's depth chart, so only live - and
+        # only receivers need them (WR1 vs WR2+).
+        override = roles._team_overrides(db, _player_team_abbr(db, player_id)).get(str(player_id))
+    t = dvp.table(db, as_of)
+    bucket = t.bucket_of(player_id, position, as_of, override)
+    f, n, _ = dvp.factor(db, _team_abbr(db, opponent_team_id), bucket, stat_col, as_of, config)
+    return f, n, bucket
 
 
 def _defense_multiplier(db: Session, opponent_team_id: int, stat_col: str, as_of,
@@ -998,11 +1035,19 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     # five years, against a defence that has since changed staff and personnel.
     # This term is how the defence has actually been playing lately, against
     # everyone.
-    defense_multiplier, defense_samples = _defense_multiplier(
-        db, opponent_team_id, stat_col, as_of, config
-    )
-    projected = wf.to("defense", f"{opponent_abbr} defence", max(0.0, projected * defense_multiplier),
-                      factor=defense_multiplier)
+    defense_bucket = None
+    if config.defense_mode == "position":
+        defense_multiplier, defense_samples, defense_bucket = _position_defense(
+            db, player_id, opponent_team_id, stat_col, as_of, config)
+    else:
+        defense_multiplier, defense_samples = _defense_multiplier(
+            db, opponent_team_id, stat_col, as_of, config
+        )
+    projected = wf.to("defense", f"{opponent_abbr} defence"
+                      + (f" vs {defense_bucket}s" if defense_bucket else ""),
+                      max(0.0, projected * defense_multiplier),
+                      factor=defense_multiplier,
+                      note=("vs what the players it faced usually get" if defense_bucket else None))
 
     # --- Game environment -------------------------------------------------
     #
@@ -1133,6 +1178,8 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         # same as a league-average defence, and conflating the two is how a
         # whole parameter sweep came back identical across every setting.
         "defense_samples": defense_samples,
+        "defense_bucket": defense_bucket,
+        "position": position,
         # Surfaced so the UI can show a badge and Top Picks can filter, rather
         # than the number simply being lower with no stated reason. None means
         # no designation on the report - which is the normal case and is NOT
@@ -1460,6 +1507,38 @@ def nfl_anytime_td_probability(db: Session, player_id: str, opponent_team_id: in
                               line=0.5, as_of=as_of, config=config)
 
 
+def _context_column(prop: str, position: Optional[str]) -> Optional[str]:
+    """The one stat a market's defence context line talks about."""
+    if prop in NFL_VALID_PLAYER_STATS:
+        return NFL_VALID_PLAYER_STATS[prop]
+    parts = NFL_COMPOSITE_STATS.get(prop) or {}
+    prefer = {"QB": "passing_yards", "RB": "rushing_yards"}.get(position or "", "receiving_yards")
+    if prefer in parts:
+        return prefer
+    return next((c for c in ("receiving_yards", "rushing_yards", "passing_yards") if c in parts), None)
+
+
+def defense_context(db: Session, player_id: str, opponent_team_id: int, prop: str, as_of=None,
+                    config: NFLProjectionConfig = DEFAULT_CONFIG) -> Optional[dict]:
+    """"Allows the 4th-most receiving yards to WRs (last 6 games)" for the
+    overlay - plus the schedule-adjusted figure against this player's role.
+    Context, never a reason for a projection to fail."""
+    from football import defense_vs_position as dvp
+    try:
+        position = roles.position_of(db, player_id)
+        col = _context_column(prop, position)
+        if not col:
+            return None
+        cfg = config if config.defense_mode == "position" else replace(config, defense_mode="position")
+        adjusted, _, bucket = _position_defense(db, player_id, opponent_team_id, col, as_of, cfg)
+        return dvp.context(db, _team_abbr(db, opponent_team_id), position, col, as_of,
+                           adjusted=adjusted, bucket=bucket)
+    except Exception as exc:  # noqa: BLE001
+        print(f"⚠️  defence context unavailable: {type(exc).__name__}: {exc}")
+        db.rollback()
+        return None
+
+
 def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int, prop_type: str,
                               is_home: bool = True, line: float = None, direction: str = None,
                               as_of=None, config: NFLProjectionConfig = DEFAULT_CONFIG):
@@ -1584,6 +1663,7 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
         fair_line=ladder["fair_line"] if ladder else None,
         ladder=ladder,
         consistency=consistency.rate("nfl", prop, projected, sd),
+        defense_context=defense_context(db, player_id, opponent_team_id, prop, as_of, config),
         breakdown=result.get("breakdown"),
         recent_games=result.get("recent_games"),
         analysis=NFLPlayerAnalysis(

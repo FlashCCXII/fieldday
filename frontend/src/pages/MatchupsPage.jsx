@@ -6,7 +6,7 @@
 
 import React, { useMemo } from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, CalendarDays, Search } from "lucide-react";
+import { AlertCircle, CalendarDays, Search, History } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
 import Button from "../components/ui/Button.jsx";
@@ -51,10 +51,18 @@ export default function MatchupsPage({ league }) {
               : "Pick a game for its spread, total and moneyline."
       }
       actions={meta.isGameLines ? null : (
+        <div className="flex items-center gap-1">
+        {league === "nfl" ? (
+          <Link to="/past-weeks" className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-elevated hover:text-content">
+            <History className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Past weeks</span>
+          </Link>
+        ) : null}
         <Link to="/projections" className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-muted hover:bg-elevated hover:text-content">
           <Search className="h-4 w-4" aria-hidden="true" />
           <span className="hidden sm:inline">Find any player</span>
         </Link>
+        </div>
       )}
     />
   );

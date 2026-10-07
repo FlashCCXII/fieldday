@@ -415,6 +415,16 @@ export default function PlayerProjectionPanel({
                 />}
                 <ConsistencyBadge consistency={priced.fresh ? detailData.consistency : null} className="mt-1.5" />
 
+                {/* How this defence has played against the position (NFL). */}
+                {priced.fresh && detailData.defense_context ? (
+                  <div className="rounded-lg border border-line bg-surface px-3 py-2 text-sm">
+                    <p className="text-content">{detailData.defense_context.text}</p>
+                    {detailData.defense_context.adjusted_note ? (
+                      <p className="mt-0.5 text-xs text-muted">{detailData.defense_context.adjusted_note}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {/* A margin range against a book-style line would read
                     backwards, so spreads skip it. */}
                 {isSpread(selectedProp) || moneyline || yesNo ? null : <RangeBar

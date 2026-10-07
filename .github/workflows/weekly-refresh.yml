@@ -134,7 +134,7 @@ jobs:
           for JOB in ${{ steps.plan.outputs.jobs }}; do
             echo "::group::$JOB"
             case "$JOB" in
-              nfl:results)  python database/data_seeder.py $FLAG ;;
+              nfl:results)  python database/data_seeder.py $FLAG && python -m history.archive fill ;;
               nfl:injuries) python database/data_seeder.py --injuries-only ;;
               nba:results)  python database/basketball_seeder.py ;;
               # --full on a manual "full" run backfills 3 seasons + current

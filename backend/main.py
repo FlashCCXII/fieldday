@@ -121,6 +121,9 @@ from core.models import sync_generic_refs  # noqa: E402
 from core.schemas import MarketLine  # noqa: E402
 
 app.include_router(gl_routes.router)
+from history import routes as history_routes  # noqa: E402
+from history.models import ProjectionSnapshot  # noqa: E402,F401  (create_all)
+app.include_router(history_routes.router)
 gl_bets.register()
 
 # --- Startup Event ---

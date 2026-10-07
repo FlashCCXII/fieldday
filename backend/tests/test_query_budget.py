@@ -127,6 +127,13 @@ def measure(fn):
     return result, count["q"]
 
 
+# The defence-by-position table (football/defense_vs_position.py) is a
+# process-level cache, loaded once and rebuilt only when the stats table
+# changes - like the position cache, not a per-request cost. Warm it here so
+# the budgets measure requests, not that one-off load.
+from football import defense_vs_position as _dvp  # noqa: E402
+_dvp.table(db)
+
 print("query budgets (cold caches)")
 cases = {
     "one projection": lambda: get_nfl_player_projection(db, "KC5", 2, "RECEIVING_YARDS", True),
