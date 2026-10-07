@@ -6,7 +6,9 @@ from odds import markets as mk
 from odds.models import PropLine
 
 # A line older than this is from a previous slate or a stale fetch; not shown.
-MAX_AGE = timedelta(hours=48)
+# Daily refresh, plus slack for a skipped early fetch (quota pacing) - the UI
+# shows "updated Nh ago" so an older line is never presented as fresh.
+MAX_AGE = timedelta(hours=72)
 
 
 def _upcoming_game_ids(db, league):

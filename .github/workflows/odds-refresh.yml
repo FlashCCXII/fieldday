@@ -2,12 +2,21 @@ name: Odds refresh
 
 # Posted player-prop lines from The Odds API into prop_lines (backend/odds/).
 #
-# FREE TIER: 500 credits a month. One run a day at 14:00 UTC (10am ET) for
-# games kicking off in the next 24 hours fetches each NFL game once, on game
-# day: ~16 games x 4 markets x 1 region (DFS) = ~64 credits a week, ~280 a
-# month, plus NBA game lines (one 2-credit call a day, ~60/month) for the
-# slate board - ~340 of 500. backend/odds/fetch.py stops at
-# ODDS_RESERVE credits left, so a heavy week can't burn the month.
+# DAILY, ALL WEEK: one run a day at 14:00 UTC (10am ET) for every game in the
+# next 7 days, so lines exist for people who bet midweek, not only on game
+# day. Each game is refreshed once a day (ODDS_MIN_AGE_HOURS skips repeats).
+#
+# Cost: ~16 NFL games x 4 markets x 7 days = ~450 credits a week (~1,950 a
+# month) - more than the FREE tier's 500. So early-week fetches are paced
+# (backend/odds/fetch.py): game-day fetches always run, and early ones only
+# spend credits above ODDS_DAILY_NEED a day for the rest of the quota cycle.
+# On the free tier that means game day is always covered and earlier lines
+# appear while budget allows (soonest games first).
+#
+# On a paid plan (the $30 20K plan covers all of this many times over), set
+# the repository VARIABLE ODDS_DAILY_NEED to 0 to switch pacing off. Set
+# ODDS_RESET_DAY to the day of the month your quota renews. Runs stop at
+# ODDS_RESERVE credits left either way.
 #
 # NBA PROPS are off on the free tier (~8 games a day x 3 markets = ~700 a month on
 # its own). On a paid plan: add nba to ODDS_LEAGUES, us to ODDS_REGIONS for
@@ -22,7 +31,7 @@ on:
         default: "nfl"
       hours:
         description: "Fetch games kicking off within this many hours"
-        default: "24"
+        default: "168"
       dry_run:
         description: "List what would be fetched, spend nothing"
         type: boolean
@@ -40,7 +49,10 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
       ODDS_LEAGUES: ${{ inputs.leagues || 'nfl' }}
-      ODDS_HOURS: ${{ inputs.hours || '24' }}
+      ODDS_HOURS: ${{ inputs.hours || '168' }}
+      ODDS_MIN_AGE_HOURS: "20"
+      ODDS_DAILY_NEED: ${{ vars.ODDS_DAILY_NEED || '12' }}
+      ODDS_RESET_DAY: ${{ vars.ODDS_RESET_DAY || '1' }}
       ODDS_REGIONS: us_dfs
       ODDS_RESERVE: "40"
       ODDS_GAME_LINES: nba        # spreads+totals for the NBA slate board, 2 credits a run

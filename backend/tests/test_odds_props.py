@@ -110,6 +110,27 @@ try:
 except BudgetExhausted:
     check("reserve stops the run before spending", "stopped", "stopped")
 
+# --- all-week fetching -------------------------------------------------------------------
+db.add(NFLGame(id=51, game_id_str="g51", season=2026, week=6, game_date=clock.et_date(NOW + timedelta(days=5)),
+               kickoff_time=(NOW + timedelta(days=5)).astimezone(clock.ET).strftime("%H:%M"),
+               home_team_abbr="KC", away_team_abbr="BUF"))
+db.commit()
+fc = FakeClient()
+s = fetch.fetch_league(db, fc, "nfl", 168, ["RECEIVING_YARDS", "PASSING_YARDS"], ["us_dfs"], 40, now=NOW,
+                       log=lambda *_: None, min_age_hours=20)
+check("a 7-day window fetches later games too, soonest first; recent game skipped",
+      ([c[0] for c in fc.calls], s["skipped_recent"]), (["ev2"], 1))
+fc = FakeClient(remaining=200)
+s = fetch.fetch_league(db, fc, "nfl", 168, ["RECEIVING_YARDS", "PASSING_YARDS"], ["us_dfs"], 40, now=NOW,
+                       log=lambda *_: None, daily_need=12, reset_day=NOW.day)   # ~30 days to cover
+check("pacing: early fetch skipped when game days need the credits, game day still fetched",
+      ([c[0] for c in fc.calls], s["skipped_pace"]), (["ev1"], 1))
+check("days left in the quota cycle", fetch.days_left_in_cycle(datetime(2026, 10, 7, tzinfo=timezone.utc), 1), 25)
+# Back to the one-game fixture for the read-side checks below.
+db.query(PropLine).filter(PropLine.game_ref == "51").delete()
+db.query(NFLGame).filter(NFLGame.id == 51).delete()
+db.commit()
+
 # --- read side -------------------------------------------------------------------------
 L = lookup.lines_for(db, "nfl", "KELCE", "RECEIVING_YARDS", now=NOW)
 check("preferred book first (PrizePicks, then Underdog)", [(x["book"], x["line"]) for x in L],
@@ -117,7 +138,7 @@ check("preferred book first (PrizePicks, then Underdog)", [(x["book"], x["line"]
 check("after kickoff the pre-game line isn't served",
       lookup.lines_for(db, "nfl", "KELCE", "RECEIVING_YARDS", now=KICK + timedelta(minutes=1)), [])
 check("stale fetch isn't served",
-      lookup.lines_for(db, "nfl", "KELCE", "RECEIVING_YARDS", now=NOW + timedelta(hours=49)), [])
+      lookup.lines_for(db, "nfl", "KELCE", "RECEIVING_YARDS", now=NOW + timedelta(hours=73)), [])
 
 main.app.dependency_overrides[main.get_current_user] = lambda: db.query(User).get(1)
 client = TestClient(main.app)

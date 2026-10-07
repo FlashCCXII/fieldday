@@ -10,12 +10,17 @@ BUDGETED FOR THE FREE TIER (500 credits/month). Each game's props cost
   leagues  nfl                  (NBA alone would need ~700/month - see below)
   markets  4 per league         (markets.DEFAULT_MARKETS)
   regions  us_dfs               (PrizePicks, Underdog, DK Pick6, Dabble)
-  window   games kicking off in the next 24 hours, run once a day at
-           14:00 UTC (10am ET) - so each game is fetched exactly once, on
-           game day (Sunday early games, TNF, MNF each on their own day)
+  window   every game in the next 7 days, run once a day at 14:00 UTC
+           (10am ET), so lines exist all week for people who bet early -
+           not just on game day. Game-day fetches always run; EARLY ones
+           are paced (--daily-need) so they only spend what game days
+           won't need before the quota resets.
 
-~16 games x 4 markets = ~64
-credits a week, ~280 a month, leaving room for manual runs. The event list
+Game day alone is ~16 games x 4 markets = ~64 credits a week, ~280 a
+month. Daily for every game all week is ~16 x 4 x 7 = ~450 a week, ~1,950
+a month - beyond the free tier, so there the pacing keeps game days whole
+and spends what's left on early lines (earliest games first); on the $30
+20K plan nothing is held back. The event list
 itself is free. Before every paid call the run checks the quota the API
 reports and stops at ODDS_RESERVE (default 40) remaining, so a busy week
 can't burn the month.
@@ -27,6 +32,7 @@ On a paid plan: ODDS_LEAGUES=nfl,nba, ODDS_REGIONS=us_dfs,us, more markets
 via ODDS_MARKETS, and a second daily run in the workflow.
 """
 import argparse
+import math
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -105,13 +111,47 @@ def upsert_lines(db, league, game_id, rows, fetched_at):
     return n
 
 
-def fetch_league(db, client, league, hours, markets, regions, reserve, now=None, log=print, dry_run=False):
+def _last_fetch(db, league, game_id):
+    from sqlalchemy import func
+    t = (db.query(func.max(PropLine.fetched_at))
+         .filter(PropLine.league == league, PropLine.game_ref == str(game_id)).scalar())
+    if t is not None and t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return t
+
+
+def days_left_in_cycle(now, reset_day=1):
+    """Days until the monthly quota resets (on `reset_day` of the month)."""
+    y, m = now.year, now.month
+    if now.day >= reset_day:
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    reset = datetime(y, m, min(reset_day, 28), tzinfo=timezone.utc)
+    return max(1, math.ceil((reset - now).total_seconds() / 86400))
+
+
+def fetch_league(db, client, league, hours, markets, regions, reserve, now=None, log=print, dry_run=False,
+                 min_age_hours=0, game_day_hours=24, daily_need=0, reset_day=1):
+    """
+    Lines for every game kicking off within `hours`, soonest first.
+
+    Two kinds of fetch, so lines exist all week without risking game day:
+      game day  kicks off within `game_day_hours` - always fetched (down to
+                `reserve`), the line people bet closest to kickoff
+      early     later in the week - fetched only while the quota is on pace:
+                remaining after this call must still cover `daily_need`
+                credits for every day left in the cycle, plus the reserve.
+                On the free tier that trims early fetches automatically;
+                on a paid plan it never binds.
+    `min_age_hours` skips a game fetched that recently (two crons on one day
+    don't pay twice).
+    """
     now = now or datetime.now(timezone.utc)
     sport = mk.ODDS_SPORT[league]
     odds_markets = [mk.ODDS_MARKETS[league][m] for m in markets if m in mk.ODDS_MARKETS[league]]
     events = client.events(sport)                                   # free
-    soon = [e for e in events
-            if (t := _parse_ts(e.get("commence_time"))) and now <= t <= now + timedelta(hours=hours)]
+    soon = sorted((e for e in events
+                   if (t := _parse_ts(e.get("commence_time"))) and now <= t <= now + timedelta(hours=hours)),
+                  key=lambda e: _parse_ts(e["commence_time"]))
     log(f"[{league}] {len(events)} events listed, {len(soon)} kick off in the next {hours}h")
     if not soon:
         return {"games": 0, "lines": 0, "unmatched_players": 0, "unmatched_events": 0}
@@ -119,7 +159,9 @@ def fetch_league(db, client, league, hours, markets, regions, reserve, now=None,
     days = [clock.et_date(_parse_ts(e["commence_time"])) for e in soon]
     games, name_of, players_for = _games_and_players(db, league, min(days) - timedelta(days=1),
                                                      max(days) + timedelta(days=1))
-    stats = {"games": 0, "lines": 0, "unmatched_players": 0, "unmatched_events": 0}
+    stats = {"games": 0, "lines": 0, "unmatched_players": 0, "unmatched_events": 0,
+             "skipped_recent": 0, "skipped_pace": 0}
+    held_back = days_left_in_cycle(now, reset_day) * daily_need
     unmatched_names = set()
     for e in soon:
         game = match_event(e, games, name_of, lambda ts: clock.et_date(_parse_ts(ts)))
@@ -128,6 +170,17 @@ def fetch_league(db, client, league, hours, markets, regions, reserve, now=None,
             log(f"  ? no game for {e.get('away_team')} @ {e.get('home_team')} {e.get('commence_time')}")
             continue
         cost = len(odds_markets) * len(regions)
+        last = _last_fetch(db, league, game.id)
+        if min_age_hours and last is not None and now - last < timedelta(hours=min_age_hours):
+            stats["skipped_recent"] += 1
+            continue
+        game_day = _parse_ts(e["commence_time"]) - now <= timedelta(hours=game_day_hours)
+        if (not game_day and daily_need and client.remaining is not None
+                and client.remaining - cost < reserve + held_back):
+            stats["skipped_pace"] += 1
+            log(f"  {e.get('away_team')} @ {e.get('home_team')}: early fetch skipped - "
+                f"{client.remaining} left, {held_back} held back for game days this cycle")
+            continue
         if client.remaining is not None and client.remaining - cost < reserve:
             log(f"  stopping: {client.remaining} credits left, reserve is {reserve}")
             raise BudgetExhausted("reserve reached")
@@ -203,6 +256,13 @@ def main():
     ap.add_argument("--markets", default=os.getenv("ODDS_MARKETS", ""),
                     help="Comma list of OUR market keys; default per league in odds/markets.py")
     ap.add_argument("--reserve", type=int, default=int(os.getenv("ODDS_RESERVE", "40")))
+    ap.add_argument("--min-age-hours", type=float, default=float(os.getenv("ODDS_MIN_AGE_HOURS", "0")),
+                    help="Skip a game whose lines were fetched this recently")
+    ap.add_argument("--daily-need", type=int, default=int(os.getenv("ODDS_DAILY_NEED", "0")),
+                    help="Credits a day to hold back for game-day fetches; early-week fetches only "
+                         "spend above that pace. 0 = no pacing (paid plans)")
+    ap.add_argument("--reset-day", type=int, default=int(os.getenv("ODDS_RESET_DAY", "1")),
+                    help="Day of the month the quota resets")
     ap.add_argument("--game-lines", default=os.getenv("ODDS_GAME_LINES", "nba"),
                     help="Leagues to fetch spreads/totals for (2 credits a call). nba only - "
                          "the NFL's come free from nflverse.")
@@ -229,7 +289,8 @@ def main():
                       or list(mk.DEFAULT_MARKETS[league]))
             try:
                 s = fetch_league(db, client, league, args.hours, chosen, regions, args.reserve,
-                                 dry_run=args.dry_run)
+                                 dry_run=args.dry_run, min_age_hours=args.min_age_hours,
+                                 daily_need=args.daily_need, reset_day=args.reset_day)
                 print(f"[{league}] {s}")
             except BudgetExhausted as exc:
                 print(f"::warning::{exc} - stopped early to protect the monthly quota")
