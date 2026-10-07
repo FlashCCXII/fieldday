@@ -618,6 +618,22 @@ class NFLProjectionConfig:
     # Stays "team" until the paired bootstrap says otherwise:
     #     python analysis/backtest.py --league nfl --dvp-sweep --games 3000
     defense_mode: str = "team"
+    # Per stat column, overriding defense_mode: ("receiving_yards", "position"),
+    # ... Modes: "team", "position", "none". A tuple of pairs, not a dict, so
+    # the config stays hashable and its version hash stable.
+    #
+    # First --dvp-sweep (Oct 2026, 3000 games, sample "recent"), dMAE vs
+    # team-level, paired:
+    #                       position k=8           no defence
+    #   receiving yards     -0.079  P=0.96         +0.011  P=0.38
+    #   targets             -0.011  P=0.98         -0.008  P=0.96
+    #   receptions          +0.002  P=0.27 noise   +0.002  noise
+    #   rushing yards       -0.073  P=0.87 noise   -0.114  P=0.96
+    #   passing yards       -0.221  P=0.67 noise   -0.350  P=0.72 (n=255)
+    # Position-level helps the pass-catching markets; for rushing the
+    # team-level factor is measurably WORSE than nothing. Candidate mix =
+    # DVP_MIXED below; it goes live only if it holds on --sample spread.
+    defense_mode_by_stat: tuple = ()
     dvp_window: int = 6           # current-season games, recency-weighted
     dvp_k: float = 4.0            # n/(n+k) away from the prior-season factor
     dvp_prior_carry: float = 0.5  # how much of last season's factor survives
@@ -625,6 +641,16 @@ class NFLProjectionConfig:
     # (game-script) part; lower it if the Vegas-total layer is switched on.
     dvp_w_volume: float = 1.0
 
+
+# The mix the first sweep points to (see defense_mode_by_stat): position-level
+# for pass-catching markets, no defence factor for rushing, team-level kept
+# for passing (too few QB samples to decide).
+DVP_MIXED = (
+    ("receiving_yards", "position"), ("receptions", "position"), ("targets", "position"),
+    ("receiving_tds", "position"), ("longest_reception", "position"),
+    ("rushing_yards", "none"), ("rushing_attempts", "none"), ("rushing_tds", "none"),
+    ("longest_rush", "none"),
+)
 
 DEFAULT_CONFIG = NFLProjectionConfig()
 
@@ -1036,7 +1062,10 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     # This term is how the defence has actually been playing lately, against
     # everyone.
     defense_bucket = None
-    if config.defense_mode == "position":
+    mode = dict(config.defense_mode_by_stat).get(stat_col, config.defense_mode)
+    if mode == "none":
+        defense_multiplier, defense_samples = 1.0, 0
+    elif mode == "position":
         defense_multiplier, defense_samples, defense_bucket = _position_defense(
             db, player_id, opponent_team_id, stat_col, as_of, config)
     else:

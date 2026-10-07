@@ -151,6 +151,14 @@ ok("breakdown says who it's measured against", "WR1" in step["label"], step["lab
 check("only one defence step (replaced, not stacked)",
       sum(1 for s in pos["breakdown"] if s["key"] == "defense"), 1)
 
+# --- per-stat modes (defense_mode_by_stat) ------------------------------------------------------------
+from football.projection_engine import DVP_MIXED  # noqa: E402
+mixed = replace(DEFAULT_CONFIG, defense_mode_by_stat=DVP_MIXED)
+rec = project_nfl_player_stat(db, "O5_WR1", ids["SOFT"], "receiving_yards", True, as_of=AS_OF, config=mixed)
+rush = project_nfl_player_stat(db, "O1_RB", ids["TOUGH"], "rushing_yards", True, as_of=AS_OF, config=mixed)
+check("mixed: receiving goes position-level", rec["defense_bucket"], "WR1")
+check("mixed: rushing gets no defence factor", (rush["defense_multiplier"], rush["defense_samples"]), (1.0, 0))
+
 # --- the context line ------------------------------------------------------------------------------------
 ctx = defense_context(db, "O5_WR1", ids["SOFT"], "RECEIVING_YARDS", AS_OF)
 ok("SOFT allows the 2nd-most receiving yards to WRs", ctx and ctx["rank"] == 2 and ctx["text"].startswith(

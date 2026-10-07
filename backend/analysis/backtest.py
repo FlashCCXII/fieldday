@@ -845,6 +845,8 @@ NFL_CV_SWEEP = [
 # The control is today's team-level factor; "position" REPLACES it. Expect a
 # smaller gain than the original team-level one (-0.20 MAE) - most of the
 # signal was already captured. Read bias by position as well as the bootstrap.
+from football.projection_engine import DVP_MIXED  # noqa: E402
+
 NFL_DVP_SWEEP = [
     ("team-level (live)", NFLProjectionConfig()),
     ("no defence adjustment", NFLProjectionConfig(w_defense=0.0)),
@@ -853,6 +855,8 @@ NFL_DVP_SWEEP = [
     ("position, efficiency only", NFLProjectionConfig(defense_mode="position", dvp_w_volume=0.0)),
     ("position, k=8", NFLProjectionConfig(defense_mode="position", dvp_k=8.0)),
     ("position, w=1.0", NFLProjectionConfig(defense_mode="position", w_defense=1.0)),
+    # The candidate live config from the first sweep (projection_engine.DVP_MIXED).
+    ("mixed (candidate)", NFLProjectionConfig(defense_mode_by_stat=DVP_MIXED, dvp_k=8.0)),
 ]
 
 LEAGUES = {
