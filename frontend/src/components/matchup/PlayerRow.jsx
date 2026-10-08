@@ -9,7 +9,7 @@ import React from "react";
 import { ChevronRight } from "lucide-react";
 import PlayerAvatar from "../data/PlayerAvatar.jsx";
 
-const INJ = { Out: "Out", Doubtful: "D", Questionable: "Q", "Out last week": "Out wk-1" };
+const INJ = { Out: "Out", Doubtful: "D", Questionable: "Q", "Out last week": "Out" };
 const DOWN = ["Out", "Doubtful", "Out last week"];
 
 export default function PlayerRow({ player, selectedCount, onOpen }) {
