@@ -11,7 +11,7 @@
 // screen - it used to live inside the matchup page and vanish everywhere else.
 
 import React, { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ChevronUp, LogOut, MoreHorizontal, Settings, UserRound } from "lucide-react";
 
 import Logo, { LogoMark, Wordmark } from "../brand/Logo.jsx";
@@ -158,13 +158,36 @@ function TabBar() {
   );
 }
 
-/** The sport tabs above a sport's own screens. */
+/**
+ * The sport tabs above a sport's own screens - the ONE sport selector there.
+ * On Top Picks they lead with "All" (the default) and drive ?sport=, which
+ * is what the page reads, so the highlighted tab always matches the list.
+ * Choosing a sport there clears filters that belong to the previous one.
+ */
 function SportTabs({ league, setLeague }) {
   const { pathname } = useLocation();
+  const [params, setParams] = useSearchParams();
   if (!SPORT_SCREENS.some((p) => pathname.startsWith(p)) || pathname.startsWith("/matchups/")) return null;
+  const picks = pathname.startsWith("/picks");
+  const current = picks ? params.get("sport") || "all" : league;
+  const choose = (id) => {
+    if (!picks) return setLeague(id);
+    if (id !== "all") setLeague(id);
+    const next = new URLSearchParams(params);
+    ["game", "view", "pos", "market"].forEach((k) => next.delete(k));
+    if (id === "all") next.delete("sport"); else next.set("sport", id);
+    setParams(next, { replace: true });
+  };
   return (
-    <div className="-mx-1 mb-4 overflow-x-auto px-1">
-      <LeagueSwitch league={league} setLeague={setLeague} compact inline className="w-max" />
+    <div className="-mx-1 mb-4 flex items-center gap-1 overflow-x-auto px-1">
+      {picks ? (
+        <button type="button" role="radio" aria-checked={current === "all"} onClick={() => choose("all")}
+                className={cn("shrink-0 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold transition-colors",
+                              current === "all" ? "bg-accent text-accent-fg" : "bg-surface text-muted hover:text-content")}>
+          All
+        </button>
+      ) : null}
+      <LeagueSwitch league={current === "all" ? null : current} setLeague={choose} compact inline className="w-max" />
     </div>
   );
 }

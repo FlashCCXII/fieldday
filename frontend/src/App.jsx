@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { BrowserRouter as Router, Navigate, Route, Routes, useParams } from "react-router-dom";
 
 import AppShell from "./components/layout/AppShell.jsx";
+import ScrollManager from "./components/layout/ScrollManager.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import Splash from "./components/brand/Splash.jsx";
@@ -66,6 +67,7 @@ export default function App() {
 
   return (
     <Router>
+      <ScrollManager />
       <AppShell league={league} setLeague={setLeague}>
         <Routes>
           <Route path="/" element={guarded(<HomePage league={league} setLeague={setLeague} />)} />
@@ -80,7 +82,7 @@ export default function App() {
           {/* Old paths kept so bookmarks and links still land somewhere real. */}
           <Route path="/matchups" element={<Navigate to="/games" replace />} />
           <Route path="/matchups/:league/:gameId" element={guarded(<MatchupRoute />)} />
-          <Route path="/picks" element={guarded(<TopPicksPage league={league} />)} />
+          <Route path="/picks" element={guarded(<TopPicksPage />)} />
           <Route path="/top-picks" element={<Navigate to="/picks" replace />} />
           <Route path="/projections" element={guarded(<ProjectionPage league={league} />)} />
           <Route path="/past-weeks" element={guarded(<PastWeeksPage league={league} />)} />

@@ -15,6 +15,7 @@ import { InjuryTag } from "./PlayersPage.jsx";
 import { useLeagues } from "../hooks/useLeagues.js";
 import { useTeamDetail, useTeams } from "../hooks/useHub.js";
 import { cn } from "../utils/cn.js";
+import { useEnsureBackTarget } from "../utils/navigation.js";
 
 export function TeamsPage({ league: current }) {
   const { leagues } = useLeagues();
@@ -51,6 +52,7 @@ const ROSTER_ORDER = ["QB", "RB", "WR", "TE", "K", "skater", "goalie", "batter",
 
 export function TeamPage() {
   const { league, id } = useParams();
+  useEnsureBackTarget("/teams");
   const q = useTeamDetail(league, id);
   const [showAll, setShowAll] = useState(false);
   if (q.isLoading) return <div className="space-y-4"><div className="skeleton h-24 rounded-card" /><div className="skeleton h-72 rounded-card" /></div>;

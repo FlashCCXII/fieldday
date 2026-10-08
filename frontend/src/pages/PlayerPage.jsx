@@ -23,6 +23,7 @@ import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { marketLabel } from "../design/icons.js";
 import { formatStart } from "../utils/games.js";
 import { cn } from "../utils/cn.js";
+import { useEnsureBackTarget } from "../utils/navigation.js";
 
 function Projection({ league, info, detail, market }) {
   const slip = useBetSlip();
@@ -82,6 +83,7 @@ function Projection({ league, info, detail, market }) {
 
 export default function PlayerPage() {
   const { league, id } = useParams();
+  useEnsureBackTarget("/players");
   const q = usePlayerDetail(league, id);
   const [market, setMarket] = useState(null);
   const d = q.data;

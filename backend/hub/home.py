@@ -50,4 +50,6 @@ def upcoming(db, days: int = DAYS) -> dict:
         for g in games:
             out.append({**g.model_dump(mode="json"), "sport": lg.sport, "league_name": lg.short_name})
     out.sort(key=lambda g: (g.get("start_at") or f"{g.get('game_date')}T99", g["league"]))
-    return {"games": out, "leagues": sorted({g["league"] for g in out}), "unavailable": errors}
+    present = {g["league"] for g in out}
+    # Registry order (NFL, NBA, MLB, NHL, CFB, soccer) - the sport tiles' order.
+    return {"games": out, "leagues": [lg.id for lg in leagues.live() if lg.id in present], "unavailable": errors}

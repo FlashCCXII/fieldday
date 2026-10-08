@@ -28,6 +28,7 @@ import { useTrackNow } from "../hooks/useSubmitSlip.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { api } from "../services/api.js";
 import { gameMeta } from "../utils/games.js";
+import { useBackLink, useEnsureBackTarget } from "../utils/navigation.js";
 import { formatSpread } from "../utils/games.js";
 import { bookFromMargin, formatBookSpread } from "../utils/spread.js";
 
@@ -68,6 +69,10 @@ function SideCard({ subject, tiles, onOpen, count }) {
 
 export default function GameLinesPage() {
   const { league, gameId } = useParams();
+  // Back returns to wherever the user came from (Top Picks, Home, Players...);
+  // opened directly, it falls back to Top Picks - in-app, never out of it.
+  useEnsureBackTarget("/picks");
+  const back = useBackLink("/picks");
   const meta = useLeagueMeta(league);
   const [searchParams, setSearchParams] = useSearchParams();
   const slip = useBetSlip();
@@ -147,9 +152,9 @@ export default function GameLinesPage() {
   return (
     <div ref={pageRef} className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-      <Link to="/games" className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted hover:text-content">
+      <Link to={back.to} onClick={back.onClick} className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted hover:text-content">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        All games
+        Back
       </Link>
         <GameNav league={league} gameId={gameId} />
       </div>

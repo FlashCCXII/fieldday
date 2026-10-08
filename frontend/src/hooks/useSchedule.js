@@ -12,6 +12,7 @@ export function useSchedule(league, days = 8) {
   // League-generic leagues (CFB) have their own route; NFL/NBA keep /schedule.
   const { isGameLines } = useLeagueMeta(league);
   return useQuery({
+    enabled: Boolean(league),
     queryKey: ["schedule", league, days, isGameLines],
     queryFn: () =>
       api.get(isGameLines ? `/leagues/${league}/schedule?days=${days}` : `/schedule?league=${league}&days=${days}`),

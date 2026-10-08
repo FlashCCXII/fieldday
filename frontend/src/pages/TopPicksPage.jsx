@@ -11,7 +11,7 @@
 // Only props a book would plausibly list make it (core/top_picks.py): starters
 // and main rotation, real line sizes, one pick per player.
 
-import React, { useState } from "react";
+import React from "react";
 import { useSearchParams } from "react-router-dom";
 import { AlertCircle, Info, TrendingUp } from "lucide-react";
 
@@ -22,7 +22,7 @@ import PickCard from "../components/data/PickCard.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { useSchedule, useTopPicks } from "../hooks/useSchedule.js";
 import { gameStatus } from "../utils/games.js";
-import { useLeagueMeta, useLeagues } from "../hooks/useLeagues.js";
+import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { useAllTopPicks } from "../hooks/useHub.js";
 import { marketLabel } from "../design/icons.js";
 import SlateBoard from "../components/data/SlateBoard.jsx";
@@ -53,8 +53,8 @@ function GameFilter({ games, value, onChange }) {
 
 const SORTS = [["probability", "Highest %"], ["gap", "Biggest edge"], ["kickoff", "Soonest"]];
 
-/** Side, position, market (and sport, across sports) filters plus sort - all client-side. */
-function PickFilters({ picks, f, setF, showSport, leagueNames }) {
+/** Side, position and market filters plus sort - options come from the picks on screen (the selected sport). */
+function PickFilters({ picks, f, setF }) {
   const uniq = (key) => [...new Set(picks.map((p) => p[key]).filter(Boolean))].sort();
   const sel = "rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content";
   const chip = (active) => cn("rounded-full border px-3 py-1 text-xs font-semibold",
@@ -63,26 +63,20 @@ function PickFilters({ picks, f, setF, showSport, leagueNames }) {
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <div className="flex gap-1" role="group" aria-label="Over or under">
         {[["", "Both"], ["OVER", "Overs"], ["UNDER", "Unders"]].map(([v, l]) => (
-          <button key={v || "both"} type="button" aria-pressed={f.side === v} onClick={() => setF({ ...f, side: v })}
+          <button key={v || "both"} type="button" aria-pressed={f.side === v} onClick={() => setF({ side: v })}
                   className={chip(f.side === v)}>{l}</button>
         ))}
       </div>
-      {showSport ? (
-        <select aria-label="Sport" value={f.league} onChange={(e) => setF({ ...f, league: e.target.value, position: "", prop: "" })} className={sel}>
-          <option value="">All sports</option>
-          {uniq("league").map((l) => <option key={l} value={l}>{leagueNames[l] ?? l.toUpperCase()}</option>)}
-        </select>
-      ) : null}
-      <select aria-label="Position" value={f.position} onChange={(e) => setF({ ...f, position: e.target.value })} className={sel}>
+      <select aria-label="Position" value={f.position} onChange={(e) => setF({ position: e.target.value })} className={sel}>
         <option value="">All positions</option>
         {uniq("position").map((p) => <option key={p} value={p}>{p}</option>)}
       </select>
-      <select aria-label="Market" value={f.prop} onChange={(e) => setF({ ...f, prop: e.target.value })} className={sel}>
+      <select aria-label="Market" value={f.prop} onChange={(e) => setF({ prop: e.target.value })} className={sel}>
         <option value="">All markets</option>
         {uniq("prop").map((m) => <option key={m} value={m}>{marketLabel(m)}</option>)}
       </select>
       <label className="ml-auto flex items-center gap-1 text-xs text-muted">Sort
-        <select aria-label="Sort" value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })} className={sel}>
+        <select aria-label="Sort" value={f.sort} onChange={(e) => setF({ sort: e.target.value })} className={sel}>
           {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       </label>
@@ -91,7 +85,7 @@ function PickFilters({ picks, f, setF, showSport, leagueNames }) {
 }
 
 function applyFilters(picks, f) {
-  const out = picks.filter((p) => (!f.side || p.direction === f.side) && (!f.league || p.league === f.league)
+  const out = picks.filter((p) => (!f.side || p.direction === f.side)
     && (!f.position || p.position === f.position) && (!f.prop || p.prop === f.prop));
   const by = {
     probability: (a, b) => (b.probability ?? 0) - (a.probability ?? 0),
@@ -99,20 +93,6 @@ function applyFilters(picks, f) {
     kickoff: (a, b) => String(a.game_date ?? "").localeCompare(String(b.game_date ?? "")) || (b.probability ?? 0) - (a.probability ?? 0),
   }[f.sort];
   return by ? [...out].sort(by) : out;
-}
-
-function ScopeTabs({ scope, onChange, sportLabel }) {
-  return (
-    <div role="tablist" aria-label="Which sports" className="mb-3 inline-flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
-      {[["sport", sportLabel], ["all", "All sports"]].map(([id, label]) => (
-        <button key={id} role="tab" type="button" aria-selected={scope === id} onClick={() => onChange(id)}
-                className={cn("rounded-md px-3 py-1.5 text-sm font-semibold transition-colors",
-                  scope === id ? "bg-elevated text-content" : "text-subtle hover:text-content")}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 function ViewTabs({ view, onChange }) {
@@ -129,25 +109,36 @@ function ViewTabs({ view, onChange }) {
   );
 }
 
-export default function TopPicksPage({ league }) {
+const URL_KEYS = { side: "side", position: "pos", prop: "market", sort: "sort" };
+
+/**
+ * Everything this page shows is in the URL: ?sport= (the sport tabs above -
+ * "all" by default), side, pos, market, sort, game, view. So Back from a
+ * player returns to exactly this list, and the highlighted tab can never
+ * disagree with the cards.
+ */
+export default function TopPicksPage() {
   const [params, setParams] = useSearchParams();
-  const scope = params.get("scope") === "all" ? "all" : "sport";
-  const setScope = (v) => {
+  const sportParam = params.get("sport") || "all";
+  const scope = sportParam === "all" ? "all" : "sport";
+  const league = scope === "all" ? null : sportParam;
+  const f = { side: params.get("side") || "", position: params.get("pos") || "", prop: params.get("market") || "",
+              sort: params.get("sort") || "probability" };
+  const setF = (patch) => {
     const next = new URLSearchParams(params);
-    if (v === "all") { next.set("scope", "all"); next.delete("game"); next.delete("view"); } else next.delete("scope");
+    for (const [k, v] of Object.entries(patch)) {
+      if (!v || (k === "sort" && v === "probability")) next.delete(URL_KEYS[k]); else next.set(URL_KEYS[k], v);
+    }
     setParams(next, { replace: true });
   };
-  const [f, setF] = useState({ side: "", league: "", position: "", prop: "", sort: "probability" });
   const all = useAllTopPicks();
-  const { leagues } = useLeagues();
-  const leagueNames = Object.fromEntries(leagues.map((l) => [l.id, l.short_name]));
   const gameParam = params.get("game");
   const gameId = gameParam != null && gameParam !== "" && !Number.isNaN(Number(gameParam)) ? Number(gameParam) : null;
   const { data, isLoading, isError, error, refetch, isFetching } =
     useTopPicks(league, gameId != null ? { gameId, limit: 50, days: 21 } : {});
   const meta = useLeagueMeta(league);
   const source = scope === "all" ? all.data?.picks ?? [] : data || [];
-  const picks = applyFilters(source, scope === "all" ? f : { ...f, league: "" });
+  const picks = applyFilters(source, f);
   const schedule = useSchedule(league);
   // Games a pick can still be made on: not final, not kicked off.
   const filterGames = (schedule.data ?? []).filter((g) => {
@@ -173,7 +164,6 @@ export default function TopPicksPage({ league }) {
       <div className="space-y-4">
         <PageHeader overline={meta.short_name} title="Game Radar"
                     subtitle="Upsets, toss-ups and totals worth a look." />
-        <ScopeTabs scope={scope} onChange={setScope} sportLabel={meta.short_name} />
         <SlateBoard league={league} />
       </div>
     );
@@ -193,20 +183,19 @@ export default function TopPicksPage({ league }) {
   return (
     <>
       <PageHeader
-        overline={scope === "all" ? "All sports" : `${league.toUpperCase()}${picks[0]?.week != null ? ` · Week ${picks[0].week}` : ""}`}
+        overline={scope === "all" ? "All Sports" : `${meta.short_name}${picks[0]?.week != null ? ` · Week ${picks[0].week}` : ""}`}
         title="Top picks"
         subtitle="The strongest plays on the slate."
         actions={isFetching && !isLoading ? <span className="type-meta">Updating…</span> : null}
       />
 
-      <ScopeTabs scope={scope} onChange={setScope} sportLabel={meta.short_name} />
       {scope === "sport" ? (
         <>
           <ViewTabs view={view} onChange={setView} />
           <GameFilter games={filterGames} value={gameId} onChange={setGame} />
         </>
       ) : null}
-      <PickFilters picks={source} f={f} setF={setF} showSport={scope === "all"} leagueNames={leagueNames} />
+      <PickFilters picks={source} f={f} setF={setF} />
 
       <p className="mb-4 flex items-center gap-1.5 text-xs text-muted">
         <Info className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden="true" />

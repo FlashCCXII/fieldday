@@ -20,7 +20,7 @@ export default function GamePicks({ league, gameId }) {
     <section>
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <h2 className="type-section">Top picks in this game</h2>
-        <Link to={`/picks?game=${gameId}`} className="text-xs font-semibold text-accent-text hover:underline">
+        <Link to={`/picks?sport=${league}&game=${gameId}`} className="text-xs font-semibold text-accent-text hover:underline">
           On the Picks tab
         </Link>
       </div>

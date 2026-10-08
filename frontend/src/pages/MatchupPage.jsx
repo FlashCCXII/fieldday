@@ -32,6 +32,7 @@ import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useMatchupRoster } from "../hooks/useSchedule.js";
 import { gameMeta } from "../utils/games.js";
 import { cn } from "../utils/cn.js";
+import { useBackLink, useEnsureBackTarget } from "../utils/navigation.js";
 
 const POSITION_FILTERS = ["QB", "RB", "WR", "TE", "K"];
 
@@ -97,6 +98,10 @@ function RosterColumn({ side, matchup, players, filter, showAll, selectionsByPla
 
 export default function MatchupPage() {
   const { league, gameId } = useParams();
+  // Back returns to wherever the user came from (Top Picks, Home, Players...);
+  // opened directly, it falls back to Top Picks - in-app, never out of it.
+  useEnsureBackTarget("/picks");
+  const back = useBackLink("/picks");
   const [searchParams, setSearchParams] = useSearchParams();
   const { data, isLoading, isError, error, refetch } = useMatchupRoster(league, gameId);
   const slip = useBetSlip();
@@ -219,9 +224,9 @@ export default function MatchupPage() {
   return (
     <div ref={pageRef} className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-      <Link to="/games" className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted hover:text-content">
+      <Link to={back.to} onClick={back.onClick} className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted hover:text-content">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        All games
+        Back
       </Link>
         <GameNav league={league} gameId={gameId} />
       </div>

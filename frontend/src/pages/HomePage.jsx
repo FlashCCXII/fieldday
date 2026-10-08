@@ -153,7 +153,8 @@ function UpcomingAll() {
   return (
     <div className="space-y-3">
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1" role="group" aria-label="Filter by sport">
-        {[null, ...(q.data?.leagues ?? [])].map((id) => (
+        {/* Same order as the sport tiles above (the server's league registry). */}
+        {[null, ...leagues.map((l) => l.id).filter((id) => (q.data?.leagues ?? []).includes(id))].map((id) => (
           <button key={id || "all"} type="button" aria-pressed={only === id} onClick={() => setOnly(id)}
                   className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold",
                                 only === id ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content")}>
@@ -276,7 +277,7 @@ export default function HomePage({ setLeague }) {
       </div>
 
       {picks.isLoading || topSix.length ? (
-        <Section title="Top picks" to="/picks?scope=all" linkLabel="See all">
+        <Section title="Top picks" to="/picks" linkLabel="See all">
           {picks.isLoading ? (
             <div className="skeleton h-48 rounded-card" />
           ) : (
