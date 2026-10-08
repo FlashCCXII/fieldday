@@ -7,7 +7,7 @@ from history import report
 
 router = APIRouter()
 
-SUPPORTED = ("nfl",)
+SUPPORTED = ("nfl", "nba", "nhl", "mlb")   # sports with player projections
 
 
 def _db():

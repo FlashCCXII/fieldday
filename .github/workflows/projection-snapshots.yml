@@ -13,8 +13,13 @@ name: Projection snapshots
 #   Sun 23:15 UTC      before Sunday night
 #   Mon 22:45 UTC      before Monday night
 #   Tue 12:00 UTC      settle Monday night
+#   daily 16:00, 22:00 UTC   NBA / NHL / MLB play most days: before the
+#                            afternoon and evening slates (unchanged rows,
+#                            NFL's included, are skipped)
 on:
   schedule:
+    - cron: "0 16 * * *"
+    - cron: "0 22 * * *"
     - cron: "0 15 * * 3"
     - cron: "30 22 * * 4"
     - cron: "45 15 * * 0"

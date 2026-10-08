@@ -90,6 +90,11 @@ check("upcoming games across sports, NFL game listed",
 again = client.get("/hub/upcoming").json()
 check("served from the cache the second time", again["computed_at"], up["computed_at"])
 
+tp = client.get("/hub/top-picks").json()
+probs = [p["probability"] for p in tp["picks"]]
+check("home top picks: every sport merged, highest probability first", (isinstance(tp["leagues"], list), probs == sorted(probs, reverse=True)),
+      (True, True))
+
 # --- players / teams ----------------------------------------------------------------------------
 found = client.get("/hub/players?q=steady").json()
 check("global search finds him across sports", [(p["league"], p["id"], p["team_abbr"]) for p in found], [("nfl", "wr1", "KC")])

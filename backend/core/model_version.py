@@ -42,9 +42,13 @@ def model_version(league: str) -> str:
         # League-generic game lines: the ratings parameters and pricing SDs
         # ARE the model, so they're what the hash covers.
         from gamelines import pricing, ratings
+        from gamelines import props
         DEFAULT_CONFIG = {
             "margin_cap": ratings.MARGIN_CAP, "ridge": ratings.RIDGE,
             "prior_season_weight": ratings.PRIOR_SEASON_WEIGHT,
             "fcs_prior": ratings.FCS_PRIOR, "sds": pricing.SDS.get(league),
+            # Player props (NHL, MLB): the engine's knobs are part of the model too.
+            "props": {k: getattr(props, k) for k in dir(props)
+                      if k.isupper() and isinstance(getattr(props, k), (int, float))},
         }
     return f"{league}-{ENGINE_REVISION}-{_config_hash(DEFAULT_CONFIG)}"

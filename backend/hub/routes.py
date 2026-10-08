@@ -31,6 +31,10 @@ def register(app, get_db, get_current_user):
     def hub_upcoming(db=Depends(get_db)):
         return cache.get_or_compute(db, "upcoming", "all", lambda: home.upcoming(db))
 
+    @app.get("/hub/top-picks")
+    def hub_top_picks(db=Depends(get_db)):
+        return cache.get_or_compute(db, "picks", "all", lambda: home.top_picks(db))
+
     @app.get("/hub/players")
     def hub_players(league: Optional[str] = None, q: str = "", team: Optional[str] = None,
                     position: Optional[str] = None, injury: Optional[str] = None,

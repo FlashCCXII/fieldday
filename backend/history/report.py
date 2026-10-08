@@ -22,16 +22,29 @@ RANGE_NOMINAL = 68.3
 BUCKETS = [(50, 60), (60, 70), (70, 80), (80, 90), (90, 101)]
 
 
+def _label(league, week, first, last):
+    """NFL: "Week 5". Elsewhere weeks are Monday-Sunday: "Oct 6 - Oct 12"."""
+    if league == "nfl" or first is None:
+        return f"Week {week}"
+    fmt = lambda d: f"{d:%b} {d.day}"  # noqa: E731
+    return fmt(first) if first == last else f"{fmt(first)} - {fmt(last)}"
+
+
 def weeks(db: Session, league: str = "nfl") -> List[dict]:
-    rows = (db.query(S.season, S.week, S.kind, func.count(S.id), func.count(S.settled_at))
+    rows = (db.query(S.season, S.week, S.kind, func.count(S.id), func.count(S.settled_at),
+                     func.min(S.game_date), func.max(S.game_date))
             .filter(S.league == league, S.week.isnot(None))
             .group_by(S.season, S.week, S.kind).all())
     out = {}
-    for season, week, kind, n, settled in rows:
+    for season, week, kind, n, settled, first, last in rows:
         w = out.setdefault((season, week), {"season": season, "week": week, "live": 0,
-                                            "reconstructed": 0, "settled": 0})
+                                            "reconstructed": 0, "settled": 0, "first": first, "last": last})
         w[kind] = w.get(kind, 0) + n
         w["settled"] += settled
+        w["first"] = min(x for x in (w["first"], first) if x is not None) if (w["first"] or first) else None
+        w["last"] = max(x for x in (w["last"], last) if x is not None) if (w["last"] or last) else None
+    for w in out.values():
+        w["label"] = _label(league, w["week"], w["first"], w["last"])
     return sorted(out.values(), key=lambda w: (w["season"], w["week"]), reverse=True)
 
 
@@ -125,7 +138,9 @@ def _group(rows, key):
     return out
 
 
-POSITION_ORDER = {"QB": 0, "RB": 1, "FB": 1, "WR": 2, "TE": 3}
+POSITION_ORDER = {"QB": 0, "RB": 1, "FB": 1, "WR": 2, "TE": 3,
+                  # NHL: forwards, defence, goalie. MLB: batters, then the pitcher.
+                  "C": 0, "L": 0, "R": 0, "LW": 0, "RW": 0, "D": 1, "G": 2, "P": 5, "SP": 5, "RP": 5}
 
 
 def _games(db: Session, league: str, rows: List[dict]) -> List[dict]:
@@ -139,6 +154,16 @@ def _games(db: Session, league: str, rows: List[dict]) -> List[dict]:
         from football.models import NFLGame
         for g in db.query(NFLGame).filter(NFLGame.id.in_(list(by))):
             scores[g.id] = (g.away_team_abbr, g.away_score, g.home_team_abbr, g.home_score, g.kickoff_time)
+    elif league == "nba" and by:
+        from basketball.models import Game, Team
+        abbr = {t.id: t.abbreviation for t in db.query(Team)}
+        for g in db.query(Game).filter(Game.id.in_(list(by))):
+            scores[g.id] = (abbr.get(g.away_team_id), g.away_team_score, abbr.get(g.home_team_id), g.home_team_score, None)
+    elif by:
+        from gamelines.models import LeagueGame, LeagueTeam
+        abbr = {t.id: t.abbr for t in db.query(LeagueTeam).filter(LeagueTeam.league == league)}
+        for g in db.query(LeagueGame).filter(LeagueGame.id.in_(list(by))):
+            scores[g.id] = (abbr.get(g.away_team_id), g.away_score, abbr.get(g.home_team_id), g.home_score, None)
     out = []
     for gid, rs in by.items():
         first = rs[0]
@@ -162,7 +187,9 @@ def week_report(db: Session, league: str, season: int, week: int) -> dict:
                                          POSITION_ORDER.get((r["position"] or "").upper(), 9),
                                          r["depth_rank"] or 99, r["player_name"] or "", r["market"]))
     season_rows = [_row(s) for s in _chosen(db, league, season, through=week)]
-    return {"league": league, "season": season, "week": week,
+    days = [r["game_date"] for r in rows if r["game_date"]]
+    label = _label(league, week, min(days) if days else None, max(days) if days else None)
+    return {"league": league, "season": season, "week": week, "label": label,
             "kinds": sorted({r["kind"] for r in rows}),
             "games": games, "rows": rows, "scorecard": scorecard(rows), "season_scorecard": scorecard(season_rows),
             "small_n": SMALL_N}

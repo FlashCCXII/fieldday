@@ -10,6 +10,7 @@ import { Link } from "react-router-dom";
 import PlayerAvatar from "./PlayerAvatar.jsx";
 import ProbabilityBar from "./ProbabilityBar.jsx";
 import QuickAdd from "./QuickAdd.jsx";
+import SportIcon from "../brand/SportIcon.jsx";
 import { selectionFromPick } from "../../utils/quickAdd.js";
 import { bookName } from "../../utils/books.js";
 import { DIRECTION, DIRECTION_CLASSES, marketLabel, statIcon } from "../../design/icons.js";
@@ -46,6 +47,8 @@ export default function PickCard({ pick, className }) {
       <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
         <StatIcon className="h-3.5 w-3.5 text-subtle" aria-hidden="true" />
         {marketLabel(pick.prop)}
+        {/* Home mixes sports, so each card says which. */}
+        <SportIcon league={pick.league} size={12} title={(pick.league || "").toUpperCase()} className="ml-auto text-subtle" />
       </p>
 
       {/* Wraps rather than overflowing: at 1280px, with the bet slip rail

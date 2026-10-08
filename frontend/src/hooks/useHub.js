@@ -53,6 +53,11 @@ export function useTeamDetail(league, id) {
   });
 }
 
+/** The strongest picks across every sport, by probability (backend hub/home.top_picks). */
+export function useAllTopPicks() {
+  return useQuery({ queryKey: ["hub", "top-picks"], queryFn: () => api.get("/hub/top-picks"), staleTime: 10 * 60 * 1000 });
+}
+
 export function useTrends(league = "all") {
   return useQuery({ queryKey: ["hub", "trends", league], queryFn: () => api.get(`/hub/trends?league=${league}`),
                     staleTime: 30 * 60 * 1000 });

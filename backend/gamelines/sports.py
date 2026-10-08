@@ -19,7 +19,7 @@ results are distributed, how ties are handled, and the rating model's knobs.
 The SDs for "normal" leagues are measured where closing lines exist
 (analysis/backtest_game_lines.py); MLB's are initial values, flagged.
 """
-SOCCER_POOL = ("epl", "laliga", "bundesliga", "ligue1", "ucl", "worldcup", "euro")
+SOCCER_POOL = ("epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl", "worldcup", "euro")
 
 BASE_MARKETS = ("SPREAD", "COMBINED_SCORE", "MONEYLINE", "TEAM_POINTS")
 

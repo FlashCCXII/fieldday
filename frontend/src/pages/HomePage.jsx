@@ -23,9 +23,8 @@ import PlayerAvatar from "../components/data/PlayerAvatar.jsx";
 import TeamBadge from "../components/data/TeamBadge.jsx";
 import DirectionTag from "../components/data/DirectionTag.jsx";
 import StatusBadge from "../components/data/StatusBadge.jsx";
-import { useTopPicks } from "../hooks/useSchedule.js";
-import { useLeagueMeta, useLeagues } from "../hooks/useLeagues.js";
-import { usePopular, usePublicUsers, useTrends, useUpcomingAll } from "../hooks/useHub.js";
+import { useLeagues } from "../hooks/useLeagues.js";
+import { useAllTopPicks, usePopular, usePublicUsers, useTrends, useUpcomingAll } from "../hooks/useHub.js";
 import SportIcon from "../components/brand/SportIcon.jsx";
 import { PopularItem, PublicUserCard, TrendItem } from "../components/discover/Boards.jsx";
 import { useBets } from "../hooks/useBets.js";
@@ -122,17 +121,17 @@ function SignedOutBets() {
   );
 }
 
-/** Sport tiles from the server's league registry - one entry adds a tile. */
-function SportPicker({ league, setLeague }) {
+/** Sport tiles from the server's league registry - one entry adds a tile.
+ *  Nothing is shown as selected here: Home is all-sport, and a tile is a way
+ *  INTO a sport, not a filter on this page. */
+function SportPicker({ setLeague }) {
   const { leagues } = useLeagues();
   const navigate = useNavigate();
   return (
     <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-6">
       {leagues.map((l) => (
         <button key={l.id} type="button" onClick={() => { setLeague(l.id); navigate("/games"); }}
-                className={cn("flex flex-col items-center gap-1.5 rounded-card border px-2 py-3 text-sm font-semibold transition-colors",
-                              league === l.id ? "border-accent bg-accent/10 text-accent-text"
-                                : "border-line bg-surface text-content hover:border-line-strong")}>
+                className="flex flex-col items-center gap-1.5 rounded-card border border-line bg-surface px-2 py-3 text-sm font-semibold text-content transition-colors hover:border-accent hover:text-accent-text">
           <SportIcon sport={l.sport} league={l.id} size={22} title="" />
           <span className="truncate">{l.short_name}</span>
         </button>
@@ -233,21 +232,20 @@ function UsersPreview() {
   );
 }
 
-export default function HomePage({ league, setLeague }) {
+export default function HomePage({ setLeague }) {
   const { isAuthenticated } = useAuth();
-  // Same query key as the Picks screen (limit 25), so the two share one
-  // cached request; Home just shows the top six.
-  const picks = useTopPicks(league);
-  const meta = useLeagueMeta(league);
+  // Highest-probability picks across every sport; "See all" is the Picks
+  // page, filtered by sport there.
+  const picks = useAllTopPicks();
   const bets = useBets();
-  const topSix = (picks.data ?? []).slice(0, 6);
+  const topSix = (picks.data?.picks ?? []).slice(0, 6);
 
   return (
     <div className="space-y-8">
       <section>
         <p className="type-overline">Field Day</p>
         <h1 className="type-hero mt-1">Pick a sport</h1>
-        <div className="mt-3"><SportPicker league={league} setLeague={setLeague} /></div>
+        <div className="mt-3"><SportPicker setLeague={setLeague} /></div>
       </section>
 
       <div className="grid gap-8 lg:grid-cols-3">
@@ -261,8 +259,8 @@ export default function HomePage({ league, setLeague }) {
         </section>
       </div>
 
-      {meta.hasPlayers && (picks.isLoading || topSix.length) ? (
-        <Section title={`Top picks · ${meta.short_name}`} to="/picks" linkLabel="See all">
+      {picks.isLoading || topSix.length ? (
+        <Section title="Top picks" to="/picks" linkLabel="See all">
           {picks.isLoading ? (
             <div className="skeleton h-48 rounded-card" />
           ) : (

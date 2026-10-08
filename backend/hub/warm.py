@@ -7,7 +7,7 @@ visitors read stored results instead of waiting on aggregates.
 """
 import argparse
 
-SECTIONS = ("upcoming", "trends", "popular", "users")
+SECTIONS = ("upcoming", "picks", "trends", "popular", "users")
 
 
 def main(argv=None):
@@ -22,6 +22,7 @@ def main(argv=None):
     want = [s.strip() for s in args.sections.split(",") if s.strip()]
     jobs = {
         "upcoming": [("all", lambda: home.upcoming(db))],
+        "picks": [("all", lambda: home.top_picks(db))],
         "trends": [(lg, (lambda lg=lg: discovery.trends(db, lg))) for lg in discovery.TREND_LEAGUES],
         "popular": [(w, (lambda w=w: discovery.popular(db, w))) for w in ("day", "week")],
         "users": [(w, (lambda w=w: discovery.users_board(db, w))) for w in ("week", "month")],
@@ -32,7 +33,7 @@ def main(argv=None):
                 try:
                     value = fn()
                     cache.store(db, f"{section}:{key}", value)
-                    n = len(value.get("items") or value.get("games") or value.get("users") or [])
+                    n = len(value.get("items") or value.get("games") or value.get("users") or value.get("picks") or [])
                     print(f"  {section}:{key}  {n} rows")
                 except Exception as exc:  # noqa: BLE001 - one section never stops the rest
                     db.rollback()

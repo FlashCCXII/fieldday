@@ -163,6 +163,11 @@ LEAGUES: Dict[str, League] = {
         season=((8, 15), (5, 31)), markets=("team",), jobs=(),
         odds_key="soccer_germany_bundesliga", storage="gamelines", odds_markets=("h2h", "totals"),
     ),
+    "seriea": League(
+        id="seriea", name="Serie A", short_name="SA", sport="soccer", status="live",
+        season=((8, 15), (5, 31)), markets=("team",), jobs=(),
+        odds_key="soccer_italy_serie_a", storage="gamelines", odds_markets=("h2h", "totals"),
+    ),
     "ligue1": League(
         id="ligue1", name="Ligue 1", short_name="L1", sport="soccer", status="live",
         season=((8, 10), (5, 31)), markets=("team",), jobs=(),

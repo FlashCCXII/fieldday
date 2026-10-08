@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Seed soccer fixtures and results (EPL, La Liga, Bundesliga, Ligue 1,
-Champions League; World Cup / Euros in their years) from football-data.org.
+Seed soccer fixtures, results and club colours (EPL, La Liga, Bundesliga,
+Serie A, Ligue 1, Champions League; World Cup / Euros in their years) from
+football-data.org.
 
   python database/soccer_seeder.py            this season, every competition (daily)
   python database/soccer_seeder.py --full     last season and this one
@@ -61,6 +62,25 @@ def seed_competition(db, client, league: str, season: int, log=print) -> int:
     return n
 
 
+def seed_colors(db, client, league: str, season: int, log=print) -> int:
+    """Club colours from the competition's team list (one request)."""
+    data = client.get(f"/v4/competitions/{src.COMPETITIONS[league]}/teams", season=season)
+    if not data:
+        return 0
+    cache = Cache(db, league)
+    n = 0
+    for t in data.get("teams") or []:
+        primary, secondary = src.club_colors(t.get("id"), t.get("clubColors"))
+        if t.get("id") is None or primary is None:
+            continue
+        cache.team(t["id"], name=t.get("shortName") or t.get("name"), abbr=t.get("tla"),
+                   logo_url=t.get("crest"), color=primary, alt_color=secondary)
+        n += 1
+    db.commit()
+    log(f"  {league} {season}: colours for {n} clubs")
+    return n
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--full", action="store_true")
@@ -79,6 +99,8 @@ def main(argv=None):
                 if lg in ("worldcup", "euro"):
                     s = date.today().year + (s - now)
                 seed_competition(db, client, lg, s)
+            if lg not in ("worldcup", "euro"):
+                seed_colors(db, client, lg, now)
     finally:
         db.close()
     return 0

@@ -3,7 +3,7 @@ name: Odds refresh
 # Posted player-prop lines from The Odds API into prop_lines (backend/odds/).
 #
 # LEAGUES: player-prop lines for NFL, NBA, NHL and MLB (ODDS_LEAGUES), plus
-# spreads/totals for NBA, NHL, MLB and the five soccer competitions
+# spreads/totals for NBA, NHL, MLB and the six soccer competitions (big five + UCL)
 # (ODDS_GAME_LINES; NFL and CFB get theirs free from nflverse / CFBD). Rough
 # monthly credits, all in season at once: NFL props ~1,950, NBA ~1,500,
 # NHL ~1,500, MLB ~700 (season) and game lines ~500 - several thousand, far
@@ -63,7 +63,7 @@ jobs:
       ODDS_REGIONS: us_dfs
       ODDS_RESERVE: "40"
       # Spreads + totals, one ~2-credit call per league a run.
-      ODDS_GAME_LINES: ${{ vars.ODDS_GAME_LINES || 'nba,nhl,mlb,epl,laliga,bundesliga,ligue1,ucl' }}
+      ODDS_GAME_LINES: ${{ vars.ODDS_GAME_LINES || 'nba,nhl,mlb,epl,laliga,bundesliga,seriea,ligue1,ucl' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

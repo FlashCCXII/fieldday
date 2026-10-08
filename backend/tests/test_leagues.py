@@ -50,7 +50,7 @@ def check(name, got, want):
 # === 1. Registry =================================================================
 print("--- registry ---")
 check("live leagues", [lg.id for lg in leagues.live()],
-      ["nfl", "nba", "cfb", "nhl", "mlb", "epl", "laliga", "bundesliga", "ligue1", "ucl"])
+      ["nfl", "nba", "cfb", "nhl", "mlb", "epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl"])
 check("planned leagues are declared", {"worldcup", "euro"} <= set(leagues.LEAGUES), True)
 check("planned leagues aren't live", any(leagues.is_live(x) for x in ("worldcup", "euro")), False)
 nfl = leagues.get("nfl")
@@ -138,7 +138,7 @@ main.app.dependency_overrides[main.get_current_user] = lambda: db.query(User).ge
 client = TestClient(main.app)
 r = client.get("/leagues")
 check("/leagues lists live leagues only", [x["id"] for x in r.json()],
-      ["nfl", "nba", "cfb", "nhl", "mlb", "epl", "laliga", "bundesliga", "ligue1", "ucl"])
+      ["nfl", "nba", "cfb", "nhl", "mlb", "epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl"])
 check("/leagues carries the switcher label and sport",
       [(x["short_name"], x["sport"]) for x in r.json()][:4],
       [("NFL", "football"), ("NBA", "basketball"), ("CFB", "football"), ("NHL", "hockey")])

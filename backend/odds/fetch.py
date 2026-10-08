@@ -342,7 +342,7 @@ def main():
                     help="Day of the month the quota resets")
     ap.add_argument("--game-lines", default=os.getenv("ODDS_GAME_LINES", "nba"),
                     help="Leagues to fetch spreads/totals for (~2 credits a call each): nba, nhl, mlb, "
-                         "epl, laliga, bundesliga, ligue1, ucl. NFL and CFB get theirs free elsewhere.")
+                         "epl, laliga, bundesliga, seriea, ligue1, ucl. NFL and CFB get theirs free elsewhere.")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 

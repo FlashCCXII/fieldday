@@ -21,7 +21,7 @@ from sqlalchemy import Column, DateTime, String, Text
 
 from database.base import Base
 
-TTL = {"upcoming": 30 * 60, "trends": 6 * 3600, "popular": 15 * 60, "users": 60 * 60}
+TTL = {"upcoming": 30 * 60, "trends": 6 * 3600, "popular": 15 * 60, "users": 60 * 60, "picks": 30 * 60}
 
 
 class HubCache(Base):

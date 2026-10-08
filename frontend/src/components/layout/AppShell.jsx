@@ -36,7 +36,7 @@ function isActive(to, pathname) {
 
 // A sport's own screens: the sport tabs sit above these, so switching sport
 // is one tap wherever you are inside a sport. Everywhere else is all-sport.
-const SPORT_SCREENS = ["/games", "/picks", "/projections", "/matchups"];
+const SPORT_SCREENS = ["/games", "/picks", "/projections", "/matchups", "/past-weeks"];
 
 function NavLink({ item, pathname, onClick }) {
   const { to, label, icon: Icon } = item;

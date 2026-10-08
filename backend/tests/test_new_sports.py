@@ -124,6 +124,15 @@ tp = client.get(f"/top-picks?league=nhl&game_id={up.id}")
 check("NHL top picks served", (tp.status_code, isinstance(tp.json(), list)), (200, True))
 check("soccer has no player picks", client.get("/top-picks?league=epl").status_code, 400)
 
+# --- past weeks: NHL snapshots ---
+from history import archive, report  # noqa: E402
+from history.models import ProjectionSnapshot  # noqa: E402
+snap = archive.snapshot_upcoming(db, days=10, league="nhl", log=lambda *_: None)
+nhl_rows = db.query(ProjectionSnapshot).filter_by(league="nhl", game_id=up.id).all()
+check("NHL projections archived for the starters, with week numbers",
+      (snap["written"] > 0, {r.market for r in nhl_rows if r.position == "R"} >= {"SHOTS_ON_GOAL", "POINTS"},
+       all(r.week for r in nhl_rows)), (True, True, True))
+
 # bet + settle a player prop
 b = client.post("/bets", json={"sport": "FOOTBALL", "league": "nhl", "prop_type": "SHOTS_ON_GOAL", "line": 3.5,
                                "direction": "OVER", "is_home": True, "opponent_team_id": up.away_team_id,
@@ -136,6 +145,12 @@ db.commit()
 res = {x["id"]: x for x in client.post("/bets/resolve").json()["bets"]}
 check("settled from the player's line", (res.get(b["id"], {}).get("status"), res.get(b["id"], {}).get("actual_value")), ("WON", 5.0))
 
+archive.fill_actuals(db, log=lambda *_: None, league="nhl")
+sog = next(r for r in db.query(ProjectionSnapshot).filter_by(league="nhl", game_id=up.id, market="SHOTS_ON_GOAL")
+           if r.player_id == str(pid))
+check("NHL actuals filled from the box score; others DNP", (sog.actual, sog.dnp), (5.0, False))
+wk = report.weeks(db, "nhl")
+check("NHL past weeks listed with a date label", (len(wk) >= 1, "-" in wk[0]["label"] or wk[0]["label"][:3].isalpha()), (True, True))
 
 # --- MLB ------------------------------------------------------------------------------
 class FakeMLB:
@@ -217,6 +232,23 @@ class FakeFD:
 
 for lg in ("epl", "ucl", "laliga"):
     soccer_seeder.seed_competition(db, FakeFD(), lg, 2026, log=lambda *_: None)
+
+
+class FakeTeams:
+    def get(self, path, **params):
+        return {"teams": [{"id": 57, "shortName": "Arsenal", "tla": "ARS", "clubColors": "Red / White"},
+                          {"id": 64, "shortName": "Liverpool", "tla": "LIV", "clubColors": "Red / White"},
+                          {"id": 999, "shortName": "Leeds", "tla": "LEE", "clubColors": "White / Yellow / Blue"}]}
+
+
+from gamelines import soccer_source  # noqa: E402
+check("club colours: white first colour skipped for contrast", soccer_source.club_colors(1, "White / Navy Blue"),
+      ("#132257", "#FFFFFF"))
+soccer_seeder.seed_colors(db, FakeTeams(), "epl", 2026, log=lambda *_: None)
+from gamelines.models import LeagueTeam  # noqa: E402
+check("club colours stored (brand override for Arsenal)",
+      (db.query(LeagueTeam).filter_by(league="epl", ext_id="57").one().color,
+       db.query(LeagueTeam).filter_by(league="epl", ext_id="999").one().color), ("#EF0107", "#1C4FA0"))
 g = db.query(LeagueGame).filter_by(league="epl", ext_id="5999").one()
 draw = client.post(f"/leagues/epl/games/{g.id}/price?team_id={g.home_team_id}&market=DRAW").json()
 win = client.post(f"/leagues/epl/games/{g.id}/price?team_id={g.home_team_id}&market=MONEYLINE").json()

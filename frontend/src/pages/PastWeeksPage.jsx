@@ -16,10 +16,10 @@ import Card from "../components/ui/Card.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { api } from "../services/api.js";
+import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { marketLabel } from "../design/icons.js";
 import { cn } from "../utils/cn.js";
 
-const POSITIONS = ["QB", "RB", "WR", "TE"];
 const fmt = (v, d = 1) => (v == null ? "—" : Number(v).toFixed(d));
 const signed = (v) => (v == null ? "—" : `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}`);
 
@@ -203,26 +203,33 @@ function ResultRow({ r }) {
   );
 }
 
+// Sports with player projections (backend history/routes.py SUPPORTED).
+const SUPPORTED = ["nfl", "nba", "nhl", "mlb"];
+
 export default function PastWeeksPage({ league }) {
+  const meta = useLeagueMeta(league);
   const [params, setParams] = useSearchParams();
   const [position, setPosition] = useState(null);
   const [market, setMarket] = useState("");
   const [scope, setScope] = useState("week");
 
   const weeks = useQuery({
-    enabled: league === "nfl",
+    enabled: SUPPORTED.includes(league),
     queryKey: ["history-weeks", league],
     queryFn: () => api.get(`/history/weeks?league=${league}`),
   });
   const list = weeks.data ?? [];
   const fallback = list.find((w) => w.settled > 0) ?? list[0];
-  const season = Number(params.get("season")) || fallback?.season;
-  const week = Number(params.get("week")) || fallback?.week;
+  // A week from the URL only counts if this sport has it (switching sport
+  // keeps the query string).
+  const asked = list.find((w) => w.season === Number(params.get("season")) && w.week === Number(params.get("week")));
+  const season = (asked ?? fallback)?.season;
+  const week = (asked ?? fallback)?.week;
   const idx = list.findIndex((w) => w.season === season && w.week === week);
   const go = (w) => w && setParams({ season: String(w.season), week: String(w.week) }, { replace: true });
 
   const data = useQuery({
-    enabled: Boolean(season && week && league === "nfl"),
+    enabled: Boolean(season && week && SUPPORTED.includes(league)),
     queryKey: ["history-week", league, season, week],
     queryFn: () => api.get(`/history/week?league=${league}&season=${season}&week=${week}`),
   });
@@ -241,13 +248,13 @@ export default function PastWeeksPage({ league }) {
   const markets = useMemo(() => [...new Set((data.data?.rows ?? []).map((r) => r.market))].sort(), [data.data]);
 
   const header = (
-    <PageHeader overline="NFL" title="Past weeks"
+    <PageHeader overline={meta.short_name} title="Past weeks"
                 subtitle="Our projections as they stood before kickoff, next to what happened." />
   );
 
-  if (league !== "nfl") {
-    return (<div>{header}<Card><EmptyState icon={History} title="NFL only for now"
-              description="Past weeks covers the NFL to start with. Switch league to see it." /></Card></div>);
+  if (!SUPPORTED.includes(league)) {
+    return (<div>{header}<Card><EmptyState icon={History} title="Player sports only"
+              description="Past weeks covers the sports with player projections - NFL, NBA, NHL and MLB." /></Card></div>);
   }
   if (weeks.isLoading) return <div>{header}<div className="skeleton h-64 rounded-card" /></div>;
   if (!list.length) {
@@ -270,7 +277,7 @@ export default function PastWeeksPage({ league }) {
                 className="rounded-md border border-line bg-canvas px-2 py-1.5 text-sm text-content">
           {list.map((w) => (
             <option key={`${w.season}-${w.week}`} value={`${w.season}-${w.week}`}>
-              {w.season} · Week {w.week}{w.live ? "" : " (reconstructed)"}
+              {w.season} · {w.label ?? `Week ${w.week}`}{w.live ? "" : " (reconstructed)"}
             </option>
           ))}
         </select>
@@ -297,10 +304,10 @@ export default function PastWeeksPage({ league }) {
                                     scope === k ? "bg-elevated text-content" : "text-subtle hover:text-content")}>{l}</button>
             ))}
           </div>
-          {card ? <Scorecard card={card} title={scope === "week" ? `Week ${week} scorecard` : `${season} to week ${week}`} /> : null}
+          {card ? <Scorecard card={card} title={scope === "week" ? `${data.data.label ?? `Week ${week}`} scorecard` : `${season} season so far`} /> : null}
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {[null, ...POSITIONS].map((p) => (
+            {[null, ...[...new Set((data.data?.rows ?? []).map((r) => r.position).filter(Boolean))].sort()].map((p) => (
               <button key={p || "all"} type="button" aria-pressed={position === p} onClick={() => setPosition(p)}
                       className={cn("rounded-full border px-3 py-1 text-xs font-semibold",
                                     position === p ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content")}>

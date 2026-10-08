@@ -23,10 +23,63 @@ BASE = "https://api.football-data.org"
 
 # Our league id -> football-data competition code.
 COMPETITIONS = {
-    "epl": "PL", "laliga": "PD", "bundesliga": "BL1", "ligue1": "FL1",
+    "epl": "PL", "laliga": "PD", "bundesliga": "BL1", "seriea": "SA", "ligue1": "FL1",
     "ucl": "CL", "worldcup": "WC", "euro": "EC",
 }
 NEUTRAL_STAGES = {"FINAL"}          # finals are at a neutral venue
+
+# --- club colours ---------------------------------------------------------------------
+# football-data's /competitions/{code}/teams gives clubColors as words
+# ("Red / White", "Sky Blue / White"). Words -> hex below; white and other
+# near-white first colours fall through to the second so a badge never
+# disappears on the light theme. The biggest clubs get their exact brand
+# colour (keyed by football-data team id, stable across competitions).
+COLOR_WORDS = {
+    "red": "#D71920", "dark red": "#9B1B30", "crimson": "#B5121B", "scarlet": "#E4002B",
+    "claret": "#7A263A", "maroon": "#7A1F2B", "burgundy": "#7A1F2B", "garnet": "#A50044",
+    "blue": "#1C4FA0", "royal blue": "#1D428A", "navy blue": "#132257", "navy": "#132257",
+    "dark blue": "#0B2265", "sky blue": "#6CABDD", "light blue": "#6CABDD", "azure": "#0068A8",
+    "green": "#00843D", "dark green": "#0B4A2A", "yellow": "#FDE100", "gold": "#C9A227",
+    "amber": "#FDB913", "orange": "#F36C21", "black": "#111111", "purple": "#5A2D82",
+    "violet": "#5A2D82", "grey": "#7A7A7A", "gray": "#7A7A7A", "silver": "#A7A9AC",
+    "brown": "#6B4226", "pink": "#E8A3C2", "white": "#FFFFFF",
+}
+LIGHT = {"#FFFFFF", "#FDE100", "#E8A3C2", "#A7A9AC"}
+CLUB_COLORS = {
+    "57": "#EF0107",   # Arsenal
+    "65": "#6CABDD",   # Manchester City
+    "64": "#C8102E",   # Liverpool
+    "61": "#034694",   # Chelsea
+    "66": "#DA291C",   # Manchester United
+    "73": "#132257",   # Tottenham
+    "86": "#00529F",   # Real Madrid (white kit; the crest blue)
+    "81": "#A50044",   # Barcelona
+    "78": "#CB3524",   # Atletico Madrid
+    "5": "#DC052D",    # Bayern
+    "4": "#FDE100",    # Dortmund
+    "524": "#004170",  # PSG
+    "109": "#111111",  # Juventus
+    "108": "#0068A8",  # Inter
+    "98": "#FB090B",   # Milan
+    "113": "#12A0D7",  # Napoli
+}
+
+
+def club_colors(team_id, words: str):
+    """(primary, secondary) hex for a club, or (None, None)."""
+    found = []
+    for part in (words or "").replace(",", "/").split("/"):
+        hexv = COLOR_WORDS.get(part.strip().lower())
+        if hexv:
+            found.append(hexv)
+    override = CLUB_COLORS.get(str(team_id))
+    if override:
+        return override, next((c for c in found if c != override), None)
+    if not found:
+        return None, None
+    primary = next((c for c in found if c not in LIGHT), found[0])
+    secondary = next((c for c in found if c != primary), None)
+    return primary, secondary
 
 
 class FootballDataClient:

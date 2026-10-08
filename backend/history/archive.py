@@ -1,7 +1,8 @@
 """
 Writing the projection archive (item 18) and settling it.
 
-    python -m history.archive snapshot              # upcoming games, now (scheduled job)
+    python -m history.archive snapshot              # upcoming games, every sport (scheduled job)
+    python -m history.archive snapshot --leagues nba,nhl
     python -m history.archive fill                  # actuals for finished games
     python -m history.archive reconstruct --season 2026 --week 3 [--through 5]
 
@@ -38,6 +39,14 @@ ARCHIVE_MARKETS = {
     "WR": ["RECEIVING_YARDS", "RECEPTIONS", "TARGETS", "ANYTIME_TD"],
     "TE": ["RECEIVING_YARDS", "RECEPTIONS", "TARGETS", "ANYTIME_TD"],
 }
+# Other sports: markets per position group (gamelines/props.py groups; the NBA
+# has no positions, so one list).
+LEAGUE_MARKETS = {
+    "nba": {None: ["pts", "reb", "ast", "3pm", "pra"]},
+    "nhl": {"skater": ["POINTS", "SHOTS_ON_GOAL", "ASSISTS"], "goalie": ["SAVES"]},
+    "mlb": {"batter": ["HITS", "TOTAL_BASES", "HITS_RUNS_RBIS"], "pitcher": ["PITCHER_STRIKEOUTS", "PITCHER_OUTS"]},
+}
+ARCHIVE_LEAGUES = ("nfl", "nba", "nhl", "mlb")
 # Reconstruction: how many per team, by pre-game usage.
 RECONSTRUCT_DEPTH = {"QB": ("pass_attempts", 1), "RB": ("touches", 2), "WR": ("targets", 3), "TE": ("targets", 1)}
 PREGAME_HOURS = 4          # a snapshot this close to kickoff is the "pregame" one
@@ -93,11 +102,35 @@ def _adjustments(proj) -> dict:
     return out
 
 
+def _project(db, league, player, market, line=None, direction=None, as_of=None):
+    """The league's own projection for one player-market (the same call the
+    matchup screen makes), optionally priced at a line."""
+    if league == "nfl":
+        from football.projection_engine import get_nfl_player_projection
+        return get_nfl_player_projection(db, str(player["id"]), player["opponent_id"], market,
+                                         player["is_home"], line, direction, as_of=as_of)
+    if league == "nba":
+        from basketball.projection_engine import get_player_projection
+        return get_player_projection(db, int(player["id"]), player["opponent_id"], market,
+                                     player["is_home"], line, direction, as_of=as_of)
+    from gamelines import props
+    return props.price(db, league, int(player["id"]), market, player["opponent_id"], line, direction, as_of=as_of)
+
+
+def _week_of(league, season, game_date):
+    """NFL weeks are the schedule's. Elsewhere: Monday-Sunday weeks counted from
+    the Monday on or before the league's season start (core/leagues.py)."""
+    from datetime import date as _date
+    from core import leagues
+    (m, d), _ = leagues.get(league).season
+    start = _date(season, m, d)
+    monday = start - timedelta(days=start.weekday())
+    return max(1, (game_date - monday).days // 7 + 1)
+
+
 def _snapshot_row(db, *, game_meta, player, market, line_for, as_of=None, kind="live", run=None,
-                  model_version=None, now=None):
-    from football.projection_engine import get_nfl_player_projection
-    proj = get_nfl_player_projection(db, str(player["id"]), player["opponent_id"], market,
-                                     player["is_home"], as_of=as_of)
+                  model_version=None, now=None, league="nfl"):
+    proj = _project(db, league, player, market, as_of=as_of)
     if proj is None or (isinstance(proj, dict) and proj.get("error")):
         return None
     projected = _field(proj, "projected_stat")
@@ -108,11 +141,10 @@ def _snapshot_row(db, *, game_meta, player, market, line_for, as_of=None, kind="
     line, source = line_for(player["id"], market, recent)
     p_over = _ladder_p(_field(proj, "ladder"), line)
     if p_over is None:
-        priced = get_nfl_player_projection(db, str(player["id"]), player["opponent_id"], market,
-                                           player["is_home"], line, "OVER", as_of=as_of)
+        priced = _project(db, league, player, market, line, "OVER", as_of=as_of)
         p_over = _field(priced, "likelihood", "percentage")
     return ProjectionSnapshot(
-        league="nfl", **game_meta,
+        league=league, **game_meta,
         player_id=str(player["id"]), player_name=player.get("name"), position=player.get("position"),
         team_abbr=player.get("team_abbr"), opponent_abbr=player.get("opponent_abbr"),
         is_home=bool(player["is_home"]), depth_rank=player.get("depth_rank"),
@@ -136,17 +168,43 @@ def _same(a: ProjectionSnapshot, b: ProjectionSnapshot) -> bool:
 
 # --- live snapshots ------------------------------------------------------------------
 
+def _wanted(league, p, top_picks, main):
+    """This player's archive markets, or [] if he isn't a player books list."""
+    if league == "nfl":
+        group = main.NFL_POSITION_GROUP.get((p.position or "").upper(), "")
+        if group not in ARCHIVE_MARKETS or not top_picks.is_bookable_role("nfl", group, p.depth_rank, p.usage):
+            return []
+        return ARCHIVE_MARKETS[group]
+    if league == "nba":
+        if not top_picks.is_bookable_role("nba", None, p.depth_rank, p.usage):
+            return []
+        return LEAGUE_MARKETS["nba"][None]
+    if not p.is_primary:
+        return []
+    return LEAGUE_MARKETS.get(league, {}).get(p.position_group, [])
+
+
+def _season_of(db, league, m):
+    if league == "nfl":
+        from football.models import NFLGame
+        return db.query(NFLGame.season).filter(NFLGame.id == m.game_id).scalar()
+    if league == "nba":
+        from core import records
+        return records.nba_season_start(m.game_date).year
+    return m.season
+
+
 def snapshot_upcoming(db: Session, days: int = 8, now: Optional[datetime] = None, run: Optional[str] = None,
-                      log=print) -> dict:
+                      log=print, league: str = "nfl") -> dict:
     import main
     from core import clock, leagues, top_picks
     from core.model_version import model_version
     from odds import lookup as odds_lookup
 
     now = now or _utcnow()
-    version = model_version("nfl")
+    version = model_version(league)
     try:
-        posted = odds_lookup.preload(db, "nfl")
+        posted = odds_lookup.preload(db, league)
     except Exception:  # noqa: BLE001 - recent form stands in
         posted = lambda subject, market: []  # noqa: E731
 
@@ -157,42 +215,41 @@ def snapshot_upcoming(db: Session, days: int = 8, now: Optional[datetime] = None
         return _half_point(recent), "recent"
 
     written = skipped = games = 0
-    for m in main.get_schedule(league="nfl", days=days, db=db):
+    for m in main.get_schedule(league=league, days=days, db=db):
         if m.home_score is not None or clock.has_started(m.start_at, now.replace(tzinfo=timezone.utc)):
             continue
         kickoff = (datetime.fromisoformat(m.start_at.replace("Z", "+00:00")).replace(tzinfo=None)
                    if m.start_at else None)
         this_run = run or ("pregame" if kickoff and kickoff - now <= timedelta(hours=PREGAME_HOURS) else "midweek")
         try:
-            roster = main.get_matchup_roster(game_id=m.game_id, league="nfl", db=db)
+            roster = main.get_matchup_roster(game_id=m.game_id, league=league, db=db)
         except Exception as exc:  # noqa: BLE001
             log(f"  {m.away_team_abbr} @ {m.home_team_abbr}: no roster ({exc})")
             continue
         games += 1
-        from football.models import NFLGame
-        season = db.query(NFLGame.season).filter(NFLGame.id == m.game_id).scalar()
+        season = _season_of(db, league, m)
+        week = m.week if league == "nfl" else (_week_of(league, season, m.game_date) if season else None)
         meta = dict(game_id=m.game_id, season=season,
-                    week=m.week, game_date=m.game_date, kickoff_at=kickoff,
+                    week=week, game_date=m.game_date, kickoff_at=kickoff,
                     matchup=f"{m.away_team_abbr} @ {m.home_team_abbr}")
         latest = {}
         for s in (db.query(ProjectionSnapshot)
-                  .filter(ProjectionSnapshot.league == "nfl", ProjectionSnapshot.game_id == m.game_id,
+                  .filter(ProjectionSnapshot.league == league, ProjectionSnapshot.game_id == m.game_id,
                           ProjectionSnapshot.kind == "live")
                   .order_by(ProjectionSnapshot.generated_at)):
             latest[(s.player_id, s.market)] = s
         for p in [*roster.home_players, *roster.away_players]:
-            group = main.NFL_POSITION_GROUP.get((p.position or "").upper(), "")
-            if group not in ARCHIVE_MARKETS or not top_picks.is_bookable_role(
-                    "nfl", group, p.depth_rank, p.usage):
+            wanted = _wanted(league, p, top_picks, main)
+            if not wanted:
                 continue
             player = {"id": p.id, "name": p.name, "position": p.position, "team_abbr": p.team_abbr,
                       "is_home": p.is_home, "depth_rank": p.depth_rank,
                       "opponent_id": m.away_team_id if p.is_home else m.home_team_id,
                       "opponent_abbr": m.away_team_abbr if p.is_home else m.home_team_abbr}
-            for market in ARCHIVE_MARKETS[group]:
+            for market in wanted:
                 try:
                     row = _snapshot_row(db, game_meta=meta, player=player, market=market, line_for=line_for,
-                                        run=this_run, model_version=version, now=now)
+                                        run=this_run, model_version=version, now=now, league=league)
                 except Exception as exc:  # noqa: BLE001 - one bad market never stops the run
                     db.rollback()
                     log(f"  {p.name} {market}: {type(exc).__name__}: {exc}")
@@ -206,7 +263,7 @@ def snapshot_upcoming(db: Session, days: int = 8, now: Optional[datetime] = None
                 db.add(row)
                 written += 1
         db.commit()
-    log(f"Snapshots: {written} written, {skipped} unchanged, {games} games")
+    log(f"[{league}] snapshots: {written} written, {skipped} unchanged, {games} games")
     return {"written": written, "unchanged": skipped, "games": games}
 
 
@@ -234,23 +291,54 @@ def _played(row) -> bool:
     return any(getattr(row, c, 0) for c in ("pass_attempts", "rushing_attempts", "targets", "receptions"))
 
 
-def fill_actuals(db: Session, log=print) -> int:
-    from football.models import NFLGame, NFLPlayerGameStats
-    open_rows = (db.query(ProjectionSnapshot)
-                 .filter(ProjectionSnapshot.league == "nfl", ProjectionSnapshot.settled_at.is_(None)).all())
-    by_game = defaultdict(list)
-    for s in open_rows:
-        by_game[s.game_id].append(s)
-    now, n = _utcnow(), 0
-    for gid, snaps in by_game.items():
-        g = db.query(NFLGame).filter(NFLGame.id == gid).first()
+def _final_and_lines(db, league, gid):
+    """(is the game final, {player_ref: (played, value_fn)}) for one game."""
+    if league == "nfl":
+        from football.models import NFLGame, NFLPlayerGameStats
+        g = db.get(NFLGame, gid)
         if g is None or g.home_score is None:
+            return False, {}
+        rows = db.query(NFLPlayerGameStats).filter(NFLPlayerGameStats.game_id == gid)
+        return True, {str(r.player_id): (_played(r), lambda m, r=r: actual_value(r, m)) for r in rows}
+    if league == "nba":
+        from basketball.models import Game, PlayerGameStats
+        from basketball.projection_engine import COMPOSITE_STATS, VALID_STATS
+        g = db.get(Game, gid)
+        if g is None or g.home_team_score is None:
+            return False, {}
+
+        def nba_value(m, r):
+            key = (m or "").lower()
+            cols = COMPOSITE_STATS.get(key) or ((VALID_STATS[key],) if key in VALID_STATS else ())
+            return float(sum(getattr(r, c) or 0 for c in cols)) if cols else None
+        rows = db.query(PlayerGameStats).filter(PlayerGameStats.game_id == gid)
+        return True, {str(r.player_id): (bool(r.minutes_played), lambda m, r=r: nba_value(m, r)) for r in rows}
+    from gamelines import props
+    from gamelines.models import LeagueGame, LeaguePlayerGameStat
+    g = db.get(LeagueGame, gid)
+    if g is None or g.home_score is None:
+        return False, {}
+    rows = db.query(LeaguePlayerGameStat).filter(LeaguePlayerGameStat.game_id == gid)
+    return True, {str(r.player_id): (True, lambda m, r=r: props.value(props.market(league, m), r.stats or {}))
+                  for r in rows}
+
+
+def fill_actuals(db: Session, log=print, league: Optional[str] = None) -> int:
+    q = db.query(ProjectionSnapshot).filter(ProjectionSnapshot.settled_at.is_(None))
+    if league:
+        q = q.filter(ProjectionSnapshot.league == league)
+    by_game = defaultdict(list)
+    for s in q.all():
+        by_game[(s.league, s.game_id)].append(s)
+    now, n = _utcnow(), 0
+    for (lg, gid), snaps in by_game.items():
+        final, lines = _final_and_lines(db, lg, gid)
+        if not final:
             continue
-        stats = {r.player_id: r for r in db.query(NFLPlayerGameStats).filter(NFLPlayerGameStats.game_id == gid)}
         for s in snaps:
-            row = stats.get(s.player_id)
-            if _played(row):
-                s.actual, s.dnp = actual_value(row, s.market), False
+            played, value = lines.get(str(s.player_id), (False, None))
+            if played:
+                s.actual, s.dnp = value(s.market), False
             else:
                 s.actual, s.dnp = None, True
             s.settled_at = now
@@ -344,13 +432,23 @@ def main(argv=None):
     ap.add_argument("--season", type=int)
     ap.add_argument("--week", type=int)
     ap.add_argument("--through", type=int, help="reconstruct weeks --week..--through")
+    ap.add_argument("--leagues", default=",".join(ARCHIVE_LEAGUES),
+                    help="snapshot these leagues (reconstruct is NFL only)")
     args = ap.parse_args(argv)
     run_migrations(engine)
     db = SessionLocal()
     try:
         if args.action == "snapshot":
             fill_actuals(db)
-            snapshot_upcoming(db, days=args.days, run=args.run)
+            from core import leagues as _leagues
+            for lg in [x.strip() for x in args.leagues.split(",") if x.strip()]:
+                if not _leagues.is_live(lg):
+                    continue
+                try:
+                    snapshot_upcoming(db, days=args.days, run=args.run, league=lg)
+                except Exception as exc:  # noqa: BLE001 - one league never stops the rest
+                    db.rollback()
+                    print(f"::warning::[{lg}] snapshots failed: {type(exc).__name__}: {exc}")
         elif args.action == "fill":
             fill_actuals(db)
         else:

@@ -90,7 +90,7 @@ const SPORT_OF = {
   nba: "basketball", basketball: "basketball",
   mlb: "baseball", baseball: "baseball",
   nhl: "hockey", hockey: "hockey",
-  epl: "soccer", ucl: "soccer", laliga: "soccer", bundesliga: "soccer", ligue1: "soccer",
+  epl: "soccer", ucl: "soccer", laliga: "soccer", bundesliga: "soccer", seriea: "soccer", ligue1: "soccer",
   worldcup: "soccer", euro: "soccer", soccer: "soccer",
 };
 
