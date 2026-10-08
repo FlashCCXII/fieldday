@@ -20,7 +20,7 @@ export default function PickCard({ pick, className }) {
   const dir = DIRECTION[pick.direction] || DIRECTION.OVER;
   const DirIcon = dir.icon;
   const StatIcon = statIcon(pick.prop);
-  const role = pick.position ? `${pick.position}${pick.depth_rank ?? ""}` : null;
+  const role = pick.position || null;
 
   return (
     <Link

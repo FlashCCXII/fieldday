@@ -294,29 +294,45 @@ PRIMARY = {"nhl": {"skater": 12, "goalie": 1}, "mlb": {"batter": 9, "pitcher": 1
 ROSTER_GAMES = 10
 
 
+# Leagues whose seeder refreshes CURRENT rosters (and clears anyone on none),
+# so the team a player is listed on is the truth and box scores only rank.
+ROSTERED_LEAGUES = {"nhl", "mlb"}
+# Last season's games still rank players early in a season, but count for
+# a quarter of this season's - who plays NOW is what decides the default view.
+PREV_SEASON_WEIGHT = 0.25
+
+
 def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
     """
-    Players for one side: anyone who appeared for this team in its last
-    ROSTER_GAMES games, plus anyone listed on the team now (a trade). Ranked
-    per group by recent usage (ice time / plate appearances / batters faced);
-    MLB's listed probable starter is the primary pitcher.
+    Players for one side: the team's CURRENT roster (refreshed by the seeder),
+    ranked within each group by recent usage (ice time / plate appearances /
+    batters faced) over its last ROSTER_GAMES games, this season's games
+    weighted well above last season's. MLB's listed probable starter is the
+    primary pitcher. Usage and rank decide the default view; neither is shown.
     """
     from sqlalchemy import or_
     from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat as S
-    gids = [g for (g,) in db.query(LeagueGame.id)
-            .filter(LeagueGame.league == league, LeagueGame.home_score.isnot(None),
-                    LeagueGame.game_date <= game.game_date,
-                    or_(LeagueGame.home_team_id == team_id, LeagueGame.away_team_id == team_id))
-            .order_by(desc(LeagueGame.game_date)).limit(ROSTER_GAMES).all()]
+    recent = (db.query(LeagueGame.id, LeagueGame.season)
+              .filter(LeagueGame.league == league, LeagueGame.home_score.isnot(None),
+                      LeagueGame.game_date <= game.game_date,
+                      or_(LeagueGame.home_team_id == team_id, LeagueGame.away_team_id == team_id))
+              .order_by(desc(LeagueGame.game_date)).limit(ROSTER_GAMES).all())
+    weight = {gid: (1.0 if season == game.season else PREV_SEASON_WEIGHT) for gid, season in recent}
     usage, apps, starts = {}, {}, {}
-    if gids:
-        for pid, u, st in (db.query(S.player_id, S.usage, S.starter)
-                           .filter(S.league == league, S.team_id == team_id, S.game_id.in_(gids)).all()):
-            usage[pid] = usage.get(pid, 0.0) + float(u or 0)
-            apps[pid] = apps.get(pid, 0) + 1
+    if weight:
+        for pid, gid, u, st in (db.query(S.player_id, S.game_id, S.usage, S.starter)
+                                .filter(S.league == league, S.team_id == team_id,
+                                        S.game_id.in_(list(weight))).all()):
+            w = weight[gid]
+            usage[pid] = usage.get(pid, 0.0) + w * float(u or 0)
+            apps[pid] = apps.get(pid, 0) + w
             starts[pid] = starts.get(pid, 0) + (1 if st else 0)
-    ids = set(usage) | {pid for (pid,) in db.query(LeaguePlayer.id).filter(
+    listed = {pid for (pid,) in db.query(LeaguePlayer.id).filter(
         LeaguePlayer.league == league, LeaguePlayer.team_id == team_id)}
+    # Rostered leagues: the current roster only - someone who played here last
+    # season and has since left (or is on no roster) isn't shown. Elsewhere,
+    # recent appearances count too.
+    ids = listed if league in ROSTERED_LEAGUES and listed else (set(usage) | listed)
     players = db.query(LeaguePlayer).filter(LeaguePlayer.id.in_(list(ids))).all() if ids else []
     # A player since traded away still has rows for this team - drop him.
     players = [p for p in players if p.team_id in (None, team_id)]
@@ -330,7 +346,8 @@ def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
         groups = group_of(league, p.position)
         g = groups[0] if groups else "other"
         per = usage.get(p.id, 0.0) / apps[p.id] if apps.get(p.id) else None
-        score = (1e9 if probable and str(p.ext_id) == str(probable) else 0) + (per or 0) * (apps.get(p.id, 0))
+        # Weighted total: per-game workload x (season-weighted) appearances.
+        score = (1e9 if probable and str(p.ext_id) == str(probable) else 0) + usage.get(p.id, 0.0)
         by_group.setdefault(g, []).append((score, p, per))
     limits = PRIMARY.get(league, {})
     for g, members in by_group.items():
@@ -338,7 +355,7 @@ def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
         for rank, (score, p, per) in enumerate(members, start=1):
             out.append({"id": p.id, "name": p.name, "position": p.position, "position_group": g,
                         "depth_rank": rank, "usage": round(per, 1) if per is not None else None,
-                        "usage_games": apps.get(p.id, 0),
+                        "usage_games": int(round(apps.get(p.id, 0))),
                         "is_primary": bool(rank <= limits.get(g, 0) and (apps.get(p.id) or score >= 1e9)),
                         "headshot_url": p.headshot_url, "props": markets_for(league, p.position),
                         "is_home": is_home, "team_id": team_id})

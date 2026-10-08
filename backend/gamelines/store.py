@@ -21,6 +21,24 @@ def upsert(db, model, keys: dict, values: dict):
     return row
 
 
+def detach_unrostered(db, league: str, rostered_ids, log=print) -> int:
+    """
+    After a COMPLETE current-roster refresh: anyone in this league not on a
+    roster now (unsigned, retired, waived, in the minors) has no team, so he
+    stops appearing on last season's club. Only call when every team's roster
+    loaded - a partial refresh would strip whole teams.
+    """
+    q = (db.query(LeaguePlayer).filter(LeaguePlayer.league == league, LeaguePlayer.team_id.isnot(None),
+                                       ~LeaguePlayer.id.in_(list(rostered_ids) or [-1])))
+    n = 0
+    for p in q:
+        p.team_id = None
+        n += 1
+    db.commit()
+    log(f"  {n} players no longer on a {league.upper()} roster - team cleared")
+    return n
+
+
 class Cache:
     """ext_id -> our id, per league, filled as rows are written."""
 

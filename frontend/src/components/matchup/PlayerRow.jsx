@@ -1,8 +1,7 @@
 // src/components/matchup/PlayerRow.jsx
 //
-// One player in a roster: avatar, name, role ("WR1") and workload. Tapping
-// opens the projection overlay. The role is shown because it's what decides
-// whether a player is in the default view (and in Top Picks).
+// One player in a roster: avatar, name, position and any injury tag. Tapping
+// opens the projection overlay. Same for every sport - no depth numbers.
 
 import { cn } from "../../utils/cn.js";
 import React from "react";
@@ -13,18 +12,10 @@ const INJ = { Out: "Out", Doubtful: "D", Questionable: "Q", "Out last week": "Ou
 const DOWN = ["Out", "Doubtful", "Out last week"];
 
 export default function PlayerRow({ player, selectedCount, onOpen }) {
-  const role = player.position ? `${player.position}${player.depth_rank ?? ""}` : null;
-  let meta;
-  if (player.usage != null) {
-    meta = `${player.usage} ${player.position ? "snaps" : "min"}/game`;
-    // A player who has moved carries his old team's workload until he plays
-    // for the new one - say whose numbers these are.
-    if (player.usage_team && player.usage_team !== player.team_abbr) meta += ` · with ${player.usage_team}`;
-  } else if (player.usage_games === 0) {
-    meta = "No appearances on record";
-  } else {
-    meta = `${player.usage_games} recent ${player.usage_games === 1 ? "game" : "games"}`;
-  }
+  // Position only - no depth number, no workload. Snaps / minutes / ice time
+  // still rank the roster and decide who's in the default view (server-side),
+  // but they're inputs, not something to read off a list.
+  const role = player.position || null;
 
   return (
     <li>
@@ -36,7 +27,6 @@ export default function PlayerRow({ player, selectedCount, onOpen }) {
         <PlayerAvatar name={player.name} headshotUrl={player.headshot_url} teamColor={player.team_color} size="md" />
         <span className="min-w-0 flex-1">
           <span className="type-title block truncate">{player.name}</span>
-          <span className="tnum block truncate text-2xs text-subtle">{meta}</span>
         </span>
         {player.injury_status ? (
           <span title={player.injury_status === "Out last week" ? "Out last week; nothing on this week's report clears him yet" : `Injury report: ${player.injury_status}`}

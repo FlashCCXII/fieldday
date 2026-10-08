@@ -79,6 +79,37 @@ def seed(db, client, start: date, end: date, log=print) -> dict:
     return {"games": games, "boxscores": boxes}
 
 
+def refresh_rosters(db, client, today: date, log=print):
+    """
+    Current teams from each club's roster: the active roster in season
+    (postseason included), the 40-man otherwise. Box scores only say where a
+    player LAST played, which in spring is last season's club.
+    """
+    from gamelines.store import detach_unrostered
+    cache = Cache(db, LEAGUE)
+    in_season = date(today.year, 3, 15) <= today <= date(today.year, 11, 10)
+    kind = "active" if in_season else "40Man"
+    rostered, failed = set(), 0
+    for ext_id, team in list(cache.teams.items()):
+        try:
+            r = client.get(f"/api/v1/teams/{ext_id}/roster", rosterType=kind)
+        except Exception as exc:  # noqa: BLE001
+            log(f"  roster {team.abbr or ext_id}: {type(exc).__name__}")
+            failed += 1
+            continue
+        for e in r.get("roster") or []:
+            person = e.get("person") or {}
+            if "id" not in person:
+                continue
+            row = cache.player(person["id"], name=person.get("fullName") or None,
+                               position=(e.get("position") or {}).get("abbreviation"), team_id=team.id)
+            rostered.add(row.id)
+    db.commit()
+    log(f"  MLB {kind} rosters: {len(rostered)} players on {len(cache.teams) - failed} teams")
+    if rostered and not failed:
+        detach_unrostered(db, LEAGUE, rostered, log)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--full", action="store_true")
@@ -94,6 +125,7 @@ def main(argv=None):
                 seed(db, client, date(s, 3, 15), min(date(s, 11, 10), today + timedelta(days=10)))
         else:
             seed(db, client, today - timedelta(days=10), today + timedelta(days=10))
+        refresh_rosters(db, client, today)
     finally:
         db.close()
     return 0

@@ -86,19 +86,26 @@ def store_boxscore(db, cache: Cache, game: LeagueGame, box: dict) -> int:
 
 
 def refresh_rosters(db, client, cache: Cache, log=print):
-    """Full names, positions, headshots and CURRENT teams for every rostered player."""
+    """Full names, positions, headshots and CURRENT teams for every rostered
+    player; anyone on no roster loses last season's team (store.detach_unrostered)."""
+    from gamelines.store import detach_unrostered
+    rostered, failed = set(), 0
     for abbr, team in [(t.abbr, t) for t in cache.teams.values() if t.abbr]:
         try:
             r = client.get(f"/v1/roster/{abbr}/current")
         except Exception as exc:  # noqa: BLE001 - one team's roster mustn't stop the run
             log(f"  roster {abbr}: {type(exc).__name__}")
+            failed += 1
             continue
         for grp in ("forwards", "defensemen", "goalies"):
             for p in r.get(grp) or []:
                 name = f"{(p.get('firstName') or {}).get('default', '')} {(p.get('lastName') or {}).get('default', '')}".strip()
-                cache.player(p["id"], name=name or None, position=p.get("positionCode"),
-                             team_id=team.id, headshot_url=p.get("headshot"))
+                row = cache.player(p["id"], name=name or None, position=p.get("positionCode"),
+                                   team_id=team.id, headshot_url=p.get("headshot"))
+                rostered.add(row.id)
     db.commit()
+    if rostered and not failed:
+        detach_unrostered(db, "nhl", rostered, log)
 
 
 def seed(db, client, start: date, end: date, log=print) -> dict:

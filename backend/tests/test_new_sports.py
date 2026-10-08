@@ -72,16 +72,22 @@ class FakeNHL:
                 return {"forwards": [{"playerId": 100 + n, "name": {"default": "D. Pastrnak" if n == 0 else "A. Matthews"},
                                       "position": "R" if n == 0 else "C", "goals": 1, "assists": 1, "points": 2,
                                       "sog": 4 + (gid % 3), "hits": 1, "blockedShots": 0, "powerPlayGoals": 0, "toi": "19:30"}],
-                        "defense": [], "goalies": [{"playerId": 200 + n, "name": {"default": "J. Swayman"}, "position": "G",
+                        "defense": ([{"playerId": 300, "name": {"default": "Gone Guy"}, "position": "D", "goals": 0,
+                                      "assists": 0, "points": 0, "sog": 1, "hits": 0, "blockedShots": 1,
+                                      "powerPlayGoals": 0, "toi": "18:00"}] if n == 0 and gid % 2 == 0 else []),
+                        "goalies": [{"playerId": 200 + n, "name": {"default": "J. Swayman"}, "position": "G",
                                                     "saves": 28, "shotsAgainst": 30, "goalsAgainst": 2, "starter": True, "toi": "60:00"}]}
             return {"gameOutcome": {"lastPeriodType": "OT" if gid % 5 == 0 else "REG"},
                     "homeTeam": {"score": g["homeTeam"]["score"]}, "awayTeam": {"score": g["awayTeam"]["score"]},
                     "playerByGameStats": {"homeTeam": side(0), "awayTeam": side(1)}}
         if path.startswith("/v1/roster/"):
+            def pl(i, first, last, pos):
+                return {"id": i, "firstName": {"default": first}, "lastName": {"default": last}, "positionCode": pos}
             if "BOS" in path:
-                return {"forwards": [{"id": 100, "firstName": {"default": "David"}, "lastName": {"default": "Pastrnak"},
-                                      "positionCode": "R", "headshot": "h.png"}], "defensemen": [], "goalies": []}
-            return {}
+                # Goalie 300 played for Boston last month but is on no roster now.
+                return {"forwards": [dict(pl(100, "David", "Pastrnak", "R"), headshot="h.png")], "defensemen": [],
+                        "goalies": [pl(200, "Jeremy", "Swayman", "G")]}
+            return {"forwards": [pl(101, "Auston", "Matthews", "C")], "goalies": [pl(201, "Joseph", "Woll", "G")]}
         raise AssertionError(path)
 
 
@@ -104,7 +110,8 @@ up = db.query(LeagueGame).filter_by(league="nhl", ext_id="2026020099").one()
 ro = client.get(f"/matchups/{up.id}/roster?league=nhl").json()
 home = {p["name"]: p for p in ro["home_players"]}
 check("NHL roster: skater and goalie with their own markets",
-      ("SHOTS_ON_GOAL" in home["David Pastrnak"]["props"], home["J. Swayman"]["props"][:1]), (True, ["SAVES"]))
+      ("SHOTS_ON_GOAL" in home["David Pastrnak"]["props"], home["Jeremy Swayman"]["props"][:1]), (True, ["SAVES"]))
+check("a player on no current roster isn't listed on last month's team", "Gone Guy" in home, False)
 pid = home["David Pastrnak"]["id"]
 pr = client.post(f"/leagues/nhl/players/{pid}/price?game_id={up.id}&market=SHOTS_ON_GOAL&line=4.5&direction=OVER").json()
 check("shots on goal priced, with a ladder and last-N strip",
@@ -149,6 +156,12 @@ class FakeMLB:
                                                          "probablePitcher": {"id": 555}},
                                                 "away": {"team": {"id": 143, "name": "Philadelphia Phillies", "abbreviation": "PHI"}}}}]})
             return {"dates": dates}
+        if path.endswith("/roster"):
+            self.roster_kind = params.get("rosterType")
+            if "/144/" in path:
+                return {"roster": [{"person": {"id": 555, "fullName": "Chris Sale"}, "position": {"abbreviation": "P"}},
+                                   {"person": {"id": 1, "fullName": "Michael Harris II"}, "position": {"abbreviation": "CF"}}]}
+            return {"roster": [{"person": {"id": 777, "fullName": "Phillies Guy"}, "position": {"abbreviation": "1B"}}]}
         if path.endswith("/boxscore"):
             return {"teams": {"home": {"players": {
                 "ID1": {"person": {"id": 1, "fullName": "Michael Harris II"}, "position": {"abbreviation": "CF"},
@@ -160,6 +173,11 @@ class FakeMLB:
 
 
 mlb_seeder.seed(db, FakeMLB(), T - timedelta(days=10), T + timedelta(days=3), log=lambda *_: None)
+fm = FakeMLB()
+mlb_seeder.refresh_rosters(db, fm, T, log=lambda *_: None)
+check("MLB rosters refreshed from the club rosters (active in season)",
+      (fm.roster_kind, db.query(LeaguePlayer).filter_by(league="mlb", ext_id="777").one().name),
+      ("active" if 3 <= T.month <= 10 else "40Man", "Phillies Guy"))
 nxt = db.query(LeagueGame).filter_by(league="mlb", ext_id="999").one()
 check("MLB postseason game stored with probable pitcher", (nxt.season_type, nxt.extra["probable_home"]), ("postseason", 555))
 ro = client.get(f"/matchups/{nxt.id}/roster?league=mlb").json()
