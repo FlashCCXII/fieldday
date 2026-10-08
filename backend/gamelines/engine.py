@@ -8,6 +8,7 @@ beat it - and the ratings model's number is returned beside it as
 `model_estimate`. With no posted line (common for FCS opponents and games far
 out), the model is the centre and says so (`line_source: "model"`).
 """
+import re
 from datetime import date, timedelta
 from typing import List, Optional
 
@@ -71,8 +72,31 @@ def matchup(game: LeagueGame, teams: dict) -> dict:
     }
 
 
+# A game that won't be played: postponed/cancelled at the source, an
+# "if necessary" playoff game the series made unnecessary, or one the source
+# dropped from its schedule (database/mlb_seeder.py marks these).
+VOID_STATUSES = {"cancelled", "canceled", "postponed", "removed", "suspended"}
+# Playoff slots not decided yet ("NL Low Seed", "Winner Game 3", "TBD").
+_PLACEHOLDER = re.compile(r"\b(winner|loser|seed|tbd|tba|low|high|wild ?card)\b", re.I)
+
+
+def is_placeholder_team(team) -> bool:
+    if team is None:
+        return True
+    return bool(_PLACEHOLDER.search(f"{team.name or ''} {team.abbr or ''}"))
+
+
+def is_void(game: LeagueGame) -> bool:
+    status = str((game.extra or {}).get("status") or "").lower()
+    if status in VOID_STATUSES:
+        return True
+    # Marked complete with no score: it ended without being played.
+    return bool(game.completed) and game.home_score is None
+
+
 def schedule(db: Session, league: str, days: int = 8, today: date = None) -> List[dict]:
-    """Upcoming games in the window; else the most recent completed slate."""
+    """Upcoming games in the window; else the most recent completed slate.
+    Never a void game or an undecided playoff slot."""
     today = today or clock.sports_today()
     q = db.query(LeagueGame).filter(LeagueGame.league == league)
     # Unfinished games stay listed a day past their date (live / 2H bets).
@@ -100,6 +124,9 @@ def schedule(db: Session, league: str, days: int = 8, today: date = None) -> Lis
                               LeagueGame.home_score.isnot(None))
                      .order_by(LeagueGame.game_date).all())
     teams = _teams(db, {g.home_team_id for g in games} | {g.away_team_id for g in games})
+    games = [g for g in games if not is_void(g)
+             and not is_placeholder_team(teams.get(g.home_team_id))
+             and not is_placeholder_team(teams.get(g.away_team_id))]
     return [matchup(g, teams) for g in games]
 
 

@@ -34,7 +34,19 @@ def _team(cache, t):
                       mascot=t.get("teamName"), color=src.COLORS.get(abbr))
 
 
+# detailedState values for games that won't be played as scheduled.
+VOID_STATES = {"cancelled", "canceled", "postponed", "suspended"}
+
+
+def _placeholder(t: dict) -> bool:
+    """An undecided playoff slot ("NL Low Seed", "Winner of ...")."""
+    from gamelines.engine import _PLACEHOLDER
+    team = t.get("team") or {}
+    return not team.get("abbreviation") or bool(_PLACEHOLDER.search(team.get("name") or ""))
+
+
 def seed(db, client, start: date, end: date, log=print) -> dict:
+    from gamelines.models import LeagueGame
     cache = Cache(db, LEAGUE)
     have = {gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter_by(league=LEAGUE).distinct()}
     games = boxes = 0
@@ -43,10 +55,17 @@ def seed(db, client, start: date, end: date, log=print) -> dict:
         chunk_end = min(end, d + timedelta(days=13))
         sched = client.get("/api/v1/schedule", sportId=1, startDate=d.isoformat(), endDate=chunk_end.isoformat(),
                            gameType=",".join(src.GAME_TYPES), hydrate="probablePitcher,team")
+        seen = set()
         for day in sched.get("dates") or []:
             for g in day.get("games") or []:
+                if _placeholder(g["teams"]["home"]) or _placeholder(g["teams"]["away"]):
+                    continue                     # matchup not set yet - stored once it is
+                seen.add(str(g["gamePk"]))
                 home, away = _team(cache, g["teams"]["home"]), _team(cache, g["teams"]["away"])
-                final = (g.get("status") or {}).get("abstractGameState") == "Final"
+                status = (g.get("status") or {})
+                state = (status.get("detailedState") or "").lower()
+                void = state in VOID_STATES
+                final = status.get("abstractGameState") == "Final" and not void
                 start_utc = datetime.fromisoformat(g["gameDate"].replace("Z", "+00:00")) if g.get("gameDate") else None
                 pp_h = (g["teams"]["home"].get("probablePitcher") or {}).get("id")
                 pp_a = (g["teams"]["away"].get("probablePitcher") or {}).get("id")
@@ -57,7 +76,9 @@ def seed(db, client, start: date, end: date, log=print) -> dict:
                     home_score=g["teams"]["home"].get("score") if final else None,
                     away_score=g["teams"]["away"].get("score") if final else None, completed=final,
                     extra={"probable_home": pp_h, "probable_away": pp_a,
-                           "series": g.get("seriesDescription")})
+                           "series": g.get("seriesDescription"),
+                           # gamelines/engine.is_void hides cancelled / not-needed games.
+                           "status": status.get("detailedState")})
                 games += 1
                 if final and row.id not in have:
                     box = client.get(f"/api/v1/game/{g['gamePk']}/boxscore")
@@ -73,6 +94,13 @@ def seed(db, client, start: date, end: date, log=print) -> dict:
                                              team_id=team.id)
                             cache.stat(row.id, p.id, team_id=team.id, usage=usage, starter=starter, stats=stats)
                     boxes += 1
+        # An unplayed game the schedule no longer lists (an "if necessary"
+        # playoff game after the series ended, a placeholder replaced by the
+        # real matchup): marked removed so it never shows as upcoming.
+        for stale in (db.query(LeagueGame).filter(LeagueGame.league == LEAGUE, LeagueGame.game_date >= d,
+                                                  LeagueGame.game_date <= chunk_end, LeagueGame.home_score.is_(None))):
+            if stale.ext_id not in seen:
+                stale.extra = {**(stale.extra or {}), "status": "Removed"}
         db.commit()
         d = chunk_end + timedelta(days=1)
     log(f"  MLB {start} -> {end}: {games} games, {boxes} box scores")

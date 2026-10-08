@@ -1,4 +1,6 @@
 """Home page: upcoming games across every live sport (item 19)."""
+from datetime import datetime, timedelta, timezone
+
 from core import leagues
 
 PER_LEAGUE = 12
@@ -34,10 +36,31 @@ def top_picks(db, limit: int = PICKS_LIMIT) -> dict:
     return {"picks": out[:limit], "leagues": sports}
 
 
+# A game this long past kickoff with no score has finished; it's waiting on
+# the results refresh ("Result pending"), not something to bet.
+FINISHED_AFTER = timedelta(hours=4)
+# Pending games only fill in when there are fewer real upcoming ones than this.
+MIN_UPCOMING = 8
+
+
+def _awaiting_result(g: dict, now: datetime, today) -> bool:
+    if g.get("start_at"):
+        start = datetime.fromisoformat(g["start_at"].replace("Z", "+00:00"))
+        return now - start > FINISHED_AFTER
+    return bool(g.get("game_date")) and str(g["game_date"]) < today.isoformat()
+
+
 def upcoming(db, days: int = DAYS) -> dict:
+    """
+    Games still to play (and ones in progress) across every sport. Finished
+    games still waiting on their result are left out - unless there are so
+    few upcoming games that the section would be nearly empty, when the most
+    recent of them fill in.
+    """
     import main
-    out = []
-    errors = []
+    from core import clock
+    now, today = datetime.now(timezone.utc), clock.sports_today()
+    out, pending, errors = [], [], []
     for lg in leagues.live():
         try:
             games = main.get_schedule(league=lg.id, days=days, db=db)
@@ -46,9 +69,16 @@ def upcoming(db, days: int = DAYS) -> dict:
             errors.append(lg.id)
             print(f"⚠️  home upcoming {lg.id}: {type(exc).__name__}: {exc}")
             continue
-        games = [g for g in games if not g.is_final][:PER_LEAGUE]
+        live = []
         for g in games:
-            out.append({**g.model_dump(mode="json"), "sport": lg.sport, "league_name": lg.short_name})
+            if g.is_final:
+                continue
+            row = {**g.model_dump(mode="json"), "sport": lg.sport, "league_name": lg.short_name}
+            (pending if _awaiting_result(row, now, today) else live).append(row)
+        out += live[:PER_LEAGUE]
+    if len(out) < MIN_UPCOMING and pending:
+        pending.sort(key=lambda g: g.get("start_at") or str(g.get("game_date")), reverse=True)
+        out += pending[:MIN_UPCOMING - len(out)]
     out.sort(key=lambda g: (g.get("start_at") or f"{g.get('game_date')}T99", g["league"]))
     present = {g["league"] for g in out}
     # Registry order (NFL, NBA, MLB, NHL, CFB, soccer) - the sport tiles' order.
