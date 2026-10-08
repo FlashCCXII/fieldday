@@ -31,19 +31,26 @@ function Chips({ value, onChange, options, label }) {
 }
 
 function Trends() {
-  const q = useTrends("nfl");
+  const q = useTrends("all");
+  const [league, setLeague] = useState("");
   const [side, setSide] = useState("");
   const [stat, setStat] = useState("");
   const [minGames, setMinGames] = useState(8);
   const items = q.data?.items ?? [];
-  const stats = [...new Set(items.map((t) => t.market))];
-  const shown = items.filter((t) => (!side || t.side === side) && (!stat || t.market === stat) && t.games >= minGames);
+  const stats = [...new Set(items.filter((t) => !league || t.league === league).map((t) => t.market))];
+  const shown = items.filter((t) => (!league || t.league === league) && (!side || t.side === side)
+    && (!stat || t.market === stat) && t.games >= minGames);
+  const leaguesWith = q.data?.leagues ?? [];
   if (q.isLoading) return <div className="skeleton h-72 rounded-card" />;
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted">{q.data?.definition} These are trends, not picks: lines are set near 50/50,
         so extreme records are partly luck and tend to even out. A 9/10 is not a lock.</p>
       <div className="flex flex-wrap items-center gap-3">
+        {leaguesWith.length > 1 ? (
+          <Chips label="Sport" value={league} onChange={(v) => { setLeague(v); setStat(""); }}
+                 options={[["", "All sports"], ...leaguesWith.map((l) => [l, l.toUpperCase()])]} />
+        ) : null}
         <Chips label="Side" value={side} onChange={setSide} options={[["", "Hot & cold"], ["OVER", "Overs"], ["UNDER", "Unders"]]} />
         <select aria-label="Stat" value={stat} onChange={(e) => setStat(e.target.value)}
                 className="rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content">

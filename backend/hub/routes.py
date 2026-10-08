@@ -60,7 +60,21 @@ def register(app, get_db, get_current_user):
         return out
 
     @app.get("/hub/trends")
-    def hub_trends(league: str = "nfl", db=Depends(get_db)):
+    def hub_trends(league: str = "all", db=Depends(get_db)):
+        if league == "all":
+            # Every league with prop lines, each from its own cached entry.
+            parts = []
+            for lg in discovery.TREND_LEAGUES:
+                if not leagues.is_live(lg):
+                    continue
+                try:
+                    parts.append(cache.get_or_compute(db, "trends", lg, lambda lg=lg: discovery.trends(db, lg)))
+                except Exception:  # noqa: BLE001 - one league never empties the board
+                    db.rollback()
+            items = sorted((i for p in parts for i in p.get("items") or []),
+                           key=lambda t: (-max(t["overs"], t["unders"]) / t["games"], -t["streak"]["length"]))
+            return {"league": "all", "items": items, "definition": discovery.DEFINITION,
+                    "leagues": sorted({i["league"] for i in items})}
         lg = _league(league)
         return cache.get_or_compute(db, "trends", lg, lambda: discovery.trends(db, lg))
 

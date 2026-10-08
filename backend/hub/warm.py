@@ -22,7 +22,7 @@ def main(argv=None):
     want = [s.strip() for s in args.sections.split(",") if s.strip()]
     jobs = {
         "upcoming": [("all", lambda: home.upcoming(db))],
-        "trends": [("nfl", lambda: discovery.trends(db, "nfl"))],
+        "trends": [(lg, (lambda lg=lg: discovery.trends(db, lg))) for lg in discovery.TREND_LEAGUES],
         "popular": [(w, (lambda w=w: discovery.popular(db, w))) for w in ("day", "week")],
         "users": [(w, (lambda w=w: discovery.users_board(db, w))) for w in ("week", "month")],
     }

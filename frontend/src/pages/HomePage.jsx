@@ -195,7 +195,7 @@ function Section({ title, to, linkLabel, children }) {
 }
 
 function TrendsPreview() {
-  const q = useTrends("nfl");
+  const q = useTrends("all");
   if (q.isLoading) return <Section title="Hot & cold"><div className="skeleton h-40 rounded-card" /></Section>;
   const items = q.data?.items ?? [];
   if (!items.length) return null;

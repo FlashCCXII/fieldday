@@ -48,16 +48,52 @@ def index_players(players):
     return seen
 
 
-def match_event(event, games, team_name_of, et_date):
+# Words club names carry or drop between sources ("Arsenal FC" / "Arsenal").
+CLUB_WORDS = {"fc", "cf", "afc", "sc", "ac", "club", "de", "the", "calcio", "sv", "vfb", "vfl", "tsg", "rc", "ssc"}
+
+
+def _tokens(name):
+    return [t for t in norm(name).split() if t not in CLUB_WORDS]
+
+
+def team_names_match(ours, theirs) -> bool:
+    """
+    Exact after normalising, or every word of the shorter name starts a word
+    of the longer one, in order - "Man City" ~ "Manchester City", "Bayern" ~
+    "Bayern Munich", "PSG" never ~ "Paris Saint-Germain" (no guess).
+    """
+    a, b = _tokens(ours), _tokens(theirs)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
+    i = 0
+    for tok in short:
+        while i < len(long_) and not long_[i].startswith(tok):
+            i += 1
+        if i == len(long_):
+            return False
+        i += 1
+    return True
+
+
+def match_event(event, games, team_name_of, et_date, loose=False):
     """
     The game (from `games`) this event is: same home and away team names and
     an Eastern date within a day of the event's kickoff. None if not exactly one.
+
+    `loose` (team-level lines only, never player names): names may differ by
+    club words and abbreviations (team_names_match). Still both sides, still
+    the date, still exactly one game - a team plays once a day.
     """
     home, away = norm(event.get("home_team")), norm(event.get("away_team"))
     day = et_date(event.get("commence_time"))
-    hits = [g for g in games
-            if norm(team_name_of(g, "home")) == home and norm(team_name_of(g, "away")) == away
-            and (day is None or g.game_date is None or abs((g.game_date - day).days) <= 1)]
+    on_day = [g for g in games if day is None or g.game_date is None or abs((g.game_date - day).days) <= 1]
+    hits = [g for g in on_day if norm(team_name_of(g, "home")) == home and norm(team_name_of(g, "away")) == away]
+    if not hits and loose:
+        hits = [g for g in on_day if team_names_match(team_name_of(g, "home"), event.get("home_team"))
+                and team_names_match(team_name_of(g, "away"), event.get("away_team"))]
     return hits[0] if len(hits) == 1 else None
 
 

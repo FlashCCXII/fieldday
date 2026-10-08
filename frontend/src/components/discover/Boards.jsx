@@ -59,7 +59,7 @@ export function TrendItem({ t }) {
           {t.agrees === false ? <span className="ml-1 font-semibold text-warning">disagrees</span> : null}
           {t.agrees === true ? <span className="ml-1 text-positive">agrees</span> : null}
         </span>
-        {!t.context?.clean ? (
+        {t.context?.clean === false ? (
           <span className="rounded bg-elevated px-1 text-subtle"
                 title="Games with his current team / in his current role">
             {Math.min(t.context.current_team_games, t.context.current_role_games)}/{t.games} in current team & role

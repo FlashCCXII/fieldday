@@ -34,11 +34,38 @@ ODDS_MARKETS = {
         "ra": "player_rebounds_assists",
         "stocks": "player_blocks_steals",
     },
+    # Keys are OUR market keys (gamelines/props.py MARKETS).
+    "nhl": {
+        "POINTS": "player_points",
+        "GOALS": "player_goals",
+        "ASSISTS": "player_assists",
+        "SHOTS_ON_GOAL": "player_shots_on_goal",
+        "BLOCKED_SHOTS": "player_blocked_shots",
+        "SAVES": "player_total_saves",
+    },
+    "mlb": {
+        "HITS": "batter_hits",
+        "TOTAL_BASES": "batter_total_bases",
+        "HOME_RUNS": "batter_home_runs",
+        "RBIS": "batter_rbis",
+        "RUNS": "batter_runs_scored",
+        "HITS_RUNS_RBIS": "batter_hits_runs_rbis",
+        "STOLEN_BASES": "batter_stolen_bases",
+        "BATTER_WALKS": "batter_walks",
+        "BATTER_STRIKEOUTS": "batter_strikeouts",
+        "PITCHER_STRIKEOUTS": "pitcher_strikeouts",
+        "PITCHER_OUTS": "pitcher_outs",
+        "EARNED_RUNS": "pitcher_earned_runs",
+        "HITS_ALLOWED": "pitcher_hits_allowed",
+        "WALKS_ALLOWED": "pitcher_walks",
+    },
 }
 
 DEFAULT_MARKETS = {
     "nfl": ("PASSING_YARDS", "RUSHING_YARDS", "RECEIVING_YARDS", "RECEPTIONS"),
-    "nba": ("pts", "reb", "ast"),
+    "nba": ("pts", "reb", "ast", "3pm"),
+    "nhl": ("POINTS", "SHOTS_ON_GOAL", "ASSISTS", "SAVES"),
+    "mlb": ("HITS", "TOTAL_BASES", "HITS_RUNS_RBIS", "PITCHER_STRIKEOUTS"),
 }
 
 # Which book's number is "the" line when several are posted: the DFS apps
@@ -53,7 +80,13 @@ BOOK_NAMES = {
     "fanatics": "Fanatics", "espnbet": "theScore Bet",
 }
 
-ODDS_SPORT = {"nfl": "americanfootball_nfl", "nba": "basketball_nba"}
+def _odds_sports():
+    """league -> The Odds API sport key, from the league registry (core/leagues.py)."""
+    from core import leagues
+    return {lg.id: lg.odds_key for lg in leagues.LEAGUES.values() if lg.odds_key}
+
+
+ODDS_SPORT = _odds_sports()
 
 
 def ours_for(league: str, odds_key: str):

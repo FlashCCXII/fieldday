@@ -45,6 +45,8 @@ MIN_TREND_GAMES = 6
 TREND_WINDOW = 10
 EXTREME_LOW, EXTREME_HIGH = 2, 8
 MIN_STREAK = 5
+# Leagues whose prop lines are fetched (odds/markets.py ODDS_MARKETS).
+TREND_LEAGUES = ("nfl", "nba", "nhl", "mlb")
 MIN_POPULAR_USERS = 3
 MIN_USER_SLIPS = 10
 RECENT_PLAYS = 5
@@ -57,9 +59,139 @@ def _main():
 
 # --- trends ----------------------------------------------------------------------------
 
+def _record(vals, line):
+    """(overs, unders, streak side, streak length, extreme?) for values newest first."""
+    overs = sum(v > line for v in vals)
+    unders = sum(v < line for v in vals)
+    side, streak = None, 0
+    for v in vals:
+        s = "OVER" if v > line else "UNDER" if v < line else "PUSH"
+        if s == "PUSH":
+            break
+        if side is None:
+            side = s
+        if s != side:
+            break
+        streak += 1
+    n = len(vals)
+    extreme = bool(n) and (overs >= EXTREME_HIGH or overs <= EXTREME_LOW
+                           or (n < TREND_WINDOW and (overs / n >= 0.8 or overs / n <= 0.2)))
+    return overs, unders, side, streak, extreme
+
+
+DEFINITION = (f"Last {TREND_WINDOW} games played against today's posted line - not the line at the "
+              "time of each game. A game he didn't play is skipped; a push ends a streak.")
+
+
+def _posted_lines(db, league):
+    from odds import lookup as odds_lookup
+    from odds.models import PropLine
+    posted = odds_lookup.preload(db, league)
+    lines = {}
+    for subject, market in db.query(PropLine.subject_ref, PropLine.market).filter(PropLine.league == league).distinct():
+        got = posted(str(subject), market)
+        if got:
+            lines[(str(subject), market)] = got[0]
+    return lines
+
+
+def _trends_other(db, league: str) -> dict:
+    """NBA and the league-generic sports (NHL, MLB): the engines' own last-N
+    strips against today's line. No role context here (no role model yet)."""
+    lines = _posted_lines(db, league)
+    if not lines:
+        return {"league": league, "items": [], "note": "No posted lines for this league right now.",
+                "definition": DEFINITION}
+    items = []
+    if league == "nba":
+        from basketball.models import Game, Player, Team
+        from basketball.projection_engine import get_player_projection
+        from hub.directory import _nba_latest_teams
+        pids = sorted({int(s) for s, _ in lines})
+        names = {p.id: p.full_name for p in db.query(Player).filter(Player.id.in_(pids))}
+        team_of = _nba_latest_teams(db, pids)
+        teams = {t.id: t for t in db.query(Team)}
+        games = {g.id: g for g in db.query(Game).filter(Game.id.in_({int(l["game_ref"]) for l in lines.values()}))}
+        for (pid, market), info in lines.items():
+            g, tid = games.get(int(info["game_ref"])), team_of.get(int(pid))
+            if g is None or tid is None:
+                continue
+            is_home = g.home_team_id == tid
+            opp = g.away_team_id if is_home else g.home_team_id
+            line = float(info["line"])
+            base = get_player_projection(db, int(pid), opp, market, is_home)
+            if not isinstance(base, dict) or base.get("error"):
+                continue
+            vals = [float(x["value"]) for x in (base.get("recent_games") or [])[:TREND_WINDOW]]
+            item = _trend_item(league, pid, names.get(int(pid)), None, getattr(teams.get(tid), "abbreviation", None),
+                               getattr(teams.get(tid), "color", None), market, info, vals, line,
+                               f"{getattr(teams.get(g.away_team_id), 'abbreviation', '')} @ {getattr(teams.get(g.home_team_id), 'abbreviation', '')}",
+                               g.id, opp, is_home, clock.iso_utc(getattr(g, "start_time", None)),
+                               lambda side: get_player_projection(db, int(pid), opp, market, is_home, line, side))
+            if item:
+                items.append(item)
+    else:
+        from gamelines import props
+        from gamelines.models import LeagueGame, LeaguePlayer, LeagueTeam
+        players = {p.id: p for p in db.query(LeaguePlayer).filter(LeaguePlayer.id.in_({int(s) for s, _ in lines}))}
+        teams = {t.id: t for t in db.query(LeagueTeam).filter(LeagueTeam.league == league)}
+        games = {g.id: g for g in db.query(LeagueGame).filter(LeagueGame.id.in_({int(l["game_ref"]) for l in lines.values()}))}
+        for (pid, market), info in lines.items():
+            p, g = players.get(int(pid)), games.get(int(info["game_ref"]))
+            if p is None or g is None or p.team_id not in (g.home_team_id, g.away_team_id):
+                continue
+            is_home = g.home_team_id == p.team_id
+            opp = g.away_team_id if is_home else g.home_team_id
+            line = float(info["line"])
+            proj = props.project(db, league, p.id, market, opp)
+            if proj is None:
+                continue
+            vals = [float(x["value"]) for x in (proj.get("recent_games") or [])[:TREND_WINDOW]]
+            t = teams.get(p.team_id)
+            item = _trend_item(league, p.id, p.name, p.position, getattr(t, "abbr", None), getattr(t, "color", None),
+                               market, info, vals, line,
+                               f"{getattr(teams.get(g.away_team_id), 'abbr', '')} @ {getattr(teams.get(g.home_team_id), 'abbr', '')}",
+                               g.id, opp, is_home, clock.iso_utc(g.start_time),
+                               lambda side: props.price(db, league, p.id, market, opp, line, side))
+            if item:
+                items.append(item)
+    items.sort(key=lambda t: (-max(t["overs"], t["unders"]) / t["games"], -t["streak"]["length"], t["player_name"] or ""))
+    return {"league": league, "items": items, "definition": DEFINITION,
+            "rules": {"min_games": MIN_TREND_GAMES, "extreme": [EXTREME_LOW, EXTREME_HIGH], "min_streak": MIN_STREAK}}
+
+
+def _trend_item(league, pid, name, position, team_abbr, team_color, market, info, vals, line, matchup,
+                game_id, opp, is_home, start_at, price):
+    if len(vals) < MIN_TREND_GAMES:
+        return None
+    overs, unders, side, streak, extreme = _record(vals, line)
+    if not (extreme or streak >= MIN_STREAK):
+        return None
+    trend_side = "OVER" if overs >= unders else "UNDER"
+    model, p_side = None, None
+    try:
+        r = price(trend_side)
+        get = (lambda k: r.get(k)) if isinstance(r, dict) else (lambda k: getattr(r, k, None))
+        model = get("projected_stat")
+        lk = get("likelihood")
+        p_side = (lk.get("percentage") if isinstance(lk, dict) else getattr(lk, "percentage", None)) if lk else None
+    except Exception:  # noqa: BLE001
+        pass
+    model_side = None if model is None else ("OVER" if model > line else "UNDER")
+    return {"league": league, "player_id": pid, "player_name": name, "position": position,
+            "team_abbr": team_abbr, "team_color": team_color, "market": market, "line": line,
+            "book": info.get("book_name"), "games": len(vals), "overs": overs, "unders": unders,
+            "side": trend_side, "streak": {"side": side, "length": streak}, "values": vals,
+            # No role model outside the NFL: say so rather than claim "clean".
+            "context": {"current_team_games": None, "current_role_games": None, "clean": None, "role": None},
+            "projection": model, "p_side": p_side,
+            "agrees": None if model_side is None else model_side == trend_side,
+            "game_id": game_id, "matchup": matchup, "opponent_id": opp, "is_home": is_home, "start_at": start_at}
+
+
 def trends(db, league: str = "nfl") -> dict:
     if league != "nfl":
-        return {"league": league, "items": [], "note": "Trends need posted lines; none are fetched for this league yet."}
+        return _trends_other(db, league)
     from football import roles
     from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats as S, NFLTeam
     from football.projection_engine import NFL_VALID_PLAYER_STATS, get_nfl_player_projection

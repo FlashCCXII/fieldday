@@ -23,7 +23,13 @@ def _upcoming_game_ids(db, league):
         rows = db.query(G.id, G.game_date, G.start_time).filter(G.game_date >= today, G.home_team_score.is_(None)).all()
         starts = {r.id: r.start_time for r in rows}
     else:
-        return {}
+        # League-generic tables (NHL, MLB, soccer, CFB): start_time is UTC.
+        from gamelines.models import LeagueGame as G
+        from datetime import timezone as _tz
+        rows = db.query(G.id, G.start_time).filter(G.league == league, G.game_date >= today,
+                                                   G.home_score.is_(None)).all()
+        starts = {r.id: (r.start_time.replace(tzinfo=_tz.utc) if r.start_time and r.start_time.tzinfo is None
+                         else r.start_time) for r in rows}
     return starts
 
 

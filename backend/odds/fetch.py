@@ -94,6 +94,22 @@ def _games_and_players(db, league, start_day, end_day):
             return [(r.id, r.full_name) for r in rows]
         return games, name_of, players_for
 
+    # League-generic tables (NHL, MLB...): current rosters (team_id is kept
+    # current by each seeder's roster refresh).
+    from gamelines.models import LeagueGame, LeaguePlayer, LeagueTeam
+    teams = {t.id: t.name for t in db.query(LeagueTeam).filter(LeagueTeam.league == league)}
+    games = (db.query(LeagueGame).filter(LeagueGame.league == league, LeagueGame.game_date >= start_day,
+                                         LeagueGame.game_date <= end_day, LeagueGame.home_score.is_(None)).all())
+
+    def name_of(g, side):
+        return teams.get(g.home_team_id if side == "home" else g.away_team_id)
+
+    def players_for(g):
+        rows = (db.query(LeaguePlayer.id, LeaguePlayer.name)
+                .filter(LeaguePlayer.league == league, LeaguePlayer.team_id.in_([g.home_team_id, g.away_team_id])).all())
+        return [(r.id, r.name) for r in rows]
+    return games, name_of, players_for
+
     raise ValueError(f"No odds support for league {league!r}")
 
 
@@ -164,7 +180,8 @@ def fetch_league(db, client, league, hours, markets, regions, reserve, now=None,
     held_back = days_left_in_cycle(now, reset_day) * daily_need
     unmatched_names = set()
     for e in soon:
-        game = match_event(e, games, name_of, lambda ts: clock.et_date(_parse_ts(ts)))
+        game = match_event(e, games, name_of, lambda ts: clock.et_date(_parse_ts(ts)),
+                           loose=league not in ("nfl", "nba"))
         if game is None:
             stats["unmatched_events"] += 1
             log(f"  ? no game for {e.get('away_team')} @ {e.get('home_team')} {e.get('commence_time')}")
@@ -208,6 +225,66 @@ def fetch_league(db, client, league, hours, markets, regions, reserve, now=None,
     if unmatched_names:
         log(f"  names not matched to a roster player (skipped, not guessed): {sorted(unmatched_names)[:25]}")
     return stats
+
+
+FIXED_SPREAD_LEAGUES = {"nhl", "mlb"}
+
+
+def fetch_game_lines(db, client, league, reserve, now=None, log=print, dry_run=False):
+    """
+    Spreads + totals for every listed game of one league in ONE call
+    (~2 credits; markets that come back empty aren't charged), as the
+    median across US books. NBA -> basketball_games; NHL / MLB / soccer ->
+    league_games.market_home_margin / market_total, which the game pages,
+    Game Radar and "Our lean" read. CFB and the NFL get theirs free elsewhere.
+    """
+    if league == "nba":
+        return fetch_nba_game_lines(db, client, reserve, now=now, log=log, dry_run=dry_run)
+    from gamelines.models import LeagueGame, LeagueTeam
+    sport = mk.ODDS_SPORT.get(league)
+    if not sport:
+        return {"games": 0}
+    now = now or datetime.now(timezone.utc)
+    if client.remaining is not None and client.remaining - 2 < reserve:
+        raise BudgetExhausted("reserve reached")
+    if dry_run:
+        log(f"[{league} lines] (dry run) would fetch spreads+totals for ~2 credits")
+        return {"games": 0}
+    # The NHL puck line and MLB run line are fixed at +-1.5 - a price, not an
+    # expected margin - so storing them as one would make "Our lean" compare
+    # the model's margin with a constant. Totals only there (1 credit).
+    fixed_spread = league in FIXED_SPREAD_LEAGUES
+    events = client.odds(sport, ["totals"] if fixed_spread else ["spreads", "totals"], ["us"])
+    days = [clock.et_date(_parse_ts(e.get("commence_time"))) for e in events if e.get("commence_time")]
+    if not days:
+        log(f"[{league} lines] nothing listed")
+        return {"games": 0}
+    teams = {t.id: t.name for t in db.query(LeagueTeam).filter(LeagueTeam.league == league)}
+    games = (db.query(LeagueGame).filter(LeagueGame.league == league,
+                                         LeagueGame.game_date >= min(days) - timedelta(days=1),
+                                         LeagueGame.game_date <= max(days) + timedelta(days=1),
+                                         LeagueGame.home_score.is_(None)).all())
+
+    def name_of(g, side):
+        return teams.get(g.home_team_id if side == "home" else g.away_team_id)
+
+    n = 0
+    for e in events:
+        g = match_event(e, games, name_of, lambda ts: clock.et_date(_parse_ts(ts)), loose=True)
+        margin, total = consensus_game_line(e)
+        if g is None:
+            log(f"  ? no game for {e.get('away_team')} @ {e.get('home_team')}")
+            continue
+        if margin is None and total is None:
+            continue
+        if margin is not None and not fixed_spread:
+            g.market_home_margin = margin
+        if total is not None:
+            g.market_total = total
+        n += 1
+    db.commit()
+    log(f"[{league} lines] {n} of {len(events)} games updated (credits left: {client.remaining})")
+    return {"games": n}
 
 
 def fetch_nba_game_lines(db, client, reserve, now=None, log=print, dry_run=False):
@@ -264,8 +341,8 @@ def main():
     ap.add_argument("--reset-day", type=int, default=int(os.getenv("ODDS_RESET_DAY", "1")),
                     help="Day of the month the quota resets")
     ap.add_argument("--game-lines", default=os.getenv("ODDS_GAME_LINES", "nba"),
-                    help="Leagues to fetch spreads/totals for (2 credits a call). nba only - "
-                         "the NFL's come free from nflverse.")
+                    help="Leagues to fetch spreads/totals for (~2 credits a call each): nba, nhl, mlb, "
+                         "epl, laliga, bundesliga, ligue1, ucl. NFL and CFB get theirs free elsewhere.")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -279,11 +356,15 @@ def main():
     regions = [r.strip() for r in args.regions.split(",") if r.strip()]
     db = SessionLocal()
     try:
-        if "nba" in args.game_lines:
+        for gl in [x.strip() for x in args.game_lines.split(",") if x.strip()]:
             try:
-                fetch_nba_game_lines(db, client, args.reserve, dry_run=args.dry_run)
+                fetch_game_lines(db, client, gl, args.reserve, dry_run=args.dry_run)
             except BudgetExhausted as exc:
-                print(f"::warning::{exc} - NBA game lines skipped")
+                print(f"::warning::{exc} - {gl} game lines skipped")
+                break
+            except Exception as exc:  # noqa: BLE001 - one league's lines never stop the props
+                db.rollback()
+                print(f"::warning::{gl} game lines failed: {type(exc).__name__}: {exc}")
         for league in [x.strip() for x in args.leagues.split(",") if x.strip()]:
             chosen = ([m.strip() for m in args.markets.split(",") if m.strip()]
                       or list(mk.DEFAULT_MARKETS[league]))

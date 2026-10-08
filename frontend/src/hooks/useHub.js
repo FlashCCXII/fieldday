@@ -53,7 +53,7 @@ export function useTeamDetail(league, id) {
   });
 }
 
-export function useTrends(league = "nfl") {
+export function useTrends(league = "all") {
   return useQuery({ queryKey: ["hub", "trends", league], queryFn: () => api.get(`/hub/trends?league=${league}`),
                     staleTime: 30 * 60 * 1000 });
 }

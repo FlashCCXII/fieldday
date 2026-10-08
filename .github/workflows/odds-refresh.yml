@@ -2,6 +2,13 @@ name: Odds refresh
 
 # Posted player-prop lines from The Odds API into prop_lines (backend/odds/).
 #
+# LEAGUES: player-prop lines for NFL, NBA, NHL and MLB (ODDS_LEAGUES), plus
+# spreads/totals for NBA, NHL, MLB and the five soccer competitions
+# (ODDS_GAME_LINES; NFL and CFB get theirs free from nflverse / CFBD). Rough
+# monthly credits, all in season at once: NFL props ~1,950, NBA ~1,500,
+# NHL ~1,500, MLB ~700 (season) and game lines ~500 - several thousand, far
+# past the free tier's 500. Override either list with a repository variable.
+#
 # DAILY, ALL WEEK: one run a day at 14:00 UTC (10am ET) for every game in the
 # next 7 days, so lines exist for people who bet midweek, not only on game
 # day. Each game is refreshed once a day (ODDS_MIN_AGE_HOURS skips repeats).
@@ -27,8 +34,8 @@ on:
   workflow_dispatch:
     inputs:
       leagues:
-        description: "Comma list (nfl, nba)"
-        default: "nfl"
+        description: "Prop leagues, comma list (nfl, nba, nhl, mlb)"
+        default: "nfl,nba,nhl,mlb"
       hours:
         description: "Fetch games kicking off within this many hours"
         default: "168"
@@ -48,14 +55,15 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-      ODDS_LEAGUES: ${{ inputs.leagues || 'nfl' }}
+      ODDS_LEAGUES: ${{ inputs.leagues || vars.ODDS_LEAGUES || 'nfl,nba,nhl,mlb' }}
       ODDS_HOURS: ${{ inputs.hours || '168' }}
       ODDS_MIN_AGE_HOURS: "20"
       ODDS_DAILY_NEED: ${{ vars.ODDS_DAILY_NEED || '12' }}
       ODDS_RESET_DAY: ${{ vars.ODDS_RESET_DAY || '1' }}
       ODDS_REGIONS: us_dfs
       ODDS_RESERVE: "40"
-      ODDS_GAME_LINES: nba        # spreads+totals for the NBA slate board, 2 credits a run
+      # Spreads + totals, one ~2-credit call per league a run.
+      ODDS_GAME_LINES: ${{ vars.ODDS_GAME_LINES || 'nba,nhl,mlb,epl,laliga,bundesliga,ligue1,ucl' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
