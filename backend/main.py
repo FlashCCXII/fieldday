@@ -2004,6 +2004,8 @@ def get_top_picks(
                 # and it only happens when the pick is near a coin flip.
                 if (direction == "OVER") != (projected > line):
                     continue
+                if not top_picks.offered_side(line, direction):
+                    continue                     # 0.5 lines are over-only
                 if probability < top_picks.MIN_PROBABILITY:
                     continue
                 if probability > TOP_PICK_MAX_PROBABILITY:
@@ -2107,6 +2109,8 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
                 probability = round(probability)
                 if (direction == "OVER") != (mean > line):
                     continue
+                if not top_picks.offered_side(line, direction):
+                    continue                     # under 0.5 points/goals isn't offered
                 if not (top_picks.MIN_PROBABILITY <= probability <= TOP_PICK_MAX_PROBABILITY):
                     continue
                 pick = TopPick(

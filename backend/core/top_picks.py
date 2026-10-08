@@ -126,6 +126,17 @@ def is_bookable_line(market: str, line: float) -> bool:
     return line is not None and (floor is None or line >= floor)
 
 
+# Below this a line is "does he record one at all" (0.5): DFS apps post it
+# OVER-ONLY - like anytime TD - because the usual result is zero. An UNDER
+# there can't be played, so Top Picks never suggests one.
+OVER_ONLY_BELOW = 1.0
+
+
+def offered_side(line: float, direction: str) -> bool:
+    """Whether a DFS app / book would let you take this side of this line."""
+    return not (direction == "UNDER" and line is not None and line < OVER_ONLY_BELOW)
+
+
 def favoured_side(p_over: float):
     """
     (direction, probability %) for the side the MODEL favours.

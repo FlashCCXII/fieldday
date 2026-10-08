@@ -141,6 +141,11 @@ check("depth rank is on the payload (so the UI can say WR2)",
 check("at most PER_GAME_CAP from the one game", len(picks) <= tp.PER_GAME_CAP, True)
 check("the list is not empty - the rules thin it, they don't kill it", len(picks) > 0, True)
 
+# 0.5 lines are over-only on DFS apps (NHL points/goals, like anytime TD).
+check("no UNDER 0.5 - nobody offers it", tp.offered_side(0.5, "UNDER"), False)
+check("OVER 0.5 is fine", tp.offered_side(0.5, "OVER"), True)
+check("UNDER 1.5 is fine", tp.offered_side(1.5, "UNDER"), True)
+
 print(f"\n{'=' * 60}")
 for name, got_, want in FAIL:
     print(f"FAIL  {name}\n        got {got_!r}, want {want!r}")
