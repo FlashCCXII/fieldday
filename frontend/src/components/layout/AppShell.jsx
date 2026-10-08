@@ -174,7 +174,7 @@ function SportTabs({ league, setLeague }) {
     if (!picks) return setLeague(id);
     if (id !== "all") setLeague(id);
     const next = new URLSearchParams(params);
-    ["game", "view", "pos", "market"].forEach((k) => next.delete(k));
+    ["game", "view", "pos", "market", "day"].forEach((k) => next.delete(k));
     if (id === "all") next.delete("sport"); else next.set("sport", id);
     setParams(next, { replace: true });
   };

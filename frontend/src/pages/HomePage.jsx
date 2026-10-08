@@ -240,13 +240,24 @@ function UsersPreview() {
  * all unders - true, but it hides the overs it also likes.
  */
 function balancedPicks(all, n) {
-  const overs = all.filter((p) => p.direction === "OVER");
-  const unders = all.filter((p) => p.direction !== "OVER");
+  // Soonest games first: take whole game days in order until there are
+  // enough picks, so tonight's slate leads and the weekend (whose lines
+  // often aren't posted yet) only fills in behind it.
+  const days = [...new Set(all.map((p) => p.game_date).filter(Boolean))].sort();
+  let pool = [];
+  for (const d of days) {
+    pool = pool.concat(all.filter((p) => p.game_date === d));
+    if (pool.length >= n * 2) break;
+  }
+  if (!days.length) pool = all;
+  const overs = pool.filter((p) => p.direction === "OVER");
+  const unders = pool.filter((p) => p.direction !== "OVER");
   const half = Math.ceil(n / 2);
   const takeO = Math.min(overs.length, Math.max(half, n - unders.length));
   const takeU = Math.min(unders.length, n - takeO);
   return [...overs.slice(0, takeO), ...unders.slice(0, takeU)]
-    .sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0));
+    .sort((a, b) => String(a.game_date ?? "").localeCompare(String(b.game_date ?? ""))
+      || (b.probability ?? 0) - (a.probability ?? 0));
 }
 
 export default function HomePage({ setLeague }) {

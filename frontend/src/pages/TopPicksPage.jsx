@@ -21,7 +21,7 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import PickCard from "../components/data/PickCard.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { useSchedule, useTopPicks } from "../hooks/useSchedule.js";
-import { gameStatus } from "../utils/games.js";
+import { formatDay, gameStatus } from "../utils/games.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { useAllTopPicks } from "../hooks/useHub.js";
 import { marketLabel } from "../design/icons.js";
@@ -51,7 +51,48 @@ function GameFilter({ games, value, onChange }) {
   );
 }
 
-const SORTS = [["probability", "Highest %"], ["gap", "Biggest edge"], ["kickoff", "Soonest"]];
+// Soonest first by default: later games' lines often aren't posted yet, so the
+// strongest picks on tonight's slate belong at the top.
+const SORTS = [["kickoff", "Soonest game"], ["probability", "Highest %"], ["gap", "Biggest edge"]];
+const DEFAULT_SORT = "kickoff";
+
+const isoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** "Today", "Tomorrow", else "Sat Oct 11". */
+function dayLabel(iso) {
+  const today = new Date();
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  if (iso === isoLocal(today)) return "Today";
+  if (iso === isoLocal(tomorrow)) return "Tomorrow";
+  return formatDay(iso, true);
+}
+
+/** One chip per game day on the list, plus "Posted lines only". */
+function DayFilter({ picks, f, setF }) {
+  const days = [...new Set(picks.map((p) => p.game_date).filter(Boolean))].sort();
+  const chip = (active) => cn("shrink-0 rounded-full border px-3 py-1 text-xs font-semibold",
+    active ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content");
+  if (days.length < 2 && !picks.some((p) => p.line_book)) return null;
+  return (
+    <div className="-mx-1 mb-3 flex items-center gap-1 overflow-x-auto px-1" role="group" aria-label="Game day">
+      {days.length > 1 ? (
+        <>
+          <button type="button" aria-pressed={!f.day} onClick={() => setF({ day: "" })} className={chip(!f.day)}>All days</button>
+          {days.map((d) => (
+            <button key={d} type="button" aria-pressed={f.day === d} onClick={() => setF({ day: d })} className={chip(f.day === d)}>
+              {dayLabel(d)}
+            </button>
+          ))}
+        </>
+      ) : null}
+      <button type="button" aria-pressed={f.posted === "1"} onClick={() => setF({ posted: f.posted === "1" ? "" : "1" })}
+              className={cn(chip(f.posted === "1"), days.length > 1 && "ml-2")}
+              title="Only picks against a line a book or DFS app has actually posted">
+        Posted lines only
+      </button>
+    </div>
+  );
+}
 
 /** Side, position and market filters plus sort - options come from the picks on screen (the selected sport). */
 function PickFilters({ picks, f, setF }) {
@@ -86,7 +127,8 @@ function PickFilters({ picks, f, setF }) {
 
 function applyFilters(picks, f) {
   const out = picks.filter((p) => (!f.side || p.direction === f.side)
-    && (!f.position || p.position === f.position) && (!f.prop || p.prop === f.prop));
+    && (!f.position || p.position === f.position) && (!f.prop || p.prop === f.prop)
+    && (!f.day || p.game_date === f.day) && (f.posted !== "1" || p.line_book));
   const by = {
     probability: (a, b) => (b.probability ?? 0) - (a.probability ?? 0),
     gap: (a, b) => Math.abs(b.gap_sds ?? 0) - Math.abs(a.gap_sds ?? 0),
@@ -109,7 +151,7 @@ function ViewTabs({ view, onChange }) {
   );
 }
 
-const URL_KEYS = { side: "side", position: "pos", prop: "market", sort: "sort" };
+const URL_KEYS = { side: "side", position: "pos", prop: "market", sort: "sort", day: "day", posted: "posted" };
 
 /**
  * Everything this page shows is in the URL: ?sport= (the sport tabs above -
@@ -123,11 +165,11 @@ export default function TopPicksPage() {
   const scope = sportParam === "all" ? "all" : "sport";
   const league = scope === "all" ? null : sportParam;
   const f = { side: params.get("side") || "", position: params.get("pos") || "", prop: params.get("market") || "",
-              sort: params.get("sort") || "probability" };
+              sort: params.get("sort") || DEFAULT_SORT, day: params.get("day") || "", posted: params.get("posted") || "" };
   const setF = (patch) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) {
-      if (!v || (k === "sort" && v === "probability")) next.delete(URL_KEYS[k]); else next.set(URL_KEYS[k], v);
+      if (!v || (k === "sort" && v === DEFAULT_SORT)) next.delete(URL_KEYS[k]); else next.set(URL_KEYS[k], v);
     }
     setParams(next, { replace: true });
   };
@@ -195,6 +237,7 @@ export default function TopPicksPage() {
           <GameFilter games={filterGames} value={gameId} onChange={setGame} />
         </>
       ) : null}
+      <DayFilter picks={source} f={f} setF={setF} />
       <PickFilters picks={source} f={f} setF={setF} />
 
       <p className="mb-4 flex items-center gap-1.5 text-xs text-muted">
