@@ -1,7 +1,9 @@
 // src/pages/HomePage.jsx
 //
-// The landing tab: what's on this week, what the model likes, and where your
-// bets stand - each a way into the deeper screens.
+// The landing screen (item 19): pick a sport, every sport's upcoming games,
+// the current sport's top picks, the discovery boards, and your bets. Each
+// section loads on its own (skeletons; a slow aggregate never blocks the
+// page) and a board with nothing real to show is hidden, not shown empty.
 //
 //   phone     one column: your bets, a swipeable strip of picks, the games
 //   desktop   hero across the top; your bets beside a 2x3 grid of picks;
@@ -10,9 +12,9 @@
 // Every block uses the shared components (PickCard, GameRow, StatusBadge...)
 // so Home is a summary of the other screens, not a fourth way of drawing them.
 
-import React, { useMemo } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight, TrendingUp } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
 import GameRow from "../components/data/GameRow.jsx";
@@ -21,13 +23,15 @@ import PlayerAvatar from "../components/data/PlayerAvatar.jsx";
 import TeamBadge from "../components/data/TeamBadge.jsx";
 import DirectionTag from "../components/data/DirectionTag.jsx";
 import StatusBadge from "../components/data/StatusBadge.jsx";
-import { useSchedule, useTopPicks } from "../hooks/useSchedule.js";
-import { useLeagueMeta } from "../hooks/useLeagues.js";
-import SlateBoard from "../components/data/SlateBoard.jsx";
+import { useTopPicks } from "../hooks/useSchedule.js";
+import { useLeagueMeta, useLeagues } from "../hooks/useLeagues.js";
+import { usePopular, usePublicUsers, useTrends, useUpcomingAll } from "../hooks/useHub.js";
+import SportIcon from "../components/brand/SportIcon.jsx";
+import { PopularItem, PublicUserCard, TrendItem } from "../components/discover/Boards.jsx";
 import { useBets } from "../hooks/useBets.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { marketLabel } from "../design/icons.js";
-import { formatDay, slateLabel, isFarSlate, daysUntil } from "../utils/games.js";
+import { formatDay } from "../utils/games.js";
 import { cn } from "../utils/cn.js";
 
 function SectionHeader({ title, to, linkLabel }) {
@@ -118,108 +122,166 @@ function SignedOutBets() {
   );
 }
 
-export default function HomePage({ league }) {
+/** Sport tiles from the server's league registry - one entry adds a tile. */
+function SportPicker({ league, setLeague }) {
+  const { leagues } = useLeagues();
+  const navigate = useNavigate();
+  return (
+    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-6">
+      {leagues.map((l) => (
+        <button key={l.id} type="button" onClick={() => { setLeague(l.id); navigate("/games"); }}
+                className={cn("flex flex-col items-center gap-1.5 rounded-card border px-2 py-3 text-sm font-semibold transition-colors",
+                              league === l.id ? "border-accent bg-accent/10 text-accent-text"
+                                : "border-line bg-surface text-content hover:border-line-strong")}>
+          <SportIcon sport={l.sport} league={l.id} size={22} title="" />
+          <span className="truncate">{l.short_name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Upcoming games across every sport, filterable by sport. */
+function UpcomingAll() {
+  const q = useUpcomingAll();
+  const [only, setOnly] = useState(null);
+  const { leagues } = useLeagues();
+  const names = Object.fromEntries(leagues.map((l) => [l.id, l.short_name]));
+  if (q.isLoading) return <div className="skeleton h-64 rounded-card" />;
+  const games = q.data?.games ?? [];
+  if (!games.length) return <EmptyCard text="No games scheduled in the next week." />;
+  const shown = games.filter((g) => !only || g.league === only).slice(0, 16);
+  return (
+    <div className="space-y-3">
+      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1" role="group" aria-label="Filter by sport">
+        {[null, ...(q.data?.leagues ?? [])].map((id) => (
+          <button key={id || "all"} type="button" aria-pressed={only === id} onClick={() => setOnly(id)}
+                  className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold",
+                                only === id ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content")}>
+            {id ? <SportIcon league={id} size={12} title="" /> : null}
+            {id ? names[id] ?? id.toUpperCase() : "All sports"}
+          </button>
+        ))}
+      </div>
+      <Card className="overflow-hidden">
+        <ul className="grid divide-y divide-line lg:grid-cols-2 lg:divide-y-0">
+          {shown.map((g, i) => (
+            <li key={`${g.league}-${g.game_id}`}
+                className={cn("lg:border-line", i >= 2 && "lg:border-t", i % 2 === 0 && "lg:border-r")}>
+              <div className="flex items-center gap-1 pl-3">
+                <SportIcon league={g.league} size={12} title={names[g.league]} className="shrink-0 text-subtle" />
+                <GameRow game={g} league={g.league} withDate className="min-w-0 flex-1 pl-1" />
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  );
+}
+
+function EmptyCard({ text }) {
+  return <Card className="p-4"><p className="type-body">{text}</p></Card>;
+}
+
+/** Hidden until it has something real to show - never an empty board. */
+function Section({ title, to, linkLabel, children }) {
+  return (
+    <section className="min-w-0">
+      <SectionHeader title={title} to={to} linkLabel={linkLabel} />
+      {children}
+    </section>
+  );
+}
+
+function TrendsPreview() {
+  const q = useTrends("nfl");
+  if (q.isLoading) return <Section title="Hot & cold"><div className="skeleton h-40 rounded-card" /></Section>;
+  const items = q.data?.items ?? [];
+  if (!items.length) return null;
+  return (
+    <Section title="Hot & cold" to="/discover" linkLabel="All trends">
+      <Card className="overflow-hidden">
+        <ul className="divide-y divide-line">{items.slice(0, 4).map((t) => <TrendItem key={`${t.player_id}-${t.market}`} t={t} />)}</ul>
+        <p className="border-t border-line px-4 py-2 text-2xs text-subtle">Last 10 vs today's line. Trends, not picks - streaks regress.</p>
+      </Card>
+    </Section>
+  );
+}
+
+function PopularPreview() {
+  const q = usePopular("week");
+  const items = q.data?.items ?? [];
+  if (q.isLoading || !items.length) return null;
+  return (
+    <Section title="Popular picks" to="/discover?tab=popular" linkLabel="See all">
+      <Card className="overflow-hidden">
+        <ul className="divide-y divide-line">{items.slice(0, 4).map((p, i) => <PopularItem key={i} p={p} />)}</ul>
+      </Card>
+    </Section>
+  );
+}
+
+function UsersPreview() {
+  const q = usePublicUsers("week");
+  const users = q.data?.users ?? [];
+  if (q.isLoading || !users.length) return null;
+  return (
+    <Section title="Hot bettors" to="/discover?tab=users" linkLabel="See all">
+      <div className="space-y-2">{users.slice(0, 3).map((u) => <PublicUserCard key={u.username} u={u} compact />)}</div>
+    </Section>
+  );
+}
+
+export default function HomePage({ league, setLeague }) {
   const { isAuthenticated } = useAuth();
-  const schedule = useSchedule(league);
   // Same query key as the Picks screen (limit 25), so the two share one
   // cached request; Home just shows the top six.
   const picks = useTopPicks(league);
   const meta = useLeagueMeta(league);
   const bets = useBets();
-
-  const games = schedule.data ?? [];
-  const upcoming = games.filter((g) => !g.is_final);
-  const slate = slateLabel(upcoming.length ? upcoming : games, league);
-  const far = isFarSlate(games);
-  const inDays = far ? daysUntil(upcoming[0].game_date) : null;
   const topSix = (picks.data ?? []).slice(0, 6);
 
   return (
     <div className="space-y-8">
-      {/* Hero */}
       <section>
-        <p className="type-overline">{meta.short_name} · {far ? "up next" : "this week"}</p>
-        <h1 className="type-hero mt-1">{schedule.isLoading ? " " : slate || "No games scheduled"}</h1>
-        <p className="type-meta mt-1">
-          {schedule.isLoading
-            ? " "
-            : far
-              ? `Nothing this week - next games in ${inDays} days`
-              : upcoming.length
-              ? `${upcoming.length} ${upcoming.length === 1 ? "game" : "games"} ahead`
-              : games.length
-                ? "Most recent completed slate"
-                : "Check back when the schedule is out"}
-        </p>
+        <p className="type-overline">Field Day</p>
+        <h1 className="type-hero mt-1">Pick a sport</h1>
+        <div className="mt-3"><SportPicker league={league} setLeague={setLeague} /></div>
       </section>
 
       <div className="grid gap-8 lg:grid-cols-3">
-        {/* Your bets: first on a phone (it's the most personal), a side column on desktop */}
         <section className="lg:order-2">
           <SectionHeader title="Your bets" />
           {isAuthenticated ? <YourBets bets={bets.data} isLoading={bets.isLoading} /> : <SignedOutBets />}
         </section>
-
         <section className="min-w-0 lg:order-1 lg:col-span-2">
-          <SectionHeader title={meta.hasPlayers ? "Top picks" : "Game Radar"} to="/picks" linkLabel="See all" />
-          {!meta.hasPlayers ? (
-            <SlateBoard league={league} perSection={3} sections={["upsets", "coin_flips"]} />
-          ) : picks.isLoading ? (
-            <div className="grid grid-cols-[repeat(3,15rem)] gap-3 overflow-hidden sm:grid-cols-2 sm:overflow-visible lg:grid-cols-2 2xl:grid-cols-3">
-              {Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-48 rounded-card" />)}
-            </div>
-          ) : topSix.length ? (
-            // Phone: a horizontal, snap-scrolling strip (the "quick browse").
-            // sm and up: a grid.
-            <div className={cn(
-              "-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1",
-              "sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 2xl:grid-cols-3"
-            )}>
+          <SectionHeader title="Upcoming games" />
+          <UpcomingAll />
+        </section>
+      </div>
+
+      {meta.hasPlayers && (picks.isLoading || topSix.length) ? (
+        <Section title={`Top picks · ${meta.short_name}`} to="/picks" linkLabel="See all">
+          {picks.isLoading ? (
+            <div className="skeleton h-48 rounded-card" />
+          ) : (
+            <div className={cn("-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1",
+                               "sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 2xl:grid-cols-3")}>
               {topSix.map((p) => (
                 <PickCard key={`${p.game_id}-${p.player_id}-${p.prop}`} pick={p}
                           className="w-[15.5rem] shrink-0 snap-start sm:w-auto" />
               ))}
             </div>
-          ) : (
-            <Card className="flex items-center gap-3 p-4">
-              <TrendingUp className="h-5 w-5 text-subtle" aria-hidden="true" />
-              <p className="type-body">
-                {meta.hasPlayers
-                  ? "No picks yet - check back closer to game time."
-                  : `${meta.name ?? meta.short_name} has game lines only - pick a game below for spreads, totals and moneylines.`}
-              </p>
-            </Card>
           )}
-        </section>
-      </div>
-
-      {/* Every league has a slate board; CFB already shows it as its picks
-          section above, so this is for the player leagues. */}
-      {meta.hasPlayers ? (
-        <section>
-          <SectionHeader title="Game Radar" to="/picks?view=board" linkLabel="See all" />
-          <SlateBoard league={league} perSection={3} sections={["upsets", "coin_flips"]} />
-        </section>
+        </Section>
       ) : null}
 
-      <section>
-        <SectionHeader title="This week" to="/games" linkLabel="All games" />
-        {schedule.isLoading ? (
-          <div className="skeleton h-64 rounded-card" />
-        ) : games.length ? (
-          <Card className="overflow-hidden">
-            <ul className="grid divide-y divide-line lg:grid-cols-2 lg:divide-y-0">
-              {games.slice(0, 12).map((g, i) => (
-                <li key={g.game_id} className={cn("lg:border-line", i >= 2 && "lg:border-t", i % 2 === 0 && "lg:border-r")}>
-                  <GameRow game={g} league={league} />
-                </li>
-              ))}
-            </ul>
-          </Card>
-        ) : (
-          <Card className="p-4"><p className="type-body">No fixtures in the next week.</p></Card>
-        )}
-      </section>
+      <div className="grid gap-8 lg:grid-cols-2">
+        <TrendsPreview />
+        <PopularPreview />
+        <UsersPreview />
+      </div>
     </div>
   );
 }

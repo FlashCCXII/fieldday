@@ -18,7 +18,8 @@
 const STORAGE_KEY = "fieldday.league";
 // Any plausible league id is remembered; whether the server still serves it
 // is checked once GET /leagues answers (App.jsx), not by a list kept here.
-const LEAGUE_ID = /^[a-z]{2,5}$/;
+// Ids like "bundesliga" and "ligue1" too - the old /^[a-z]{2,5}$/ forgot them.
+const LEAGUE_ID = /^[a-z0-9]{2,12}$/;
 
 /**
  * The league in season on `date`.

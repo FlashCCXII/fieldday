@@ -22,7 +22,7 @@ import StatusBadge from "../components/data/StatusBadge.jsx";
 import DirectionTag, { DirectionToggle } from "../components/data/DirectionTag.jsx";
 import ProbabilityBar from "../components/data/ProbabilityBar.jsx";
 import PickCard from "../components/data/PickCard.jsx";
-import { NAV, SETTINGS_NAV, STATUS, statIcon, marketLabel } from "../design/icons.js";
+import { NAV, SETTINGS_NAV, ABOUT_NAV, STATUS, statIcon, marketLabel } from "../design/icons.js";
 import { useTheme } from "../contexts/ThemeContext.jsx";
 
 // --- Palette -----------------------------------------------------------------
@@ -251,7 +251,7 @@ export default function DesignSystemPage() {
             <div>
               <p className="type-overline mb-2">Navigation</p>
               <div className="flex flex-wrap gap-4">
-                {[...NAV, SETTINGS_NAV].map(({ to, label, icon: Icon }) => (
+                {[...NAV, SETTINGS_NAV, ABOUT_NAV].map(({ to, label, icon: Icon }) => (
                   <span key={to} className="inline-flex items-center gap-1.5 text-sm text-muted">
                     <Icon className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" /> {label}
                   </span>

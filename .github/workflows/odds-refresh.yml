@@ -72,3 +72,10 @@ jobs:
         working-directory: backend
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then python -m odds.fetch --dry-run; else python -m odds.fetch; fi
+      # Trends compare the last 10 games with TODAY's lines, so they only
+      # change when lines do - recompute them (and the rest of the home page's
+      # sections) right after the fetch. Visitors then read stored results.
+      - name: Warm home + discovery sections
+        if: ${{ inputs.dry_run != true }}
+        working-directory: backend
+        run: python -m hub.warm

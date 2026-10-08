@@ -9,7 +9,7 @@ import { cn } from "../../utils/cn.js";
 import { useLeagues } from "../../hooks/useLeagues.js";
 
 
-export default function LeagueSwitch({ league, setLeague, compact = false, className }) {
+export default function LeagueSwitch({ league, setLeague, compact = false, inline = false, className }) {
   // From the server's registry (GET /leagues) - adding a league adds a
   // button here without touching this file.
   const { leagues } = useLeagues();
@@ -17,7 +17,8 @@ export default function LeagueSwitch({ league, setLeague, compact = false, class
   // More leagues than fit a phone header as buttons: a native select, which
   // stays usable at any count (six are planned). Measured on the live site:
   // three buttons already fill the compact slot.
-  if (compact && leagues.length > 3) {
+  // `inline`: a scrolling row of every league (the sport tabs), never a select.
+  if (compact && !inline && leagues.length > 3) {
     return (
       <label className={cn("relative inline-flex items-center", className)}>
         <span className="sr-only">League</span>

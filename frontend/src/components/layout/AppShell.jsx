@@ -12,7 +12,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ChevronUp, LogOut, Settings, UserRound } from "lucide-react";
+import { ChevronUp, LogOut, MoreHorizontal, Settings, UserRound } from "lucide-react";
 
 import Logo, { LogoMark, Wordmark } from "../brand/Logo.jsx";
 import LeagueSwitch from "./LeagueSwitch.jsx";
@@ -22,7 +22,7 @@ import Button from "../ui/Button.jsx";
 import SlipPanel from "../slip/SlipPanel.jsx";
 import { useExpectedHits } from "../slip/slipUtils.js";
 import SlipProbe from "../slip/SlipProbe.jsx";
-import { NAV, SETTINGS_NAV } from "../../design/icons.js";
+import { ABOUT_NAV, NAV, SETTINGS_NAV } from "../../design/icons.js";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useBetSlip } from "../../contexts/BetSlipContext.jsx";
 import { cn } from "../../utils/cn.js";
@@ -30,40 +30,45 @@ import { cn } from "../../utils/cn.js";
 /** Whether a nav destination "owns" the current path. */
 function isActive(to, pathname) {
   if (to === "/") return pathname === "/";
-  if (to === "/games") return pathname.startsWith("/games") || pathname.startsWith("/matchups");
-  if (to === "/picks") return pathname.startsWith("/picks") || pathname.startsWith("/top-picks");
+  if (to === "/me") return pathname.startsWith("/u/") || pathname === "/me";
   return pathname.startsWith(to);
 }
 
-function Sidebar({ league, setLeague, onSignIn }) {
+// A sport's own screens: the sport tabs sit above these, so switching sport
+// is one tap wherever you are inside a sport. Everywhere else is all-sport.
+const SPORT_SCREENS = ["/games", "/picks", "/projections", "/matchups"];
+
+function NavLink({ item, pathname, onClick }) {
+  const { to, label, icon: Icon } = item;
+  const active = isActive(to, pathname);
+  return (
+    <Link to={to} onClick={onClick} aria-current={active ? "page" : undefined}
+          className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                        active ? "bg-accent/10 text-accent-text" : "text-muted hover:bg-elevated hover:text-content")}>
+      <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />
+      {label}
+    </Link>
+  );
+}
+
+function useNavItems() {
+  const { isAuthenticated } = useAuth();
+  return [...NAV, ...(isAuthenticated ? [SETTINGS_NAV] : []), ABOUT_NAV]
+    .filter((i) => !i.protected || isAuthenticated);
+}
+
+function Sidebar({ onSignIn }) {
   const { pathname } = useLocation();
   const { isAuthenticated, user, logout } = useAuth();
-  const items = [...NAV, SETTINGS_NAV].filter((i) => !i.protected || isAuthenticated);
+  const items = useNavItems();
 
   return (
     <aside className="sticky top-0 hidden h-screen flex-col border-r border-line bg-canvas px-4 py-5 lg:flex">
       <Link to="/" className="mb-6 rounded-lg px-1" aria-label="Field Day home">
         <Logo size="md" />
       </Link>
-      <LeagueSwitch league={league} setLeague={setLeague} className="mb-6" />
       <nav aria-label="Main" className="space-y-0.5">
-        {items.map(({ to, label, icon: Icon }) => {
-          const active = isActive(to, pathname);
-          return (
-            <Link
-              key={to}
-              to={to}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                active ? "bg-accent/10 text-accent-text" : "text-muted hover:bg-elevated hover:text-content"
-              )}
-            >
-              <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />
-              {label}
-            </Link>
-          );
-        })}
+        {items.map((item) => <NavLink key={item.to} item={item} pathname={pathname} />)}
       </nav>
       <div className="mt-auto border-t border-line pt-4">
         {isAuthenticated ? (
@@ -85,7 +90,7 @@ function Sidebar({ league, setLeague, onSignIn }) {
   );
 }
 
-function MobileHeader({ league, setLeague, onSignIn }) {
+function MobileHeader({ onSignIn }) {
   const { isAuthenticated } = useAuth();
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur lg:hidden">
@@ -94,50 +99,73 @@ function MobileHeader({ league, setLeague, onSignIn }) {
           <LogoMark size={26} />
           <Wordmark size="sm" showSports={false} />
         </Link>
-        <div className="flex items-center gap-2">
-          <LeagueSwitch league={league} setLeague={setLeague} compact />
-          {isAuthenticated ? (
-            <Link to={SETTINGS_NAV.to} aria-label="Account and settings"
-                  className="rounded-full p-1.5 text-muted hover:bg-elevated hover:text-content">
-              <Settings className="h-5 w-5" aria-hidden="true" />
-            </Link>
-          ) : (
-            <Button size="sm" onClick={onSignIn}>Sign in</Button>
-          )}
-        </div>
+        {isAuthenticated ? (
+          <Link to={SETTINGS_NAV.to} aria-label="Account and settings"
+                className="rounded-full p-1.5 text-muted hover:bg-elevated hover:text-content">
+            <Settings className="h-5 w-5" aria-hidden="true" />
+          </Link>
+        ) : (
+          <Button size="sm" onClick={onSignIn}>Sign in</Button>
+        )}
       </div>
     </header>
   );
 }
 
+/** Phone: four tabs plus "More" for everything else. */
 function TabBar() {
   const { pathname } = useLocation();
+  const [more, setMore] = useState(false);
+  const items = useNavItems();
+  const tabs = items.filter((i) => i.tab);
+  const rest = items.filter((i) => !i.tab);
+  useEffect(() => setMore(false), [pathname]);
+  const moreActive = rest.some((i) => isActive(i.to, pathname));
   return (
-    <nav
-      aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
-    >
-      <ul className="grid grid-cols-4">
-        {NAV.map(({ to, label, icon: Icon }) => {
-          const active = isActive(to, pathname);
-          return (
-            <li key={to}>
-              <Link
-                to={to}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex flex-col items-center gap-0.5 py-2 text-[0.6875rem] font-medium",
-                  active ? "text-accent-text" : "text-subtle hover:text-content"
-                )}
-              >
-                <Icon className="h-5 w-5" aria-hidden="true" />
-                {label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+    <>
+      <nav aria-label="Main"
+           className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+        <ul className="grid" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
+          {tabs.map(({ to, label, icon: Icon }) => {
+            const active = isActive(to, pathname);
+            return (
+              <li key={to}>
+                <Link to={to} aria-current={active ? "page" : undefined}
+                      className={cn("flex flex-col items-center gap-0.5 py-2 text-[0.6875rem] font-medium",
+                                    active ? "text-accent-text" : "text-subtle hover:text-content")}>
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                  {label}
+                </Link>
+              </li>
+            );
+          })}
+          <li>
+            <button type="button" onClick={() => setMore(true)} aria-haspopup="dialog"
+                    className={cn("flex w-full flex-col items-center gap-0.5 py-2 text-[0.6875rem] font-medium",
+                                  moreActive ? "text-accent-text" : "text-subtle hover:text-content")}>
+              <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+              More
+            </button>
+          </li>
+        </ul>
+      </nav>
+      <Modal open={more} onClose={() => setMore(false)} title="More">
+        <nav aria-label="More" className="space-y-0.5">
+          {rest.map((item) => <NavLink key={item.to} item={item} pathname={pathname} />)}
+        </nav>
+      </Modal>
+    </>
+  );
+}
+
+/** The sport tabs above a sport's own screens. */
+function SportTabs({ league, setLeague }) {
+  const { pathname } = useLocation();
+  if (!SPORT_SCREENS.some((p) => pathname.startsWith(p)) || pathname.startsWith("/matchups/")) return null;
+  return (
+    <div className="-mx-1 mb-4 overflow-x-auto px-1">
+      <LeagueSwitch league={league} setLeague={setLeague} compact inline className="w-max" />
+    </div>
   );
 }
 
@@ -194,10 +222,11 @@ export default function AppShell({ league, setLeague, children }) {
          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:text-accent-fg">
         Skip to content
       </a>
-      <Sidebar league={league} setLeague={setLeague} onSignIn={() => setAuthOpen(true)} />
+      <Sidebar onSignIn={() => setAuthOpen(true)} />
       <div className="min-w-0">
-        <MobileHeader league={league} setLeague={setLeague} onSignIn={() => setAuthOpen(true)} />
+        <MobileHeader onSignIn={() => setAuthOpen(true)} />
         <main id="main-content" className="mx-auto w-full max-w-6xl px-4 pb-safe-nav pt-5 sm:px-6 lg:px-8 lg:pt-8">
+          <SportTabs league={league} setLeague={setLeague} />
           {children}
         </main>
       </div>

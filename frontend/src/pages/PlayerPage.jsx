@@ -1,0 +1,154 @@
+// src/pages/PlayerPage.jsx - /players/:league/:id (item 19).
+//
+// One player: team, position, role, injury status, the next opponent and how
+// that defence plays his position (NFL), the projection with its over/under
+// call at the posted line, and the last 10 games against that line. Stable URL
+// so the slip, history and shares can link here. "Open matchup" takes you to
+// the full projection overlay for every market.
+
+import React, { useEffect, useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { AlertCircle, ArrowRight } from "lucide-react";
+
+import Card from "../components/ui/Card.jsx";
+import Button from "../components/ui/Button.jsx";
+import EmptyState from "../components/ui/EmptyState.jsx";
+import PlayerAvatar from "../components/data/PlayerAvatar.jsx";
+import TeamBadge from "../components/data/TeamBadge.jsx";
+import RecentGamesChart from "../components/data/RecentGamesChart.jsx";
+import { InjuryTag } from "./PlayersPage.jsx";
+import { usePlayerDetail } from "../hooks/useHub.js";
+import { usePricedLine } from "../hooks/useProjections.js";
+import { useBetSlip } from "../contexts/BetSlipContext.jsx";
+import { marketLabel } from "../design/icons.js";
+import { formatStart } from "../utils/games.js";
+import { cn } from "../utils/cn.js";
+
+function Projection({ league, info, detail, market }) {
+  const slip = useBetSlip();
+  const m = detail.matchup;
+  const subject = useMemo(() => ({ id: info.id }), [info.id]);
+  const opponent = useMemo(() => (detail.opponent ? { id: detail.opponent.id } : null), [detail.opponent]);
+  const base = usePricedLine({ league, mode: "player", subject, opponent, isHome: detail.is_home,
+                               propType: market, line: null, direction: "OVER", gameId: m?.game_id, enabled: Boolean(m) });
+  const posted = base.postedLines?.[0]?.line;
+  const line = posted ?? base.fairLine;
+  const priced = usePricedLine({ league, mode: "player", subject, opponent, isHome: detail.is_home,
+                                 propType: market, line, direction: "OVER", gameId: m?.game_id,
+                                 enabled: Boolean(m) && line != null });
+  const projected = base.data?.projected_stat;
+  const call = priced.pOver == null ? null : priced.pOver >= 50 ? "OVER" : "UNDER";
+
+  const add = (direction) => slip.add({
+    league, gameId: m.game_id, gameDate: m.game_date ?? null,
+    matchupLabel: `${m.away_team_abbr} @ ${m.home_team_abbr}`, kind: "player",
+    subjectId: info.id, subjectName: info.name, teamId: info.team_id, teamAbbr: info.team_abbr,
+    teamBrand: null, teamColor: info.team_color ?? null, headshotUrl: info.headshot_url ?? null,
+    opponentTeamId: detail.opponent?.id, isHome: detail.is_home, prop: market,
+    projected: projected ?? null, line: String(line), direction,
+  });
+
+  if (!m) return null;
+  if (base.isLoading) return <div className="skeleton h-48 rounded-card" />;
+  if (base.isError) return <p className="text-sm text-muted">No projection for this market yet.</p>;
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-3 gap-2">
+        <div className="rounded-lg border border-line p-3">
+          <p className="text-2xs text-subtle">Projection</p>
+          <p className="type-stat-lg tnum text-content">{projected ?? "—"}</p>
+        </div>
+        <div className="rounded-lg border border-line p-3">
+          <p className="text-2xs text-subtle">{posted != null ? `Line (${base.postedLines[0].book_name})` : "Our 50/50 line"}</p>
+          <p className="type-stat-lg tnum text-content">{line ?? "—"}</p>
+        </div>
+        <div className={cn("rounded-lg border p-3", call ? "border-accent/40 bg-accent/5" : "border-line")}>
+          <p className="text-2xs text-subtle">Call</p>
+          <p className="type-stat-lg tnum text-content">
+            {call ? `${call === "OVER" ? "Over" : "Under"} ${Math.round(Math.max(priced.pOver, priced.pUnder))}%` : "—"}
+          </p>
+        </div>
+      </div>
+      {line != null ? (
+        <div className="flex gap-2">
+          <Button size="sm" variant={call === "OVER" ? "primary" : "secondary"} onClick={() => add("OVER")}>Add over {line}</Button>
+          <Button size="sm" variant={call === "UNDER" ? "primary" : "secondary"} onClick={() => add("UNDER")}>Add under {line}</Button>
+        </div>
+      ) : null}
+      <RecentGamesChart games={base.data?.recent_games} line={line} />
+    </div>
+  );
+}
+
+export default function PlayerPage() {
+  const { league, id } = useParams();
+  const q = usePlayerDetail(league, id);
+  const [market, setMarket] = useState(null);
+  const d = q.data;
+  useEffect(() => { setMarket(null); }, [league, id]);
+  const chosen = market ?? d?.default_market;
+
+  if (q.isLoading) return <div className="space-y-4"><div className="skeleton h-28 rounded-card" /><div className="skeleton h-64 rounded-card" /></div>;
+  if (q.isError || !d) {
+    return <Card><EmptyState icon={AlertCircle} tone="negative" title="Couldn't load this player" description={q.error?.message} /></Card>;
+  }
+  const p = d.player;
+  const m = d.matchup;
+  return (
+    <div className="space-y-4">
+      <Card className="flex items-center gap-4 p-4">
+        <PlayerAvatar name={p.name} headshotUrl={p.headshot_url} teamColor={p.team_color} size="lg" />
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display text-display-sm uppercase tracking-wide text-content">{p.name}</h1>
+          <p className="type-meta mt-0.5 flex flex-wrap items-center gap-2">
+            {p.position ? <span>{p.position}</span> : null}
+            {p.team_id ? (
+              <Link to={`/teams/${league}/${p.team_id}`} className="font-semibold text-accent-text hover:underline">
+                {p.team_name || p.team_abbr}
+              </Link>
+            ) : <span>No current team</span>}
+            {d.role ? <span className="rounded bg-elevated px-1.5 text-2xs font-semibold text-muted">{d.role}</span> : null}
+            <InjuryTag status={p.injury_status} />
+          </p>
+        </div>
+      </Card>
+
+      {m ? (
+        <Card className="space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <TeamBadge brand={m.away_brand} abbr={m.away_team_abbr} size="sm" />
+              <span className="text-sm font-semibold text-content">{m.away_team_abbr} @ {m.home_team_abbr}</span>
+              <TeamBadge brand={m.home_brand} abbr={m.home_team_abbr} size="sm" />
+              <span className="type-meta">{formatStart(m, true)}</span>
+            </div>
+            <Link to={`/matchups/${league}/${m.game_id}?player=${encodeURIComponent(p.id)}`}
+                  className="inline-flex items-center gap-1 text-sm font-semibold text-accent-text hover:underline">
+              Every market <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+          {d.defense_context ? (
+            <div className="rounded-lg border border-line bg-surface px-3 py-2 text-sm">
+              <p className="text-content">vs {d.opponent?.abbr}: {d.defense_context.text}</p>
+              {d.defense_context.adjusted_note ? <p className="mt-0.5 text-xs text-muted">{d.defense_context.adjusted_note}</p> : null}
+            </div>
+          ) : null}
+          {d.props?.length ? (
+            <div className="-mx-1 flex gap-1 overflow-x-auto px-1" role="group" aria-label="Market">
+              {d.props.map((k) => (
+                <button key={k} type="button" aria-pressed={chosen === k} onClick={() => setMarket(k)}
+                        className={cn("shrink-0 rounded-full border px-3 py-1 text-xs font-semibold",
+                                      chosen === k ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content")}>
+                  {marketLabel(k)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {chosen ? <Projection league={league} info={p} detail={d} market={chosen} /> : null}
+        </Card>
+      ) : (
+        <Card className="p-4"><p className="type-body">No upcoming game on the schedule.</p></Card>
+      )}
+    </div>
+  );
+}

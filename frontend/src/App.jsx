@@ -13,6 +13,11 @@ import MatchupPage from "./pages/MatchupPage.jsx";
 import TopPicksPage from "./pages/TopPicksPage.jsx";
 import ProjectionPage from "./pages/ProjectionPage.jsx";
 import PastWeeksPage from "./pages/PastWeeksPage.jsx";
+import PlayersPage from "./pages/PlayersPage.jsx";
+import PlayerPage from "./pages/PlayerPage.jsx";
+import { TeamPage, TeamsPage } from "./pages/TeamsPage.jsx";
+import DiscoverPage from "./pages/DiscoverPage.jsx";
+import AboutPage, { MeRedirect } from "./pages/AboutPage.jsx";
 import BetHistoryPage from "./pages/BetHistoryPage.jsx";
 import CommunityPage from "./pages/CommunityPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
@@ -63,7 +68,14 @@ export default function App() {
     <Router>
       <AppShell league={league} setLeague={setLeague}>
         <Routes>
-          <Route path="/" element={guarded(<HomePage league={league} />)} />
+          <Route path="/" element={guarded(<HomePage league={league} setLeague={setLeague} />)} />
+          <Route path="/players" element={guarded(<PlayersPage league={league} />)} />
+          <Route path="/players/:league/:id" element={guarded(<PlayerPage />)} />
+          <Route path="/teams" element={guarded(<TeamsPage league={league} />)} />
+          <Route path="/teams/:league/:id" element={guarded(<TeamPage />)} />
+          <Route path="/discover" element={guarded(<DiscoverPage />)} />
+          <Route path="/about" element={guarded(<AboutPage />)} />
+          <Route path="/me" element={<ProtectedRoute>{guarded(<MeRedirect />)}</ProtectedRoute>} />
           <Route path="/games" element={guarded(<MatchupsPage league={league} />)} />
           {/* Old paths kept so bookmarks and links still land somewhere real. */}
           <Route path="/matchups" element={<Navigate to="/games" replace />} />

@@ -1,0 +1,73 @@
+"""
+Computed payloads for the home page and discovery boards, stored in the
+database so every web process (and the scheduled jobs that warm them) share
+one copy.
+
+Each section has its own TTL, matched to how often its data changes:
+    upcoming games   30 min  (schedule refreshes daily; kickoff passes hourly)
+    trends           6 h     (posted lines change once a day - warmed by the
+                              odds workflow straight after it fetches)
+    popular picks    15 min
+    public users     60 min
+A request finding a fresh row returns it; a stale or missing one is computed
+then and stored. A failing compute returns the last stored payload (marked
+stale) rather than an error - the page section shows old data, never a 500.
+"""
+import json
+from datetime import datetime, timezone
+from typing import Callable
+
+from sqlalchemy import Column, DateTime, String, Text
+
+from database.base import Base
+
+TTL = {"upcoming": 30 * 60, "trends": 6 * 3600, "popular": 15 * 60, "users": 60 * 60}
+
+
+class HubCache(Base):
+    __tablename__ = "hub_cache"
+    key = Column(String, primary_key=True)
+    payload = Column(Text, nullable=False)
+    computed_at = Column(DateTime(timezone=True), nullable=False)
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _aware(t):
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _age(row) -> float:
+    return (_now() - _aware(row.computed_at)).total_seconds()
+
+
+def store(db, key: str, value):
+    row = db.get(HubCache, key)
+    text = json.dumps(value, default=str)
+    if row is None:
+        row = HubCache(key=key, payload=text, computed_at=_now())
+        db.add(row)
+    else:
+        row.payload, row.computed_at = text, _now()
+    db.commit()
+    return row
+
+
+def get_or_compute(db, section: str, key: str, compute: Callable[[], dict], ttl: int = None) -> dict:
+    ttl = TTL.get(section, 600) if ttl is None else ttl
+    full = f"{section}:{key}"
+    row = db.get(HubCache, full)
+    if row is not None and _age(row) < ttl:
+        return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat()}
+    try:
+        value = compute()
+    except Exception as exc:  # noqa: BLE001 - old data beats an error on the home page
+        db.rollback()
+        print(f"⚠️  hub {full}: {type(exc).__name__}: {exc}")
+        if row is not None:
+            return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat(), "stale": True}
+        raise
+    row = store(db, full, value)
+    return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat()}

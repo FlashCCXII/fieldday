@@ -27,7 +27,9 @@ import {
   Goal,
   Hand,
   Handshake,
+  History,
   House,
+  Info,
   MoveRight,
   Percent,
   Repeat,
@@ -41,17 +43,25 @@ import {
   Target,
   TrendingUp,
   Trophy,
+  UserRound,
   Users,
 } from "lucide-react";
 
 // --- Navigation -------------------------------------------------------------
+// Sports are NOT here: they're picked on Home (sport tiles) and switched from
+// the sport tabs above each sport's screens (AppShell). `tab` marks the four
+// destinations on the phone's bottom bar; everything else is under "More".
 export const NAV = [
-  { to: "/", label: "Home", icon: House },
-  { to: "/games", label: "Games", icon: CalendarDays },
-  { to: "/picks", label: "Picks", icon: TrendingUp },
-  { to: "/history", label: "History", icon: ClipboardList, protected: true },
-  { to: "/community", label: "Community", icon: Users, protected: true },
+  { to: "/", label: "Home", icon: House, tab: true },
+  { to: "/players", label: "Players", icon: UserRound, tab: true },
+  { to: "/teams", label: "Teams", icon: Shield, tab: true },
+  { to: "/history", label: "My Bets", icon: ClipboardList, protected: true, tab: true },
+  { to: "/discover", label: "Discover", icon: Sparkles },
+  { to: "/past-weeks", label: "Past Weeks", icon: History },
+  { to: "/community", label: "Leaderboard", icon: Trophy, protected: true },
+  { to: "/me", label: "Profile", icon: Users, protected: true },
 ];
+export const ABOUT_NAV = { to: "/about", label: "About", icon: Info };
 export const SETTINGS_NAV = { to: "/settings", label: "Settings", icon: Settings, protected: true };
 
 // --- Bet status ---------------------------------------------------------------

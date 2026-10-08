@@ -11,7 +11,7 @@ import json
 import uuid
 from pydantic import BaseModel
 import sys
-from fastapi import FastAPI, Depends, HTTPException, status, Query, Header
+from fastapi import FastAPI, Depends, HTTPException, status, Query, Header, Request
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date, datetime, timedelta
@@ -667,16 +667,33 @@ def restore_bets(
     db.commit()
     return {"restored": [b.id for b in legs]}
 
+def _browser_page(request: Request):
+    """/players and /teams are BOTH an API path (NBA lists) and an app page
+    (the Players / Teams tabs). A browser loading the page asks for HTML; the
+    API client asks for JSON - so a refresh on /players gets the app."""
+    accept = request.headers.get("accept", "")
+    index = os.path.join(FRONTEND_DIST, "index.html") if FRONTEND_DIST else None
+    if "text/html" in accept and index and os.path.isfile(index):
+        return FileResponse(index)
+    return None
+
+
 # --- Basketball Data ---
 @app.get("/players", response_model=List[NBAPlayerBase])
-def get_all_players(db: Session = Depends(get_db)):
+def get_all_players(request: Request, db: Session = Depends(get_db)):
+    page = _browser_page(request)
+    if page is not None:
+        return page
     five_years_ago = datetime.now().date() - timedelta(days=5*365)
     recent_player_ids = db.query(PlayerGameStats.player_id).join(Game).filter(Game.game_date >= five_years_ago).distinct()
     players = db.query(Player).filter(Player.id.in_(recent_player_ids)).all()
     return players
 
 @app.get("/teams", response_model=List[NBATeamBase])
-def get_all_teams(db: Session = Depends(get_db)):
+def get_all_teams(request: Request, db: Session = Depends(get_db)):
+    page = _browser_page(request)
+    if page is not None:
+        return page
     CURRENT_TEAMS_ABBREV = [
         'ATL','BOS','BKN','CHA','CHI','CLE','DAL','DEN','DET','GSW',
         'HOU','IND','LAC','LAL','MEM','MIA','MIL','MIN','NOP','NYK',
@@ -2379,6 +2396,12 @@ def get_seed_status(db: Session = Depends(get_db)):
             for r in recent
         ],
     }
+
+# --- Home, directory, discovery (items 19-20) ---
+from hub import routes as hub_routes  # noqa: E402
+from hub.cache import HubCache  # noqa: E402,F401  (create_all)
+hub_routes.register(app, get_db, get_current_user)
+
 
 # --- Static frontend (single-service deployment) ---
 #
