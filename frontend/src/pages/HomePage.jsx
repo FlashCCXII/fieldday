@@ -232,13 +232,29 @@ function UsersPreview() {
   );
 }
 
+/**
+ * Up to n picks, half overs and half unders where both exist, strongest first.
+ * The model leans UNDER on skewed stats (a line at the recent average sits
+ * above the typical game), so a straight top-by-probability list is often
+ * all unders - true, but it hides the overs it also likes.
+ */
+function balancedPicks(all, n) {
+  const overs = all.filter((p) => p.direction === "OVER");
+  const unders = all.filter((p) => p.direction !== "OVER");
+  const half = Math.ceil(n / 2);
+  const takeO = Math.min(overs.length, Math.max(half, n - unders.length));
+  const takeU = Math.min(unders.length, n - takeO);
+  return [...overs.slice(0, takeO), ...unders.slice(0, takeU)]
+    .sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0));
+}
+
 export default function HomePage({ setLeague }) {
   const { isAuthenticated } = useAuth();
   // Highest-probability picks across every sport; "See all" is the Picks
   // page, filtered by sport there.
   const picks = useAllTopPicks();
   const bets = useBets();
-  const topSix = (picks.data?.picks ?? []).slice(0, 6);
+  const topSix = balancedPicks(picks.data?.picks ?? [], 6);
 
   return (
     <div className="space-y-8">
@@ -260,7 +276,7 @@ export default function HomePage({ setLeague }) {
       </div>
 
       {picks.isLoading || topSix.length ? (
-        <Section title="Top picks" to="/picks" linkLabel="See all">
+        <Section title="Top picks" to="/picks?scope=all" linkLabel="See all">
           {picks.isLoading ? (
             <div className="skeleton h-48 rounded-card" />
           ) : (

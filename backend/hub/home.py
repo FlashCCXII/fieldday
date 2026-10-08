@@ -5,7 +5,9 @@ PER_LEAGUE = 12
 DAYS = 7
 
 
-PICKS_LIMIT = 12
+# The whole merged list: Home previews a balanced handful, the Picks page
+# "All sports" tab shows and filters all of it.
+PICKS_LIMIT = 150
 
 
 def top_picks(db, limit: int = PICKS_LIMIT) -> dict:

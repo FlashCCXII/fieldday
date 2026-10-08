@@ -45,23 +45,25 @@ COLOR_WORDS = {
     "brown": "#6B4226", "pink": "#E8A3C2", "white": "#FFFFFF",
 }
 LIGHT = {"#FFFFFF", "#FDE100", "#E8A3C2", "#A7A9AC"}
+# (primary, secondary) - the badge fill and its keyline (TeamBadge). A white
+# primary is fine here: the keyline carries the colour on the light theme.
 CLUB_COLORS = {
-    "57": "#EF0107",   # Arsenal
-    "65": "#6CABDD",   # Manchester City
-    "64": "#C8102E",   # Liverpool
-    "61": "#034694",   # Chelsea
-    "66": "#DA291C",   # Manchester United
-    "73": "#132257",   # Tottenham
-    "86": "#00529F",   # Real Madrid (white kit; the crest blue)
-    "81": "#A50044",   # Barcelona
-    "78": "#CB3524",   # Atletico Madrid
-    "5": "#DC052D",    # Bayern
-    "4": "#FDE100",    # Dortmund
-    "524": "#004170",  # PSG
-    "109": "#111111",  # Juventus
-    "108": "#0068A8",  # Inter
-    "98": "#FB090B",   # Milan
-    "113": "#12A0D7",  # Napoli
+    "57": ("#EF0107", "#FFFFFF"),   # Arsenal
+    "65": ("#6CABDD", "#1C2C5B"),   # Manchester City
+    "64": ("#C8102E", "#00B2A9"),   # Liverpool
+    "61": ("#034694", "#FFFFFF"),   # Chelsea
+    "66": ("#DA291C", "#FBE122"),   # Manchester United
+    "73": ("#FFFFFF", "#132257"),   # Tottenham
+    "86": ("#FFFFFF", "#00529F"),   # Real Madrid: white, crest blue
+    "81": ("#A50044", "#004D98"),   # Barcelona: blaugrana
+    "78": ("#CB3524", "#272E61"),   # Atletico Madrid
+    "5": ("#DC052D", "#0066B2"),    # Bayern
+    "4": ("#FDE100", "#000000"),    # Dortmund
+    "524": ("#004170", "#DA291C"),  # PSG
+    "109": ("#000000", "#FFFFFF"),  # Juventus
+    "108": ("#0068A8", "#000000"),  # Inter
+    "98": ("#FB090B", "#000000"),   # Milan
+    "113": ("#12A0D7", "#FFFFFF"),  # Napoli
 }
 
 
@@ -74,7 +76,7 @@ def club_colors(team_id, words: str):
             found.append(hexv)
     override = CLUB_COLORS.get(str(team_id))
     if override:
-        return override, next((c for c in found if c != override), None)
+        return override
     if not found:
         return None, None
     primary = next((c for c in found if c not in LIGHT), found[0])

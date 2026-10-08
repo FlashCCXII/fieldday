@@ -246,6 +246,9 @@ check("club colours: white first colour skipped for contrast", soccer_source.clu
       ("#132257", "#FFFFFF"))
 soccer_seeder.seed_colors(db, FakeTeams(), "epl", 2026, log=lambda *_: None)
 from gamelines.models import LeagueTeam  # noqa: E402
+check("Real Madrid white with blue, Barcelona red with blue",
+      (soccer_source.club_colors(86, "White / Purple"), soccer_source.club_colors(81, "Red / Navy Blue / Yellow")),
+      (("#FFFFFF", "#00529F"), ("#A50044", "#004D98")))
 check("club colours stored (brand override for Arsenal)",
       (db.query(LeagueTeam).filter_by(league="epl", ext_id="57").one().color,
        db.query(LeagueTeam).filter_by(league="epl", ext_id="999").one().color), ("#EF0107", "#1C4FA0"))

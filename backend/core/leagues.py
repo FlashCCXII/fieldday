@@ -154,22 +154,22 @@ LEAGUES: Dict[str, League] = {
         notes="Poisson goal model; football-data.org.",
     ),
     "laliga": League(
-        id="laliga", name="La Liga", short_name="LaLiga", sport="soccer", status="live",
+        id="laliga", name="La Liga", short_name="La Liga", sport="soccer", status="live",
         season=((8, 10), (5, 31)), markets=("team",), jobs=(),
         odds_key="soccer_spain_la_liga", storage="gamelines", odds_markets=("h2h", "totals"),
     ),
     "bundesliga": League(
-        id="bundesliga", name="Bundesliga", short_name="BUN", sport="soccer", status="live",
+        id="bundesliga", name="Bundesliga", short_name="Bundesliga", sport="soccer", status="live",
         season=((8, 15), (5, 31)), markets=("team",), jobs=(),
         odds_key="soccer_germany_bundesliga", storage="gamelines", odds_markets=("h2h", "totals"),
     ),
     "seriea": League(
-        id="seriea", name="Serie A", short_name="SA", sport="soccer", status="live",
+        id="seriea", name="Serie A", short_name="Serie A", sport="soccer", status="live",
         season=((8, 15), (5, 31)), markets=("team",), jobs=(),
         odds_key="soccer_italy_serie_a", storage="gamelines", odds_markets=("h2h", "totals"),
     ),
     "ligue1": League(
-        id="ligue1", name="Ligue 1", short_name="L1", sport="soccer", status="live",
+        id="ligue1", name="Ligue 1", short_name="Ligue 1", sport="soccer", status="live",
         season=((8, 10), (5, 31)), markets=("team",), jobs=(),
         odds_key="soccer_france_ligue_one", storage="gamelines", odds_markets=("h2h", "totals"),
     ),

@@ -11,7 +11,7 @@
 // Only props a book would plausibly list make it (core/top_picks.py): starters
 // and main rotation, real line sizes, one pick per player.
 
-import React from "react";
+import React, { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AlertCircle, Info, TrendingUp } from "lucide-react";
 
@@ -22,7 +22,9 @@ import PickCard from "../components/data/PickCard.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { useSchedule, useTopPicks } from "../hooks/useSchedule.js";
 import { gameStatus } from "../utils/games.js";
-import { useLeagueMeta } from "../hooks/useLeagues.js";
+import { useLeagueMeta, useLeagues } from "../hooks/useLeagues.js";
+import { useAllTopPicks } from "../hooks/useHub.js";
+import { marketLabel } from "../design/icons.js";
 import SlateBoard from "../components/data/SlateBoard.jsx";
 import { cn } from "../utils/cn.js";
 
@@ -49,6 +51,70 @@ function GameFilter({ games, value, onChange }) {
   );
 }
 
+const SORTS = [["probability", "Highest %"], ["gap", "Biggest edge"], ["kickoff", "Soonest"]];
+
+/** Side, position, market (and sport, across sports) filters plus sort - all client-side. */
+function PickFilters({ picks, f, setF, showSport, leagueNames }) {
+  const uniq = (key) => [...new Set(picks.map((p) => p[key]).filter(Boolean))].sort();
+  const sel = "rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content";
+  const chip = (active) => cn("rounded-full border px-3 py-1 text-xs font-semibold",
+    active ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content");
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="flex gap-1" role="group" aria-label="Over or under">
+        {[["", "Both"], ["OVER", "Overs"], ["UNDER", "Unders"]].map(([v, l]) => (
+          <button key={v || "both"} type="button" aria-pressed={f.side === v} onClick={() => setF({ ...f, side: v })}
+                  className={chip(f.side === v)}>{l}</button>
+        ))}
+      </div>
+      {showSport ? (
+        <select aria-label="Sport" value={f.league} onChange={(e) => setF({ ...f, league: e.target.value, position: "", prop: "" })} className={sel}>
+          <option value="">All sports</option>
+          {uniq("league").map((l) => <option key={l} value={l}>{leagueNames[l] ?? l.toUpperCase()}</option>)}
+        </select>
+      ) : null}
+      <select aria-label="Position" value={f.position} onChange={(e) => setF({ ...f, position: e.target.value })} className={sel}>
+        <option value="">All positions</option>
+        {uniq("position").map((p) => <option key={p} value={p}>{p}</option>)}
+      </select>
+      <select aria-label="Market" value={f.prop} onChange={(e) => setF({ ...f, prop: e.target.value })} className={sel}>
+        <option value="">All markets</option>
+        {uniq("prop").map((m) => <option key={m} value={m}>{marketLabel(m)}</option>)}
+      </select>
+      <label className="ml-auto flex items-center gap-1 text-xs text-muted">Sort
+        <select aria-label="Sort" value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })} className={sel}>
+          {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function applyFilters(picks, f) {
+  const out = picks.filter((p) => (!f.side || p.direction === f.side) && (!f.league || p.league === f.league)
+    && (!f.position || p.position === f.position) && (!f.prop || p.prop === f.prop));
+  const by = {
+    probability: (a, b) => (b.probability ?? 0) - (a.probability ?? 0),
+    gap: (a, b) => Math.abs(b.gap_sds ?? 0) - Math.abs(a.gap_sds ?? 0),
+    kickoff: (a, b) => String(a.game_date ?? "").localeCompare(String(b.game_date ?? "")) || (b.probability ?? 0) - (a.probability ?? 0),
+  }[f.sort];
+  return by ? [...out].sort(by) : out;
+}
+
+function ScopeTabs({ scope, onChange, sportLabel }) {
+  return (
+    <div role="tablist" aria-label="Which sports" className="mb-3 inline-flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
+      {[["sport", sportLabel], ["all", "All sports"]].map(([id, label]) => (
+        <button key={id} role="tab" type="button" aria-selected={scope === id} onClick={() => onChange(id)}
+                className={cn("rounded-md px-3 py-1.5 text-sm font-semibold transition-colors",
+                  scope === id ? "bg-elevated text-content" : "text-subtle hover:text-content")}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function ViewTabs({ view, onChange }) {
   return (
     <div role="tablist" aria-label="Picks view" className="mb-4 flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
@@ -65,12 +131,23 @@ function ViewTabs({ view, onChange }) {
 
 export default function TopPicksPage({ league }) {
   const [params, setParams] = useSearchParams();
+  const scope = params.get("scope") === "all" ? "all" : "sport";
+  const setScope = (v) => {
+    const next = new URLSearchParams(params);
+    if (v === "all") { next.set("scope", "all"); next.delete("game"); next.delete("view"); } else next.delete("scope");
+    setParams(next, { replace: true });
+  };
+  const [f, setF] = useState({ side: "", league: "", position: "", prop: "", sort: "probability" });
+  const all = useAllTopPicks();
+  const { leagues } = useLeagues();
+  const leagueNames = Object.fromEntries(leagues.map((l) => [l.id, l.short_name]));
   const gameParam = params.get("game");
   const gameId = gameParam != null && gameParam !== "" && !Number.isNaN(Number(gameParam)) ? Number(gameParam) : null;
   const { data, isLoading, isError, error, refetch, isFetching } =
     useTopPicks(league, gameId != null ? { gameId, limit: 50, days: 21 } : {});
   const meta = useLeagueMeta(league);
-  const picks = data || [];
+  const source = scope === "all" ? all.data?.picks ?? [] : data || [];
+  const picks = applyFilters(source, scope === "all" ? f : { ...f, league: "" });
   const schedule = useSchedule(league);
   // Games a pick can still be made on: not final, not kicked off.
   const filterGames = (schedule.data ?? []).filter((g) => {
@@ -89,19 +166,20 @@ export default function TopPicksPage({ league }) {
     setParams(next, { replace: true });
   };
 
-  if (!meta.hasPlayers) {
+  if (!meta.hasPlayers && scope !== "all") {
     // Game-lines leagues (CFB) have no player props to rank; the slate board
     // sorts the week's games instead (components/data/SlateBoard.jsx).
     return (
       <div className="space-y-4">
         <PageHeader overline={meta.short_name} title="Game Radar"
                     subtitle="Upsets, toss-ups and totals worth a look." />
+        <ScopeTabs scope={scope} onChange={setScope} sportLabel={meta.short_name} />
         <SlateBoard league={league} />
       </div>
     );
   }
 
-  if (view === "board") {
+  if (view === "board" && scope !== "all") {
     return (
       <div className="space-y-4">
         <PageHeader overline={meta.short_name} title="Game Radar"
@@ -115,32 +193,39 @@ export default function TopPicksPage({ league }) {
   return (
     <>
       <PageHeader
-        overline={`${league.toUpperCase()}${picks[0]?.week != null ? ` · Week ${picks[0].week}` : ""}`}
+        overline={scope === "all" ? "All sports" : `${league.toUpperCase()}${picks[0]?.week != null ? ` · Week ${picks[0].week}` : ""}`}
         title="Top picks"
         subtitle="The strongest plays on the slate."
         actions={isFetching && !isLoading ? <span className="type-meta">Updating…</span> : null}
       />
 
-      <ViewTabs view={view} onChange={setView} />
-      <GameFilter games={filterGames} value={gameId} onChange={setGame} />
+      <ScopeTabs scope={scope} onChange={setScope} sportLabel={meta.short_name} />
+      {scope === "sport" ? (
+        <>
+          <ViewTabs view={view} onChange={setView} />
+          <GameFilter games={filterGames} value={gameId} onChange={setGame} />
+        </>
+      ) : null}
+      <PickFilters picks={source} f={f} setF={setF} showSport={scope === "all"} leagueNames={leagueNames} />
 
       <p className="mb-4 flex items-center gap-1.5 text-xs text-muted">
         <Info className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden="true" />
         Posted lines where available, otherwise the player's recent average.
       </p>
 
-      {isLoading ? (
+      {(scope === "all" ? all.isLoading : isLoading) ? (
         <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => <div key={i} className="skeleton h-48 rounded-card" />)}
         </div>
-      ) : isError ? (
+      ) : (scope === "all" ? all.isError : isError) ? (
         <Card>
           <EmptyState icon={AlertCircle} tone="negative" title="Couldn't load top picks" description={error?.message}
                       action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Retry</Button>} />
         </Card>
       ) : !picks.length ? (
         <Card>
-          <EmptyState icon={TrendingUp} title={gameId != null ? "No picks in this game" : "Nothing to suggest yet"}
+          <EmptyState icon={TrendingUp}
+                      title={source.length ? "No picks match these filters" : gameId != null ? "No picks in this game" : "Nothing to suggest yet"}
                       description={gameId != null
                         ? "Nothing stands out in this game yet."
                         : "Check back closer to game time."} />
