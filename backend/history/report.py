@@ -169,7 +169,11 @@ def _games(db: Session, league: str, rows: List[dict]) -> List[dict]:
         first = rs[0]
         graded = [r for r in rs if r["hit"] is not None]
         away, a_sc, home, h_sc, kick = scores.get(gid, (None, None, None, None, None))
+        settled = sum(1 for r in rs if r["settled"])
         out.append({"game_id": gid, "matchup": first["matchup"], "game_date": first["game_date"],
+                    # Played and graded - the page leads with these and keeps
+                    # the rest of the week's games behind a toggle.
+                    "final": a_sc is not None and h_sc is not None or settled > 0, "settled": settled,
                     "kickoff_at": first["kickoff_at"], "kickoff_time": kick,
                     "away_abbr": away, "home_abbr": home, "away_score": a_sc, "home_score": h_sc,
                     "projections": len(rs), "graded": len(graded), "hits": sum(1 for r in graded if r["hit"]),

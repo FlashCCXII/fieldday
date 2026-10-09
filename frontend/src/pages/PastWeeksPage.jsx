@@ -237,9 +237,16 @@ export default function PastWeeksPage({ league }) {
   const rows = useMemo(() => (data.data?.rows ?? []).filter(
     (r) => (!position || r.position === position) && (!market || r.market === market)), [data.data, position, market]);
   // One game at a time, picked from the week's games in kickoff order.
-  const games = data.data?.games ?? [];
+  // Games appear as soon as they're played and graded (results land each
+  // morning) - not when the week ends. The rest of this week's games wait
+  // behind "show upcoming"; the newest finished game opens first.
+  const allGames = data.data?.games ?? [];
+  const [showUpcoming, setShowUpcoming] = useState(false);
+  const finished = allGames.filter((g) => g.final);
+  const games = showUpcoming || !finished.length ? allGames : finished;
+  const toPlay = allGames.length - finished.length;
   const [pickedGame, setPickedGame] = useState(null);
-  const game = games.find((g) => g.game_id === pickedGame) ?? games[0] ?? null;
+  const game = games.find((g) => g.game_id === pickedGame) ?? finished.at(-1) ?? games[0] ?? null;
   const gameRows = useMemo(() => rows.filter((r) => game && r.game_id === game.game_id), [rows, game]);
   const sides = game ? [
     [game.away_abbr ?? gameRows.find((r) => !r.is_home)?.team_abbr, gameRows.filter((r) => !r.is_home)],
@@ -322,6 +329,12 @@ export default function PastWeeksPage({ league }) {
           </div>
 
           <GameStrip games={games} selected={game?.game_id} onSelect={setPickedGame} />
+          {toPlay > 0 && finished.length ? (
+            <button type="button" onClick={() => setShowUpcoming((v) => !v)}
+                    className="text-xs font-semibold text-accent-text hover:underline">
+              {showUpcoming ? "Hide games still to play" : `${toPlay} more ${toPlay === 1 ? "game" : "games"} still to play this week - show`}
+            </button>
+          ) : null}
 
           {game ? (
             <div className="grid gap-4 lg:grid-cols-2">

@@ -134,7 +134,7 @@ jobs:
           for JOB in ${{ steps.plan.outputs.jobs }}; do
             echo "::group::$JOB"
             case "$JOB" in
-              nfl:results)  python database/data_seeder.py $FLAG && python -m history.archive fill ;;
+              nfl:results)  python database/data_seeder.py $FLAG ;;
               nfl:injuries) python database/data_seeder.py --injuries-only ;;
               nba:results)  python database/basketball_seeder.py ;;
               # --full on a manual "full" run backfills 3 seasons + current
@@ -160,6 +160,15 @@ jobs:
         # project's signature failure - it has happened through a wrong
         # DATABASE_URL and through an OOM kill, and neither announced itself.
         run: python ../.github/scripts/verify_seed.py "${{ steps.plan.outputs.leagues }}"
+
+      - name: Add finished games to Past weeks
+        working-directory: backend
+        # Every sport, right after its box scores land: a game shows up in
+        # Past weeks (projection vs result) the morning after it's played,
+        # not when the week ends. history/archive.py fill only touches
+        # snapshots whose game is final.
+        if: steps.plan.outputs.settle == 'true'
+        run: python -m history.archive fill
 
       - name: Settle bets against the new box scores
         working-directory: backend
