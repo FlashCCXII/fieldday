@@ -104,6 +104,15 @@ LEAGUES: Dict[str, League] = {
         odds_key="americanfootball_nfl",
         legacy_sport=Sport.FOOTBALL,
     ),
+    "cfb": League(
+        id="cfb", name="College Football", short_name="CFB", sport="football", status="live",
+        season=((8, 20), (1, 20)),
+        markets=("team",),                      # game lines only, by decision
+        jobs=(DAILY,),
+        odds_key="americanfootball_ncaaf",
+        storage="gamelines",
+        notes="Game lines from opponent-adjusted ratings; data from CFBD.",
+    ),
     "nba": League(
         id="nba", name="NBA", short_name="NBA", sport="basketball", status="live",
         season=((10, 20), (6, 20)),
@@ -114,6 +123,15 @@ LEAGUES: Dict[str, League] = {
     ),
     # --- Planned: declared so calendars, jobs and odds keys are reviewable in
     # one place. Not served until their data and engines exist. -------------
+    "wnba": League(
+        id="wnba", name="WNBA", short_name="WNBA", sport="basketball", status="live",
+        season=((5, 1), (10, 31)),
+        markets=("player", "team"),
+        jobs=(DAILY,),
+        odds_key="basketball_wnba",
+        storage="gamelines",
+        notes="ESPN public API: schedule incl. playoffs, box scores, rosters.",
+    ),
     "mlb": League(
         id="mlb", name="MLB", short_name="MLB", sport="baseball", status="live",
         season=((3, 20), (11, 5)),
@@ -133,15 +151,6 @@ LEAGUES: Dict[str, League] = {
         odds_key="icehockey_nhl",
         storage="gamelines",
         notes="Poisson goal model; players and box scores from the NHL's public API.",
-    ),
-    "cfb": League(
-        id="cfb", name="College Football", short_name="CFB", sport="football", status="live",
-        season=((8, 20), (1, 20)),
-        markets=("team",),                      # game lines only, by decision
-        jobs=(DAILY,),
-        odds_key="americanfootball_ncaaf",
-        storage="gamelines",
-        notes="Game lines from opponent-adjusted ratings; data from CFBD.",
     ),
     "epl": League(
         id="epl", name="Premier League", short_name="EPL", sport="soccer", status="live",

@@ -2054,6 +2054,7 @@ def get_top_picks(
 GAMELINES_PICK_MARKETS = {
     "skater": ["SHOTS_ON_GOAL", "POINTS"], "goalie": ["SAVES"],
     "batter": ["HITS", "TOTAL_BASES"], "pitcher": ["PITCHER_STRIKEOUTS", "PITCHER_OUTS"],
+    "player": ["POINTS", "REBOUNDS", "ASSISTS"],          # WNBA
 }
 
 

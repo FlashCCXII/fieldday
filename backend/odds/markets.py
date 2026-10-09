@@ -35,6 +35,15 @@ ODDS_MARKETS = {
         "stocks": "player_blocks_steals",
     },
     # Keys are OUR market keys (gamelines/props.py MARKETS).
+    "wnba": {
+        "POINTS": "player_points",
+        "REBOUNDS": "player_rebounds",
+        "ASSISTS": "player_assists",
+        "THREES": "player_threes",
+        "PRA": "player_points_rebounds_assists",
+        "STEALS": "player_steals",
+        "BLOCKS": "player_blocks",
+    },
     "nhl": {
         "POINTS": "player_points",
         "GOALS": "player_goals",
@@ -64,6 +73,7 @@ ODDS_MARKETS = {
 DEFAULT_MARKETS = {
     "nfl": ("PASSING_YARDS", "RUSHING_YARDS", "RECEIVING_YARDS", "RECEPTIONS"),
     "nba": ("pts", "reb", "ast", "3pm"),
+    "wnba": ("POINTS", "REBOUNDS", "ASSISTS", "THREES"),
     "nhl": ("POINTS", "SHOTS_ON_GOAL", "ASSISTS", "SAVES"),
     "mlb": ("HITS", "TOTAL_BASES", "HITS_RUNS_RBIS", "PITCHER_STRIKEOUTS"),
 }

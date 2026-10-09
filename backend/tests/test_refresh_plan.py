@@ -38,7 +38,7 @@ targets = [t.strip() for t in targets.split(",")]
 print("--- plans ---")
 daily = plan(cron=DAILY_CRON, today=date(2026, 9, 22))
 check("daily runs every live league's results", daily["jobs"],
-      ["nfl:results", "nba:results", "mlb:results", "nhl:results", "cfb:results", "epl:results"])
+      ["nfl:results", "cfb:results", "nba:results", "wnba:results", "mlb:results", "nhl:results", "epl:results"])
 check("daily settles bets", daily["settle"], True)
 check("daily isn't gated on season (NBA off-season still runs)", "nba:results" in daily["jobs"], True)
 inj = plan(cron="0 22 * * 3,4,5,6")

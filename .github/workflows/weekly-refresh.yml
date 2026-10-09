@@ -49,7 +49,7 @@ on:
       target:
         description: "What to refresh (leagues come from backend/core/leagues.py)"
         type: choice
-        options: [all, nfl, nba, cfb, nhl, mlb, epl, nfl-injuries]
+        options: [all, nfl, cfb, nba, wnba, mlb, nhl, epl, nfl-injuries]
         default: all
       mode:
         description: "auto = refresh the current season; full = rebuild every season"
@@ -143,6 +143,7 @@ jobs:
               # NHL / MLB: resumable - a long --full run that times out picks
               # up where it stopped when run again.
               nhl:results)  python database/nhl_seeder.py $FLAG ;;
+              wnba:results) python database/wnba_seeder.py $FLAG ;;
               mlb:results)  python database/mlb_seeder.py $FLAG ;;
               # Every soccer competition (EPL, La Liga, Bundesliga, Ligue 1,
               # UCL) in one run - they share a ratings pool.

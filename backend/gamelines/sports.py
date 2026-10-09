@@ -32,6 +32,10 @@ CONFIG = {
     # (MLB run-line results around ~8.9-run totals) until measured.
     "mlb": dict(family="normal", ties="ot", markets=BASE_MARKETS, sds=(4.4, 4.6, 3.1),
                 margin_cap=10.0, ridge=3.0, prior_weight=0.35, pool=("mlb",)),
+    # Basketball: normal margins. SDs are starting values (WNBA margins ~12,
+    # totals ~160) until measured with analysis/backtest_game_lines.py.
+    "wnba": dict(family="normal", ties="ot", markets=BASE_MARKETS, sds=(12.0, 15.0, 9.5),
+                 margin_cap=25.0, ridge=3.0, prior_weight=0.35, pool=("wnba",)),
     **{lg: dict(family="poisson", ties="draw",
                 markets=("MONEYLINE", "DRAW", "SPREAD", "COMBINED_SCORE", "TEAM_POINTS", "BTTS"),
                 margin_cap=4.0, ridge=3.0, prior_weight=0.5, pool=SOCCER_POOL)

@@ -52,12 +52,13 @@ export function BasketballIcon(props) {
   );
 }
 
+/** A hockey stick and a puck - the shape people read as "hockey". */
 export function HockeyIcon(props) {
   return (
     <Base {...props}>
-      <path d="M8 3v11.5a2.5 2.5 0 0 0 2.5 2.5H14" />
-      <path d="M16 3v11.5a2.5 2.5 0 0 1-2.5 2.5" />
-      <ellipse cx="12" cy="20" rx="4" ry="1.5" />
+      <path d="M15 3 9.5 16" />
+      <path d="M9.5 16c-.5 1.3-1.6 2-3 2H3.5v-2.5" />
+      <ellipse cx="17.5" cy="18" rx="3" ry="1.5" />
     </Base>
   );
 }
@@ -87,7 +88,7 @@ export function SoccerIcon(props) {
 // every league that isn't the NBA - MLB and the Premier League included.
 const SPORT_OF = {
   nfl: "football", cfb: "football", football: "football",
-  nba: "basketball", basketball: "basketball",
+  nba: "basketball", wnba: "basketball", basketball: "basketball",
   mlb: "baseball", baseball: "baseball",
   nhl: "hockey", hockey: "hockey",
   epl: "soccer", ucl: "soccer", laliga: "soccer", bundesliga: "soccer", seriea: "soccer", ligue1: "soccer",

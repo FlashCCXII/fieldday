@@ -43,10 +43,11 @@ ARCHIVE_MARKETS = {
 # has no positions, so one list).
 LEAGUE_MARKETS = {
     "nba": {None: ["pts", "reb", "ast", "3pm", "pra"]},
+    "wnba": {"player": ["POINTS", "REBOUNDS", "ASSISTS", "THREES"]},
     "nhl": {"skater": ["POINTS", "SHOTS_ON_GOAL", "ASSISTS"], "goalie": ["SAVES"]},
     "mlb": {"batter": ["HITS", "TOTAL_BASES", "HITS_RUNS_RBIS"], "pitcher": ["PITCHER_STRIKEOUTS", "PITCHER_OUTS"]},
 }
-ARCHIVE_LEAGUES = ("nfl", "nba", "nhl", "mlb")
+ARCHIVE_LEAGUES = ("nfl", "nba", "wnba", "mlb", "nhl")
 # Reconstruction: how many per team, by pre-game usage.
 RECONSTRUCT_DEPTH = {"QB": ("pass_attempts", 1), "RB": ("touches", 2), "WR": ("targets", 3), "TE": ("targets", 1)}
 PREGAME_HOURS = 4          # a snapshot this close to kickoff is the "pregame" one

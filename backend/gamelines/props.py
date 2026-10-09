@@ -50,6 +50,16 @@ MARKETS: Dict[str, Dict[str, dict]] = {
         "SAVES": {"group": "goalie", "stats": {"saves": 1}},
         "GOALS_AGAINST": {"group": "goalie", "stats": {"goalsAgainst": 1}},
     },
+    "wnba": {
+        "POINTS": {"group": "player", "stats": {"points": 1}},
+        "REBOUNDS": {"group": "player", "stats": {"rebounds": 1}},
+        "ASSISTS": {"group": "player", "stats": {"assists": 1}},
+        "THREES": {"group": "player", "stats": {"threes": 1}},
+        "PRA": {"group": "player", "stats": {"points": 1, "rebounds": 1, "assists": 1}},
+        "STEALS": {"group": "player", "stats": {"steals": 1}},
+        "BLOCKS": {"group": "player", "stats": {"blocks": 1}},
+        "TURNOVERS": {"group": "player", "stats": {"turnovers": 1}},
+    },
     "mlb": {
         "HITS": {"group": "batter", "stats": {"hits": 1}},
         "TOTAL_BASES": {"group": "batter", "stats": {"totalBases": 1}},
@@ -90,6 +100,8 @@ def group_of(league: str, position: Optional[str]) -> List[str]:
         if pos in ("TWP", "TWO-WAY PLAYER"):
             return ["batter", "pitcher"]
         return ["pitcher"] if pos == "P" else ["batter"]
+    if league == "wnba":
+        return ["player"]
     return []
 
 
@@ -290,13 +302,13 @@ def price(db, league: str, player_id: int, mkey: str, opponent_team_id: Optional
 # --- rosters ----------------------------------------------------------------------
 
 # Default (trimmed) view per group: how many to show before "Full roster".
-PRIMARY = {"nhl": {"skater": 12, "goalie": 1}, "mlb": {"batter": 9, "pitcher": 1}}
+PRIMARY = {"nhl": {"skater": 12, "goalie": 1}, "mlb": {"batter": 9, "pitcher": 1}, "wnba": {"player": 8}}
 ROSTER_GAMES = 10
 
 
 # Leagues whose seeder refreshes CURRENT rosters (and clears anyone on none),
 # so the team a player is listed on is the truth and box scores only rank.
-ROSTERED_LEAGUES = {"nhl", "mlb"}
+ROSTERED_LEAGUES = {"nhl", "mlb", "wnba"}
 # Last season's games still rank players early in a season, but count for
 # a quarter of this season's - who plays NOW is what decides the default view.
 PREV_SEASON_WEIGHT = 0.25
@@ -359,6 +371,6 @@ def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
                         "is_primary": bool(rank <= limits.get(g, 0) and (apps.get(p.id) or score >= 1e9)),
                         "headshot_url": p.headshot_url, "props": markets_for(league, p.position),
                         "is_home": is_home, "team_id": team_id})
-    order = {"skater": 0, "goalie": 1, "batter": 0, "pitcher": 1}
+    order = {"skater": 0, "goalie": 1, "batter": 0, "pitcher": 1, "player": 0}
     out.sort(key=lambda r: (order.get(r["position_group"], 9), r["depth_rank"]))
     return out

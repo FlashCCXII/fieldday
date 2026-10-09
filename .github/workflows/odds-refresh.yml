@@ -34,8 +34,8 @@ on:
   workflow_dispatch:
     inputs:
       leagues:
-        description: "Prop leagues, comma list (nfl, nba, nhl, mlb)"
-        default: "nfl,nba,nhl,mlb"
+        description: "Prop leagues, comma list (nfl, nba, wnba, mlb, nhl)"
+        default: "nfl,nba,wnba,mlb,nhl"
       hours:
         description: "Fetch games kicking off within this many hours"
         default: "168"
@@ -55,7 +55,7 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-      ODDS_LEAGUES: ${{ inputs.leagues || vars.ODDS_LEAGUES || 'nfl,nba,nhl,mlb' }}
+      ODDS_LEAGUES: ${{ inputs.leagues || vars.ODDS_LEAGUES || 'nfl,nba,wnba,mlb,nhl' }}
       ODDS_HOURS: ${{ inputs.hours || '168' }}
       ODDS_MIN_AGE_HOURS: "20"
       ODDS_DAILY_NEED: ${{ vars.ODDS_DAILY_NEED || '12' }}
@@ -63,7 +63,7 @@ jobs:
       ODDS_REGIONS: us_dfs
       ODDS_RESERVE: "40"
       # Spreads + totals, one ~2-credit call per league a run.
-      ODDS_GAME_LINES: ${{ vars.ODDS_GAME_LINES || 'nba,nhl,mlb,epl,laliga,bundesliga,seriea,ligue1,ucl' }}
+      ODDS_GAME_LINES: ${{ vars.ODDS_GAME_LINES || 'nba,wnba,mlb,nhl,epl,laliga,bundesliga,seriea,ligue1,ucl' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -204,7 +204,7 @@ function ResultRow({ r }) {
 }
 
 // Sports with player projections (backend history/routes.py SUPPORTED).
-const SUPPORTED = ["nfl", "nba", "nhl", "mlb"];
+const SUPPORTED = ["nfl", "nba", "wnba", "mlb", "nhl"];
 
 export default function PastWeeksPage({ league }) {
   const meta = useLeagueMeta(league);
@@ -254,7 +254,7 @@ export default function PastWeeksPage({ league }) {
 
   if (!SUPPORTED.includes(league)) {
     return (<div>{header}<Card><EmptyState icon={History} title="Player sports only"
-              description="Past weeks covers the sports with player projections - NFL, NBA, NHL and MLB." /></Card></div>);
+              description="Past weeks covers the sports with player projections - NFL, NBA, WNBA, MLB and NHL." /></Card></div>);
   }
   if (weeks.isLoading) return <div>{header}<div className="skeleton h-64 rounded-card" /></div>;
   if (!list.length) {
