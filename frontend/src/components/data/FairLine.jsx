@@ -18,7 +18,7 @@ export default function FairLine({ market, fairLine, mean, onUse, isCurrent, sou
   // Game markets (spread/total): "market" = centred on the posted line;
   // "model" = centred on our projection, posted line shown beside it.
   const isMarket = source === "market";
-  const title = isMarket ? "Posted line" : "Our line";
+  const title = isMarket ? "Posted line" : "Projected line";
   return (
     <div className="flex items-end justify-between gap-4 rounded-lg border border-line bg-surface px-4 py-3">
       <div>

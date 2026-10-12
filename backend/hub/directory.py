@@ -360,3 +360,100 @@ def defense_splits(db, league: str, abbr: str) -> List[dict]:
         db.rollback()
         print(f"⚠️  defence splits {abbr}: {type(exc).__name__}: {exc}")
     return out
+
+
+# --- line history: how a player has done against the lines -----------------------------
+
+HISTORY_GAMES = 15
+
+
+def _game_info(db, league: str, gid: int):
+    """(date, "AWY @ HOM") for a game id, or None."""
+    if league == "nfl":
+        from football.models import NFLGame
+        g = db.get(NFLGame, gid)
+        return (g.game_date, f"{g.away_team_abbr} @ {g.home_team_abbr}") if g else None
+    if league == "nba":
+        from basketball.models import Game, Team
+        g = db.get(Game, gid)
+        if g is None:
+            return None
+        abbr = dict(db.query(Team.id, Team.abbreviation).filter(Team.id.in_([g.home_team_id, g.away_team_id])))
+        return g.game_date, f"{abbr.get(g.away_team_id)} @ {abbr.get(g.home_team_id)}"
+    from gamelines.models import LeagueGame, LeagueTeam
+    g = db.get(LeagueGame, gid)
+    if g is None:
+        return None
+    abbr = dict(db.query(LeagueTeam.id, LeagueTeam.abbr).filter(LeagueTeam.id.in_([g.home_team_id, g.away_team_id])))
+    return g.game_date, f"{abbr.get(g.away_team_id)} @ {abbr.get(g.home_team_id)}"
+
+
+def _side(actual, line):
+    if actual is None or line is None:
+        return None
+    return "OVER" if actual > line else "UNDER" if actual < line else "PUSH"
+
+
+def line_history(db, league: str, player_id, market: str, limit: int = HISTORY_GAMES) -> dict:
+    """
+    His recent finished games in one market against the lines: every book's
+    posted line we fetched for that game, and - where no book's line was
+    fetched - our own pre-game line from the projection archive, labelled
+    "projected". Lines are the ones posted BEFORE that game (prop_lines keeps
+    each game's last pre-game fetch); nothing here is reconstructed.
+    """
+    from history.archive import _final_and_lines
+    from history.models import ProjectionSnapshot as S
+    from history.report import _pick
+    from odds import markets as mk
+    from odds.models import PropLine
+
+    pid, mkey = str(player_id), (market or "").upper()
+    posted = {}
+    for r in (db.query(PropLine).filter(PropLine.league == league, PropLine.subject_ref == pid,
+                                        func.upper(PropLine.market) == mkey)):
+        if str(r.game_ref).isdigit():
+            posted.setdefault(int(r.game_ref), {})[r.book] = r.line
+    ours = {}
+    by_game = {}
+    for s in db.query(S).filter(S.league == league, S.player_id == pid, func.upper(S.market) == mkey):
+        by_game.setdefault(s.game_id, []).append(s)
+    for gid, snaps in by_game.items():
+        chosen = _pick(snaps)
+        if chosen is not None:
+            ours[gid] = chosen
+
+    games = []
+    for gid in set(posted) | set(ours):
+        info = _game_info(db, league, gid)
+        if info is None or info[0] is None:
+            continue
+        final, lines = _final_and_lines(db, league, gid)
+        if not final:
+            continue                                   # still to play
+        played, value = lines.get(pid, (False, None))
+        actual = value(market) if played else None
+        snap = ours.get(gid)
+        books = [{"book": b, "book_name": mk.BOOK_NAMES.get(b, b), "line": ln, "result": _side(actual, ln)}
+                 for b, ln in sorted(posted.get(gid, {}).items(),
+                                     key=lambda kv: (mk.BOOK_PREFERENCE.index(kv[0]) if kv[0] in mk.BOOK_PREFERENCE else 99))]
+        projected = None
+        if snap is not None and snap.line is not None:
+            projected = {"line": snap.line, "result": _side(actual, snap.line), "projection": round(snap.projected, 1),
+                         "kind": snap.kind}
+        games.append({"game_id": gid, "date": info[0].isoformat(), "matchup": info[1], "actual": actual,
+                      "dnp": not played, "books": books, "projected_line": projected})
+    games.sort(key=lambda g: g["date"], reverse=True)
+    games = games[:limit]
+
+    summary = {}
+    for g in games:
+        for b in g["books"]:
+            t = summary.setdefault(b["book"], {"book": b["book"], "book_name": b["book_name"], "over": 0, "under": 0, "push": 0})
+            if b["result"]:
+                t[b["result"].lower()] += 1
+        if g["projected_line"] and not g["books"] and g["projected_line"]["result"]:
+            t = summary.setdefault("projected", {"book": "projected", "book_name": "Projected line",
+                                                 "over": 0, "under": 0, "push": 0})
+            t[g["projected_line"]["result"].lower()] += 1
+    return {"league": league, "player_id": pid, "market": mkey, "games": games, "summary": list(summary.values())}

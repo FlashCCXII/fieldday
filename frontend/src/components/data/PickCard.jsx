@@ -67,7 +67,7 @@ export default function PickCard({ pick, className }) {
 
       <ProbabilityBar value={pick.probability} direction={pick.direction} className="mt-2.5" />
       <p className="tnum mt-2 text-2xs text-subtle">
-        {pick.line_book ? `${bookName(pick.line_book)} line · ` : ""}
+        {pick.line_book ? `${bookName(pick.line_book)} line · ` : "Projected line · "}
         Projected {pick.projected} · avg {pick.recent_avg}
       </p>
     </Link>

@@ -75,6 +75,7 @@ def seed(db, client, season: int, log=print) -> dict:
     have = {gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter_by(league=LEAGUE).distinct()}
     data = client.get("/scoreboard", dates=str(season), limit=1000) or {}
     games = boxes = 0
+    seen = set()
     for e in data.get("events") or []:
         comp = (e.get("competitions") or [{}])[0]
         sides = {c.get("homeAway"): c for c in comp.get("competitors") or []}
@@ -98,6 +99,7 @@ def seed(db, client, season: int, log=print) -> dict:
                                 "note": notes[0] if notes else None,
                                 "series": (comp.get("series") or {}).get("summary")})
         games += 1
+        seen.add(str(e["id"]))
         if final and row.id not in have:
             summary = client.get("/summary", event=e["id"])
             if summary:
@@ -105,6 +107,17 @@ def seed(db, client, season: int, log=print) -> dict:
                 boxes += 1
                 if boxes % 25 == 0:
                     db.commit()
+    # ESPN drops "if necessary" playoff games once a series is decided (the
+    # semifinal Game 4s and 5s after a sweep). This call returns the whole
+    # season, so any unplayed game it no longer lists won't be played - mark
+    # it, or it lingers as "upcoming" and the old series shows instead of
+    # the next one (gamelines/engine.is_void).
+    if data.get("events"):
+        from gamelines.models import LeagueGame
+        for stale in (db.query(LeagueGame).filter(LeagueGame.league == LEAGUE, LeagueGame.season == season,
+                                                  LeagueGame.home_score.is_(None))):
+            if stale.ext_id not in seen:
+                stale.extra = {**(stale.extra or {}), "status": "Removed"}
     db.commit()
     log(f"  WNBA {season}: {games} games, {boxes} box scores")
     return {"games": games, "boxscores": boxes}

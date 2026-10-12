@@ -98,6 +98,14 @@ check("DNP not stored, made-attempted split, threes",
       (db.query(LeaguePlayer).filter_by(league="wnba", ext_id="101").count(),
        next(s.stats for s in db.query(main.LeaguePlayerGameStat).filter_by(league="wnba"))["threes"]), (0, 2.0))
 
+# The semifinal ends early: its "if necessary" game drops off ESPN's schedule.
+EVENTS.append(ev("s5", NOW + timedelta(days=2), NY, ATL, 3))
+wnba_seeder.seed(db, FakeESPN(), 2026, log=lambda *_: None)
+EVENTS.pop()
+wnba_seeder.seed(db, FakeESPN(), 2026, log=lambda *_: None)
+check("a playoff game ESPN stopped listing is marked removed (old series doesn't linger)",
+      (db.query(LeagueGame).filter_by(league="wnba", ext_id="s5").one().extra or {}).get("status"), "Removed")
+
 main.app.dependency_overrides[main.get_current_user] = lambda: db.query(User).get(1)
 client = TestClient(main.app)
 sched = client.get("/schedule?league=wnba&days=10").json()

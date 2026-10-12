@@ -52,6 +52,10 @@ def register(app, get_db, get_current_user):
             raise HTTPException(404, "Player not found.")
         return out
 
+    @app.get("/hub/players/{league}/{player_id}/lines")
+    def hub_player_lines(league: str, player_id: str, market: str, db=Depends(get_db)):
+        return directory.line_history(db, _league(league), player_id, market)
+
     @app.get("/hub/teams")
     def hub_teams(league: str, db=Depends(get_db)):
         return directory.list_teams(db, _league(league))

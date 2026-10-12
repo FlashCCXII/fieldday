@@ -35,6 +35,15 @@ export function usePlayerDetail(league, id) {
   });
 }
 
+export function useLineHistory(league, id, market) {
+  return useQuery({
+    enabled: Boolean(league && id && market),
+    queryKey: ["hub", "lines", league, id, market],
+    queryFn: () => api.get(`/hub/players/${league}/${encodeURIComponent(id)}/lines?market=${encodeURIComponent(market)}`),
+    staleTime: 30 * 60 * 1000,
+  });
+}
+
 export function useTeams(league) {
   return useQuery({
     enabled: Boolean(league),

@@ -17,11 +17,11 @@ import PlayerAvatar from "../components/data/PlayerAvatar.jsx";
 import TeamBadge from "../components/data/TeamBadge.jsx";
 import RecentGamesChart from "../components/data/RecentGamesChart.jsx";
 import { InjuryTag } from "./PlayersPage.jsx";
-import { usePlayerDetail } from "../hooks/useHub.js";
+import { useLineHistory, usePlayerDetail } from "../hooks/useHub.js";
 import { usePricedLine } from "../hooks/useProjections.js";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { marketLabel } from "../design/icons.js";
-import { formatStart } from "../utils/games.js";
+import { formatDay, formatStart } from "../utils/games.js";
 import { cn } from "../utils/cn.js";
 import { useEnsureBackTarget } from "../utils/navigation.js";
 
@@ -60,7 +60,7 @@ function Projection({ league, info, detail, market }) {
           <p className="type-stat-lg tnum text-content">{projected ?? "—"}</p>
         </div>
         <div className="rounded-lg border border-line p-3">
-          <p className="text-2xs text-subtle">{posted != null ? `Line (${base.postedLines[0].book_name})` : "Our 50/50 line"}</p>
+          <p className="text-2xs text-subtle">{posted != null ? `Line (${base.postedLines[0].book_name})` : "Projected line"}</p>
           <p className="type-stat-lg tnum text-content">{line ?? "—"}</p>
         </div>
         <div className={cn("rounded-lg border p-3", call ? "border-accent/40 bg-accent/5" : "border-line")}>
@@ -77,6 +77,67 @@ function Projection({ league, info, detail, market }) {
         </div>
       ) : null}
       <RecentGamesChart games={base.data?.recent_games} line={line} />
+    </div>
+  );
+}
+
+const RESULT = { OVER: ["O", "text-positive"], UNDER: ["U", "text-negative"], PUSH: ["P", "text-subtle"] };
+
+/**
+ * His last games in this market against the line each book posted before
+ * that game - or, where no book's line was fetched, our projected line,
+ * labelled as such. Pick a book to read its record.
+ */
+function LineHistory({ league, id, market }) {
+  const q = useLineHistory(league, id, market);
+  const [book, setBook] = useState("");
+  const games = q.data?.games ?? [];
+  const summary = q.data?.summary ?? [];
+  if (q.isLoading) return <div className="skeleton h-32 rounded-card" />;
+  if (!games.length) return <p className="text-sm text-muted">No finished games with a line yet in this market.</p>;
+  const chosen = book || summary[0]?.book || "";
+  const lineFor = (g) => {
+    const b = g.books.find((x) => x.book === chosen) ?? (chosen ? null : g.books[0]);
+    if (b) return { line: b.line, result: b.result, label: b.book_name, projected: false };
+    if (g.projected_line && (chosen === "projected" || !g.books.length))
+      return { line: g.projected_line.line, result: g.projected_line.result, label: "Projected line", projected: true };
+    return null;
+  };
+  const tally = summary.find((t) => t.book === chosen);
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-2xs font-semibold uppercase tracking-wider text-subtle">Against the line, last {games.length} games</p>
+        {summary.length > 1 ? (
+          <select aria-label="Book" value={chosen} onChange={(e) => setBook(e.target.value)}
+                  className="rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content">
+            {summary.map((t) => <option key={t.book} value={t.book}>{t.book_name}</option>)}
+          </select>
+        ) : null}
+      </div>
+      {tally ? (
+        <p className="tnum mb-2 text-sm text-content">
+          Over {tally.over} · Under {tally.under}{tally.push ? ` · Push ${tally.push}` : ""}
+          <span className="ml-1 text-xs text-muted">vs {tally.book_name === "Projected line" ? "our projected line" : tally.book_name}</span>
+        </p>
+      ) : null}
+      <ul className="divide-y divide-line text-sm">
+        {games.map((g) => {
+          const l = lineFor(g);
+          const [mark, tone] = RESULT[l?.result] ?? ["–", "text-subtle"];
+          return (
+            <li key={g.game_id} className="flex items-center gap-3 py-1.5">
+              <span className="tnum w-20 text-xs text-subtle">{formatDay(g.date, true)}</span>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted">{g.matchup}</span>
+              <span className="tnum w-24 text-right text-xs">
+                {l ? (<>{l.line}{l.projected ? <span className="ml-1 text-2xs text-subtle">projected line</span> : null}</>) : "—"}
+              </span>
+              <span className="tnum w-12 text-right font-semibold text-content">{g.dnp ? "DNP" : g.actual ?? "—"}</span>
+              <span className={cn("w-4 text-center text-xs font-bold", tone)}>{g.dnp ? "" : mark}</span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -147,6 +208,7 @@ export default function PlayerPage() {
             </div>
           ) : null}
           {chosen ? <Projection league={league} info={p} detail={d} market={chosen} /> : null}
+          {chosen ? <div className="border-t border-line pt-4"><LineHistory league={league} id={p.id} market={chosen} /></div> : null}
         </Card>
       ) : (
         <Card className="p-4"><p className="type-body">No upcoming game on the schedule.</p></Card>

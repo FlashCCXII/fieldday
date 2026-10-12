@@ -112,6 +112,23 @@ check("team page: schedule, next game, roster",
       (len(td["games"]), td["next_game"]["game_id"], [p["name"] for p in td["roster"]]),
       (11, 900, ["Steady Receiver"]))
 
+# --- line history: posted lines first, our projected line where none was fetched -------------------
+from history.models import ProjectionSnapshot  # noqa: E402
+db.add(PropLine(league="nfl", game_ref="509", subject_ref="wr1", market="RECEIVING_YARDS", book="prizepicks",
+                line=55.5, fetched_at=NOW - timedelta(days=8)))
+db.add(ProjectionSnapshot(league="nfl", game_id=508, player_id="wr1", market="RECEIVING_YARDS", projected=63.0,
+                          line=65.5, line_source="recent", generated_at=datetime.utcnow() - timedelta(days=15), kind="live"))
+db.commit()
+lh = client.get("/hub/players/nfl/wr1/lines?market=RECEIVING_YARDS").json()
+by = {g["game_id"]: g for g in lh["games"]}
+check("posted line graded against the actual", [(b["book_name"], b["line"], b["result"]) for b in by[509]["books"]],
+      [("PrizePicks", 55.5, "OVER")])
+check("no posted line: our projected line, labelled", (by[508]["books"], by[508]["projected_line"]["line"],
+                                                      by[508]["projected_line"]["result"]), ([], 65.5, "UNDER"))
+check("the upcoming game isn't in the history", 900 in by, False)
+check("summary per book", sorted((t["book_name"], t["over"], t["under"]) for t in lh["summary"]),
+      [("PrizePicks", 1, 0), ("Projected line", 0, 1)])
+
 # --- trends -----------------------------------------------------------------------------------------
 tr = client.get("/hub/trends?league=nfl").json()
 wr = next(t for t in tr["items"] if t["player_id"] == "wr1")

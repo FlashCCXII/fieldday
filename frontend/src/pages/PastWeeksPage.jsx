@@ -192,7 +192,7 @@ function ResultRow({ r }) {
       </div>
       <div className="tnum w-12 text-right"><p className="text-2xs text-subtle">Diff</p>{signed(r.diff)}</div>
       <div className="tnum w-28 text-right">
-        <p className="text-2xs text-subtle">{r.line_source?.startsWith("posted") ? "Posted line" : "Line"}</p>
+        <p className="text-2xs text-subtle">{r.line_source?.startsWith("posted") ? "Posted line" : "Projected line"}</p>
         {r.side ? `${r.side === "OVER" ? "O" : "U"} ${fmt(r.line)} · ${Math.round(r.p_side)}%` : "—"}
       </div>
       <div className="w-6">
