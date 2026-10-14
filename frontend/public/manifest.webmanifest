@@ -1,7 +1,7 @@
 {
   "name": "Field Day Sports",
   "short_name": "Field Day",
-  "description": "NFL and NBA prop projections, probabilities and bet tracking.",
+  "description": "Prop projections, probabilities and bet tracking across every major sport.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0E0B0D",

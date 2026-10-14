@@ -108,6 +108,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# The old onrender.com address 301s to the custom domain once CANONICAL_HOST is set.
+from core import canonical_host  # noqa: E402
+canonical_host.install(app)
+
 # --- League-generic game lines (CFB; later EPL/UCL, MLB game lines) ---------
 # Routes under /leagues/{league}/..., served only for live (or previewed)
 # leagues stored in the generic tables. Registered here, well before the SPA
