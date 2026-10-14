@@ -114,8 +114,9 @@ NFL_COMPOSITE_STATS = {
     #   0.1 / rushing + receiving yard, 0.5 / reception, 6 / rush or rec TD,
     #   0.04 / passing yard, 4 / passing TD, -2 / interception.
     # Fumbles lost are usually -2 as well, included here for completeness.
-    # PrizePicks' NFL Fantasy Score - what users compare against (full PPR:
-    # 1 per catch; interceptions and fumbles lost -1). Two-point conversions
+    # Full-point PPR - the default fantasy market. Same scoring as the DFS
+    # apps' fantasy score (1 per catch; interceptions and fumbles lost -1),
+    # so the numbers line up with theirs. Two-point conversions
     # (+2) aren't in the box scores we store, so a game with one reads 2 low.
     "FANTASY_SCORE": {
         "rushing_yards": 0.1,

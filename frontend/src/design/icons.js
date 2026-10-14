@@ -135,7 +135,7 @@ export function marketLabel(prop) {
                     "shots on goal": "Shots on goal", "power play goals": "Power-play goals",
                     "power play points": "Power-play points", "time on ice": "Time on ice (min)",
                     "faceoffs won": "Faceoffs won", "goals against": "Goals allowed", saves: "Goalie saves",
-                    "fantasy score": "Fantasy score (PrizePicks)", "hitter fantasy": "Hitter fantasy score",
+                    "fantasy score": "Fantasy (PPR)", "hitter fantasy": "Hitter fantasy score",
                     "pitcher fantasy": "Pitcher fantasy score",
                     "earned runs": "Earned runs allowed", "batters faced": "Batters faced",
                     "pitches thrown": "Pitches thrown", "pitcher strikes": "Strikes thrown",
