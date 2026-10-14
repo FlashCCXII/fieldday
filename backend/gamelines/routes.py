@@ -97,11 +97,25 @@ def player_summary(league: str, player_id: int, game_id: int, db: Session = Depe
     g, p = _game(db, lg, game_id), _player(db, lg, player_id)
     opp = _opponent(g, p.team_id)
     out = {}
-    for m in props.markets_for(lg, p.position):
+    # Every offered market (defaults and "+ Add stat" ones), so an added
+    # tile has its number.
+    for m in props.markets_for(lg, p.position, include_extra=True):
         r = props.project(db, lg, p.id, m, opp)
         if r is not None:
             out[m] = round(r["mean"], 2 if r["mean"] < 3 else 1)
     return out
+
+
+@router.get("/leagues/{league}/players/{player_id}/markets")
+def player_markets(league: str, player_id: int, db: Session = Depends(_db)):
+    """Every market offered for his position (gamelines/props.py), flagged
+    `default` when it's on the overlay already - the rest are "+ Add stat".
+    Same shape as /nfl/players/{id}/markets."""
+    from gamelines import props
+    lg = _league(league)
+    p = _player(db, lg, player_id)
+    defaults = set(props.markets_for(lg, p.position))
+    return [{"market": m, "default": m in defaults} for m in props.markets_for(lg, p.position, include_extra=True)]
 
 
 @router.post("/leagues/{league}/players/{player_id}/price")

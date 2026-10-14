@@ -45,10 +45,12 @@ def _placeholder(t: dict) -> bool:
     return not team.get("abbreviation") or bool(_PLACEHOLDER.search(team.get("name") or ""))
 
 
-def seed(db, client, start: date, end: date, log=print) -> dict:
+def seed(db, client, start: date, end: date, log=print, restat: bool = False) -> dict:
     from gamelines.models import LeagueGame
+    from database.nhl_seeder import _current_stats
     cache = Cache(db, LEAGUE)
-    have = {gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter_by(league=LEAGUE).distinct()}
+    have = ({gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter_by(league=LEAGUE).distinct()}
+            if not restat else _current_stats(db, LEAGUE, src.STATS_VERSION))
     games = boxes = 0
     d = start
     while d <= end:
@@ -150,7 +152,7 @@ def main(argv=None):
         if args.season or args.full:
             now = today.year
             for s in ([args.season] if args.season else range(now - SEASONS_BACK, now + 1)):
-                seed(db, client, date(s, 3, 15), min(date(s, 11, 10), today + timedelta(days=10)))
+                seed(db, client, date(s, 3, 15), min(date(s, 11, 10), today + timedelta(days=10)), restat=True)
         else:
             seed(db, client, today - timedelta(days=10), today + timedelta(days=10))
         refresh_rosters(db, client, today)

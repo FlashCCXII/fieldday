@@ -114,6 +114,20 @@ NFL_COMPOSITE_STATS = {
     #   0.1 / rushing + receiving yard, 0.5 / reception, 6 / rush or rec TD,
     #   0.04 / passing yard, 4 / passing TD, -2 / interception.
     # Fumbles lost are usually -2 as well, included here for completeness.
+    # PrizePicks' NFL Fantasy Score - what users compare against (full PPR:
+    # 1 per catch; interceptions and fumbles lost -1). Two-point conversions
+    # (+2) aren't in the box scores we store, so a game with one reads 2 low.
+    "FANTASY_SCORE": {
+        "rushing_yards": 0.1,
+        "receiving_yards": 0.1,
+        "receptions": 1.0,
+        "rushing_tds": 6.0,
+        "receiving_tds": 6.0,
+        "passing_yards": 0.04,
+        "passing_tds": 4.0,
+        "interceptions": -1.0,
+        "fumbles_lost": -1.0,
+    },
     "FANTASY_HALF_PPR": {
         "rushing_yards": 0.1,
         "receiving_yards": 0.1,
@@ -177,25 +191,25 @@ NFL_PROPS_BY_POSITION = {
         "RUSHING_ATTEMPTS", "RUSHING_TDS",
         # Pass + rush yards is a real QB market; anytime TD counts only the
         # rushing ones, which is why a pocket passer will show near the floor.
-        "PASS_RUSH_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
+        "PASS_RUSH_YARDS", "ANYTIME_TD", "FANTASY_SCORE",
     ],
     "RB": [
         "RUSHING_YARDS", "RUSHING_ATTEMPTS", "YARDS_PER_CARRY", "RUSHING_TDS", "LONGEST_RUSH",
         "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
         "FUMBLES_LOST",
-        "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
+        "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_SCORE",
     ],
     "WR": [
         "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
         "LONGEST_RECEPTION",
         # Receivers take the occasional end-around, so rush+rec is offered -
         # RUSHING_YARDS alone still isn't, being too rare to price on its own.
-        "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
+        "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_SCORE",
     ],
     "TE": [
         "TARGETS", "RECEPTIONS", "RECEIVING_YARDS", "RECEIVING_TDS",
         "LONGEST_RECEPTION",
-        "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_HALF_PPR",
+        "RUSH_REC_YARDS", "ANYTIME_TD", "FANTASY_SCORE",
     ],
     "K": [
         "FIELD_GOALS_MADE", "FIELD_GOALS_ATTEMPTED", "EXTRA_POINTS_MADE",

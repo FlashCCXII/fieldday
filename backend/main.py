@@ -2106,7 +2106,8 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
                 gap = (mean - line) / sd
                 if abs(gap) < TOP_PICK_MIN_GAP_SDS:
                     continue
-                direction, probability = top_picks.favoured_side(gl_props.nb_over(mean, p["var"], line))
+                direction, probability = top_picks.favoured_side(
+                    gl_props.over_prob(gl_props.market(league, prop), mean, p["var"], line))
                 probability = round(probability)
                 if (direction == "OVER") != (mean > line):
                     continue

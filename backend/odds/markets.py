@@ -51,6 +51,9 @@ ODDS_MARKETS = {
         "SHOTS_ON_GOAL": "player_shots_on_goal",
         "BLOCKED_SHOTS": "player_blocked_shots",
         "SAVES": "player_total_saves",
+        "POWER_PLAY_POINTS": "player_power_play_points",
+        "FACEOFFS_WON": "player_faceoffs_won",
+        "TIME_ON_ICE": "player_time_on_ice",
     },
     "mlb": {
         "HITS": "batter_hits",
@@ -67,6 +70,9 @@ ODDS_MARKETS = {
         "EARNED_RUNS": "pitcher_earned_runs",
         "HITS_ALLOWED": "pitcher_hits_allowed",
         "WALKS_ALLOWED": "pitcher_walks",
+        "SINGLES": "batter_singles",
+        "DOUBLES": "batter_doubles",
+        "HITTER_FANTASY": "batter_fantasy_score",
     },
 }
 

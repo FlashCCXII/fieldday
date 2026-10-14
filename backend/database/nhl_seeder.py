@@ -4,7 +4,8 @@ Seed NHL teams, games, player box scores and current rosters from the NHL's
 public web API (gamelines/nhl_source.py) into the league-generic tables.
 
   python database/nhl_seeder.py            this season: new results + the next 2 weeks (daily job)
-  python database/nhl_seeder.py --full     last season and this one, every game
+  python database/nhl_seeder.py --full     last season and this one, every game (and re-reads
+                                           box scores stored before the current stat format)
   python database/nhl_seeder.py --season 2024
 
 Resumable: a finished game whose box score is already stored is skipped, so
@@ -54,7 +55,8 @@ def store_schedule_game(cache: Cache, g: dict):
         away_score=g["awayTeam"].get("score") if final else None, completed=final)
 
 
-def store_boxscore(db, cache: Cache, game: LeagueGame, box: dict) -> int:
+def store_boxscore(db, cache: Cache, game: LeagueGame, box: dict, pbp: dict = None) -> int:
+    counts = src.pbp_counts(pbp or {})
     last = (box.get("gameOutcome") or {}).get("lastPeriodType") or "REG"
     hs, as_ = box["homeTeam"].get("score"), box["awayTeam"].get("score")
     game.home_score, game.away_score, game.completed = hs, as_, True
@@ -80,7 +82,7 @@ def store_boxscore(db, cache: Cache, game: LeagueGame, box: dict) -> int:
                 goalie = grp == "goalies"
                 cache.stat(game.id, player.id, team_id=team_id, usage=round(toi, 2),
                            starter=bool(p.get("starter")) if goalie else None,
-                           stats=src.goalie_stats(p) if goalie else src.skater_stats(p))
+                           stats=src.goalie_stats(p) if goalie else src.skater_stats(p, counts.get(p["playerId"])))
                 n += 1
     return n
 
@@ -108,9 +110,20 @@ def refresh_rosters(db, client, cache: Cache, log=print):
         detach_unrostered(db, "nhl", rostered, log)
 
 
-def seed(db, client, start: date, end: date, log=print) -> dict:
+def _current_stats(db, league, version) -> set:
+    """Games whose stored stat lines are at `version` (a --full run re-reads the rest)."""
+    from sqlalchemy import String, cast
+    old = {gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter(
+        LeaguePlayerGameStat.league == league,
+        ~cast(LeaguePlayerGameStat.stats, String).like(f'%"_v": {version}%')).distinct()}
+    have = {gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter_by(league=league).distinct()}
+    return have - old
+
+
+def seed(db, client, start: date, end: date, log=print, restat: bool = False) -> dict:
     cache = Cache(db, LEAGUE)
-    have_stats = {gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter_by(league=LEAGUE).distinct()}
+    have_stats = ({gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter_by(league=LEAGUE).distinct()}
+                  if not restat else _current_stats(db, LEAGUE, src.STATS_VERSION))
     day, games, boxes = start, 0, 0
     while day <= end:
         sched = client.get(f"/v1/schedule/{day.isoformat()}")
@@ -122,7 +135,11 @@ def seed(db, client, start: date, end: date, log=print) -> dict:
                 games += 1
                 if g.get("gameState") in src.FINAL_STATES and row.id not in have_stats:
                     box = client.get(f"/v1/gamecenter/{g['id']}/boxscore")
-                    store_boxscore(db, cache, row, box)
+                    try:
+                        pbp = client.get(f"/v1/gamecenter/{g['id']}/play-by-play")
+                    except Exception:  # noqa: BLE001 - faceoffs / PP points just stay 0
+                        pbp = None
+                    store_boxscore(db, cache, row, box, pbp)
                     boxes += 1
         db.commit()
         day += timedelta(days=7)
@@ -144,7 +161,7 @@ def main(argv=None):
             seasons = [args.season] if args.season else list(range(now - SEASONS_BACK, now + 1))
             for s in seasons:
                 end = min(date(s + 1, 6, 30), today + timedelta(days=14))
-                seed(db, client, date(s, 9, 25), end)
+                seed(db, client, date(s, 9, 25), end, restat=True)
         else:
             # Daily: the last 10 days (late results, corrections) and two weeks ahead.
             seed(db, client, today - timedelta(days=10), today + timedelta(days=14))

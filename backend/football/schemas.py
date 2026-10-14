@@ -153,6 +153,7 @@ class NFLPlayerProjectionSummary(BaseModel):
     PASS_RUSH_YARDS: Optional[float] = None
     KICKING_POINTS: Optional[float] = None
     FANTASY_HALF_PPR: Optional[float] = None
+    FANTASY_SCORE: Optional[float] = None
     # For a yes/no market this carries the EXPECTED touchdown count, not a
     # probability - the probability lives in the detail response's likelihood.
     ANYTIME_TD: Optional[float] = None

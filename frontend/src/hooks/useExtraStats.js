@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../services/api.js";
+import { useLeagueMeta } from "./useLeagues.js";
 
 const key = (pid) => `fieldday.extraStats.${pid}`;
 
@@ -18,11 +19,16 @@ function read(pid) {
 }
 
 export function useExtraStats(league, playerId, enabled) {
-  const on = Boolean(enabled && league === "nfl" && playerId != null);
+  // NFL: markets he's recorded. NHL / MLB / WNBA: every market offered for
+  // his position (backend gamelines/routes.player_markets) - same shape.
+  const { isGameLines } = useLeagueMeta(league);
+  const on = Boolean(enabled && (league === "nfl" || isGameLines) && playerId != null);
   const { data } = useQuery({
     enabled: on,
-    queryKey: ["player-markets", playerId],
-    queryFn: () => api.get(`/nfl/players/${encodeURIComponent(playerId)}/markets`),
+    queryKey: ["player-markets", league, playerId],
+    queryFn: () => api.get(league === "nfl"
+      ? `/nfl/players/${encodeURIComponent(playerId)}/markets`
+      : `/leagues/${league}/players/${encodeURIComponent(playerId)}/markets`),
     staleTime: 30 * 60 * 1000,
   });
   // Keyed by player: the panel stays mounted while the player changes.

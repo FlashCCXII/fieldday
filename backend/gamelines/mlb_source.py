@@ -33,8 +33,12 @@ COLORS = {
 }
 
 BAT_KEYS = ("hits", "homeRuns", "rbi", "runs", "totalBases", "strikeOuts", "baseOnBalls", "stolenBases",
-            "doubles", "triples", "plateAppearances")
-PITCH_KEYS = ("strikeOuts", "outs", "earnedRuns", "hits", "baseOnBalls", "battersFaced", "homeRuns")
+            "doubles", "triples", "plateAppearances", "hitByPitch", "atBats")
+PITCH_KEYS = ("strikeOuts", "outs", "earnedRuns", "hits", "baseOnBalls", "battersFaced", "homeRuns",
+              "pitchesThrown", "strikes", "balls", "wins")
+# Bumped when a stat line gains keys; the seeder's --full run re-reads box
+# scores whose stored lines are older (database/mlb_seeder.py).
+STATS_VERSION = 2
 
 
 class MLBClient:
@@ -67,4 +71,8 @@ def player_line(entry: dict):
         out.update({f"p_{k}": pit.get(k, 0) or 0 for k in PITCH_KEYS})
         usage += pit.get("battersFaced") or 0
         starter = bool(pit.get("gamesStarted"))
+        # Quality start: a start of 6+ innings with 3 or fewer earned runs.
+        out["p_qualityStart"] = int(starter and (pit.get("outs") or 0) >= 18 and (pit.get("earnedRuns") or 0) <= 3)
+    if out:
+        out["_v"] = STATS_VERSION
     return (out, usage, starter) if out else None

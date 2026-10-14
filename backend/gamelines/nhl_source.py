@@ -75,9 +75,55 @@ def team_info(t: dict) -> dict:
             "color": COLORS.get(abbr), "logo_url": t.get("logo")}
 
 
-def skater_stats(p: dict) -> dict:
+STATS_VERSION = 2     # see database/nhl_seeder.py: --full re-reads older lines
+
+
+def skater_stats(p: dict, extra: dict = None) -> dict:
     keys = ("goals", "assists", "points", "sog", "hits", "blockedShots", "powerPlayGoals", "pim", "plusMinus")
-    return {k: p.get(k, 0) or 0 for k in keys}
+    out = {k: p.get(k, 0) or 0 for k in keys}
+    out["toiMin"] = round(toi_minutes(p.get("toi")), 2)
+    # Faceoffs won and power-play points aren't in the box score - they come
+    # from the play-by-play (pbp_counts), keyed by player.
+    extra = extra or {}
+    out["faceoffsWon"] = extra.get("faceoffsWon", 0)
+    out["powerPlayPoints"] = extra.get("powerPlayPoints", 0)
+    out["_v"] = STATS_VERSION
+    return out
+
+
+def pbp_counts(pbp: dict) -> dict:
+    """
+    {playerId: {"faceoffsWon": n, "powerPlayPoints": n}} from
+    /v1/gamecenter/{id}/play-by-play (shape checked 13 Oct 2026):
+      faceoff  details.winningPlayerId
+      goal     details.scoringPlayerId / assist1PlayerId / assist2PlayerId,
+               eventOwnerTeamId, situationCode "AGAS HSHG" digits:
+               away goalie (1/0), away skaters, home skaters, home goalie.
+    A power-play point is a goal or assist with the scoring side having more
+    skaters on the ice while its own goalie is in net (an empty-net extra
+    attacker isn't a power play).
+    """
+    home_id = (pbp.get("homeTeam") or {}).get("id")
+    out = {}
+
+    def bump(pid, key):
+        if pid:
+            out.setdefault(pid, {"faceoffsWon": 0, "powerPlayPoints": 0})[key] += 1
+    for play in pbp.get("plays") or []:
+        kind, d = play.get("typeDescKey"), play.get("details") or {}
+        if kind == "faceoff":
+            bump(d.get("winningPlayerId"), "faceoffsWon")
+        elif kind == "goal":
+            code = str(play.get("situationCode") or "")
+            if len(code) != 4 or not code.isdigit():
+                continue
+            away_g, away_s, home_s, home_g = (int(c) for c in code)
+            home_scored = d.get("eventOwnerTeamId") == home_id
+            own_g, own_s, opp_s = (home_g, home_s, away_s) if home_scored else (away_g, away_s, home_s)
+            if own_g == 1 and own_s > opp_s:
+                for k in ("scoringPlayerId", "assist1PlayerId", "assist2PlayerId"):
+                    bump(d.get(k), "powerPlayPoints")
+    return out
 
 
 def goalie_stats(p: dict) -> dict:

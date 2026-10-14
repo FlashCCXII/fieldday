@@ -103,7 +103,7 @@ const STAT_ICONS = {
   LONGEST_RECEPTION: MoveRight,
   // NFL composites and scoring
   RUSH_REC_YARDS: Footprints, PASS_RUSH_YARDS: Send, ANYTIME_TD: Flag,
-  FANTASY_HALF_PPR: Sparkles, FUMBLES_LOST: RotateCcw,
+  FANTASY_HALF_PPR: Sparkles, FANTASY_SCORE: Sparkles, FUMBLES_LOST: RotateCcw,
   // Kicking
   FIELD_GOALS_MADE: Goal, FIELD_GOALS_ATTEMPTED: Goal, EXTRA_POINTS_MADE: Goal,
   KICKING_POINTS: Goal,
@@ -132,7 +132,15 @@ export function marketLabel(prop) {
                     btts: "Both teams score", rbis: "RBIs", "hits runs rbis": "Hits + runs + RBIs",
                     "batter walks": "Walks", "batter strikeouts": "Strikeouts (batting)",
                     "pitcher strikeouts": "Strikeouts", "pitcher outs": "Outs recorded",
-                    "shots on goal": "Shots on goal", "power play goals": "Power-play goals" };
+                    "shots on goal": "Shots on goal", "power play goals": "Power-play goals",
+                    "power play points": "Power-play points", "time on ice": "Time on ice (min)",
+                    "faceoffs won": "Faceoffs won", "goals against": "Goals allowed", saves: "Goalie saves",
+                    "fantasy score": "Fantasy score (PrizePicks)", "hitter fantasy": "Hitter fantasy score",
+                    "pitcher fantasy": "Pitcher fantasy score",
+                    "earned runs": "Earned runs allowed", "batters faced": "Batters faced",
+                    "pitches thrown": "Pitches thrown", "pitcher strikes": "Strikes thrown",
+                    "pitcher balls": "Balls thrown", "plate appearances": "Plate appearances",
+                    "walks allowed": "Walks allowed", "hits allowed": "Hits allowed" };
   if (special[s]) return special[s];
   return s.charAt(0).toUpperCase() + s.slice(1);
 }

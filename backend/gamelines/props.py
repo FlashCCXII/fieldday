@@ -38,15 +38,26 @@ OPP_SHRINK = 10.0
 OPP_CAP = 0.15
 
 # group: who the market applies to. stats: {stat key: weight}.
+# extra: offered but not shown by default ("+ Add stat" on the overlay).
+# dist "normal": continuous or signed values (minutes, fantasy scores), priced
+# from a normal curve with the player's own spread rather than a count model.
+#
+# Fantasy scores use PrizePicks' scoring, which is what people compare to:
+#   hitter   1B 3, 2B 5, 3B 8, HR 10, R 2, RBI 2, BB 2, HBP 2, SB 5
+#            (as box-score keys: singles = hits - 2B - 3B - HR)
+#   pitcher  W 6, quality start 4, ER -3, K 3, out 1
 MARKETS: Dict[str, Dict[str, dict]] = {
     "nhl": {
+        "SHOTS_ON_GOAL": {"group": "skater", "stats": {"sog": 1}},
+        "POINTS": {"group": "skater", "stats": {"points": 1}},
         "GOALS": {"group": "skater", "stats": {"goals": 1}},
         "ASSISTS": {"group": "skater", "stats": {"assists": 1}},
-        "POINTS": {"group": "skater", "stats": {"points": 1}},
-        "SHOTS_ON_GOAL": {"group": "skater", "stats": {"sog": 1}},
         "BLOCKED_SHOTS": {"group": "skater", "stats": {"blockedShots": 1}},
         "HITS": {"group": "skater", "stats": {"hits": 1}},
-        "POWER_PLAY_GOALS": {"group": "skater", "stats": {"powerPlayGoals": 1}},
+        "TIME_ON_ICE": {"group": "skater", "stats": {"toiMin": 1}, "dist": "normal", "extra": True},
+        "FACEOFFS_WON": {"group": "skater", "stats": {"faceoffsWon": 1}, "extra": True},
+        "POWER_PLAY_POINTS": {"group": "skater", "stats": {"powerPlayPoints": 1}, "extra": True},
+        "POWER_PLAY_GOALS": {"group": "skater", "stats": {"powerPlayGoals": 1}, "extra": True},
         "SAVES": {"group": "goalie", "stats": {"saves": 1}},
         "GOALS_AGAINST": {"group": "goalie", "stats": {"goalsAgainst": 1}},
     },
@@ -61,20 +72,32 @@ MARKETS: Dict[str, Dict[str, dict]] = {
         "TURNOVERS": {"group": "player", "stats": {"turnovers": 1}},
     },
     "mlb": {
+        "HITTER_FANTASY": {"group": "batter", "dist": "normal",
+                           "stats": {"hits": 3, "doubles": 2, "triples": 5, "homeRuns": 7, "runs": 2, "rbi": 2,
+                                     "baseOnBalls": 2, "hitByPitch": 2, "stolenBases": 5}},
         "HITS": {"group": "batter", "stats": {"hits": 1}},
         "TOTAL_BASES": {"group": "batter", "stats": {"totalBases": 1}},
+        "HITS_RUNS_RBIS": {"group": "batter", "stats": {"hits": 1, "runs": 1, "rbi": 1}},
         "HOME_RUNS": {"group": "batter", "stats": {"homeRuns": 1}},
         "RBIS": {"group": "batter", "stats": {"rbi": 1}},
         "RUNS": {"group": "batter", "stats": {"runs": 1}},
-        "HITS_RUNS_RBIS": {"group": "batter", "stats": {"hits": 1, "runs": 1, "rbi": 1}},
-        "STOLEN_BASES": {"group": "batter", "stats": {"stolenBases": 1}},
-        "BATTER_WALKS": {"group": "batter", "stats": {"baseOnBalls": 1}},
         "BATTER_STRIKEOUTS": {"group": "batter", "stats": {"strikeOuts": 1}},
+        "SINGLES": {"group": "batter", "stats": {"hits": 1, "doubles": -1, "triples": -1, "homeRuns": -1}, "extra": True},
+        "DOUBLES": {"group": "batter", "stats": {"doubles": 1}, "extra": True},
+        "PLATE_APPEARANCES": {"group": "batter", "stats": {"plateAppearances": 1}, "extra": True},
+        "BATTER_WALKS": {"group": "batter", "stats": {"baseOnBalls": 1}, "extra": True},
+        "STOLEN_BASES": {"group": "batter", "stats": {"stolenBases": 1}, "extra": True},
         "PITCHER_STRIKEOUTS": {"group": "pitcher", "stats": {"p_strikeOuts": 1}},
+        "PITCHER_FANTASY": {"group": "pitcher", "dist": "normal",
+                            "stats": {"p_wins": 6, "p_qualityStart": 4, "p_earnedRuns": -3, "p_strikeOuts": 3, "p_outs": 1}},
         "PITCHER_OUTS": {"group": "pitcher", "stats": {"p_outs": 1}},
-        "EARNED_RUNS": {"group": "pitcher", "stats": {"p_earnedRuns": 1}},
         "HITS_ALLOWED": {"group": "pitcher", "stats": {"p_hits": 1}},
-        "WALKS_ALLOWED": {"group": "pitcher", "stats": {"p_baseOnBalls": 1}},
+        "EARNED_RUNS": {"group": "pitcher", "stats": {"p_earnedRuns": 1}},
+        "BATTERS_FACED": {"group": "pitcher", "stats": {"p_battersFaced": 1}},
+        "WALKS_ALLOWED": {"group": "pitcher", "stats": {"p_baseOnBalls": 1}, "extra": True},
+        "PITCHES_THROWN": {"group": "pitcher", "stats": {"p_pitchesThrown": 1}, "extra": True},
+        "PITCHER_STRIKES": {"group": "pitcher", "stats": {"p_strikes": 1}, "extra": True},
+        "PITCHER_BALLS": {"group": "pitcher", "stats": {"p_balls": 1}, "extra": True},
     },
 }
 
@@ -105,9 +128,20 @@ def group_of(league: str, position: Optional[str]) -> List[str]:
     return []
 
 
-def markets_for(league: str, position: Optional[str]) -> List[str]:
+def markets_for(league: str, position: Optional[str], include_extra: bool = False) -> List[str]:
+    """Markets for his position - the default set, or every one offered."""
     groups = group_of(league, position)
-    return [k for k, m in MARKETS.get(league, {}).items() if m["group"] in groups]
+    return [k for k, m in MARKETS.get(league, {}).items()
+            if m["group"] in groups and (include_extra or not m.get("extra"))]
+
+
+def over_prob(spec: Optional[dict], mean: float, var: float, line: float) -> float:
+    """P(value > line): a count model for counts, a normal for continuous / signed markets."""
+    if spec and spec.get("dist") == "normal":
+        from statistics import NormalDist
+        sd = math.sqrt(max(var, (0.12 * abs(mean)) ** 2, 0.25))
+        return 1 - NormalDist(mean, sd).cdf(line)
+    return nb_over(mean, var, line)
 
 
 # --- counts -------------------------------------------------------------------
@@ -139,7 +173,7 @@ def nb_over(mean: float, var: float, line: float) -> float:
     return max(0.0, min(1.0, 1 - cum))
 
 
-def ladder(mean: float, var: float):
+def ladder(mean: float, var: float, spec: Optional[dict] = None):
     sd = math.sqrt(max(var, mean, 1e-9))
     lo = max(0.5, math.floor(mean - 3 * sd) + 0.5)
     hi = max(lo + 2, math.ceil(mean + 3 * sd) + 0.5)
@@ -148,7 +182,7 @@ def ladder(mean: float, var: float):
     while x <= hi and len(lines) < 40:
         lines.append(x)
         x += 1.0
-    probs = [nb_over(mean, var, ln) for ln in lines]
+    probs = [over_prob(spec, mean, var, ln) for ln in lines]
     best = min(range(len(lines)), key=lambda i: (abs(probs[i] - 0.5), lines[i]))
     return {"fair_line": lines[best], "fair_p_over": round(probs[best], 3), "start": lines[0], "step": 1.0,
             "over_pct": [as_likelihood(p)["percentage"] for p in probs],
@@ -248,8 +282,9 @@ def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Option
             factor = 1 + (raw - 1) * n / (n + OPP_SHRINK)
             factor = min(1 + OPP_CAP, max(1 - OPP_CAP, factor))
             opp_note = f"opponent allows {raw:.0%} of the league average"
-    mean = max(0.0, mean * factor)
-    var = max(var * factor * factor, mean)
+    mean = mean * factor if spec.get("dist") == "normal" else max(0.0, mean * factor)
+    # Counts: at least Poisson spread. Continuous markets keep their own.
+    var = var * factor * factor if spec.get("dist") == "normal" else max(var * factor * factor, mean)
     from gamelines.models import LeagueTeam
     abbr = dict(db.query(LeagueTeam.id, LeagueTeam.abbr).filter(LeagueTeam.league == league).all())
     strip = []
@@ -278,10 +313,11 @@ def price(db, league: str, player_id: int, mkey: str, opponent_team_id: Optional
     if p is None:
         return None
     mean, var = p["mean"], p["var"]
-    lad = ladder(mean, var)
+    spec = market(league, mkey)
+    lad = ladder(mean, var, spec)
     likelihood = None
     if line is not None and direction is not None:
-        po = nb_over(mean, var, float(line))
+        po = over_prob(spec, mean, var, float(line))
         likelihood = as_likelihood(po if str(direction).upper() == "OVER" else 1 - po)
     sd = math.sqrt(max(var, 0.0))
     return {
