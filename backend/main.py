@@ -78,6 +78,10 @@ from football.schemas import (
     NFLPlayerBase, NFLTeamBase, NFLPlayerProjectionResponse, NFLTeamProjectionResponse, NFLPlayerProjectionSummary, NFLTeamProjectionSummary
 )
 
+# Error reporting: Sentry when SENTRY_DSN is set (before the app, so it hooks FastAPI).
+from core import monitoring  # noqa: E402
+monitoring.init()
+
 # FastAPI app
 app = FastAPI(
     title="Field Day Sports API",
@@ -200,14 +204,18 @@ def read_root():
     return {"message": "Welcome to the Field Day Sports API"}
 
 # --- Health Check (used by Render, see DEPLOYMENT.md) ---
+# 503 when the database is unreachable, so the uptime monitor (and Render)
+# see an outage instead of a 200 that says "error" in its body. The
+# exception's text isn't echoed: it can carry the connection host.
 @app.get("/health")
 def health_check(db: Session = Depends(get_db)):
+    from fastapi.responses import JSONResponse
     try:
         db.execute(text("SELECT 1"))
-        db_status = "ok"
-    except Exception as e:
-        db_status = f"error: {e}"
-    return {"status": "ok", "database": db_status}
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️  health: database unreachable: {type(e).__name__}")
+        return JSONResponse({"status": "error", "database": "unreachable"}, status_code=503)
+    return {"status": "ok", "database": "ok"}
 
 # /debug/auth was removed (Sept 2026 audit, 0.1). It exposed the token
 # verification path - including the unsigned-decode fallback - to the public

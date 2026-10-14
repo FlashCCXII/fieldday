@@ -15,6 +15,8 @@ python-dotenv
 boto3
 nfl_data_py==0.3.3
 firebase-admin
+# Error reporting; only active when SENTRY_DSN is set (core/monitoring.py).
+sentry-sdk[fastapi]>=2,<3
 # zoneinfo's timezone data; slim images may not ship /usr/share/zoneinfo.
 tzdata
 

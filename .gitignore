@@ -29,3 +29,8 @@ backend/basketball/data/
 # --- Stray files that were previously committed ---
 backend/.zshrc
 last_run_date.txt
+
+# --- Bet / database backups: user data, never committed ---
+*bets_backup*
+*.dump
+backend/*.sql
