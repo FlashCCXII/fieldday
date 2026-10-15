@@ -9,7 +9,7 @@ under test here.
 import os
 import sys
 import types
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 os.environ["DATABASE_URL"] = "sqlite:////tmp/fieldday_apitest.db"
 BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,7 +32,7 @@ db = SessionLocal()
 
 TODAY = date.today()
 db.add_all([
-    User(id=1, email="t@example.com"),
+    User(id=1, email="t@example.com", age_confirmed_at=datetime(2026, 1, 1)),
     Team(id=12, full_name="Los Angeles Lakers", abbreviation="LAL"),
     Team(id=17, full_name="Boston Celtics", abbreviation="BOS"),
     NFLTeam(id=12, team_abbr="HOU", team_name="Texans"),

@@ -51,6 +51,9 @@ class User(Base):
     avatar = Column(LargeBinary, nullable=True)
     avatar_type = Column(String, nullable=True)
     avatar_version = Column(Integer, nullable=False, default=0, server_default="0")
+    # When the user confirmed they are 21 or older (launch step 5; core/age.py).
+    # NULL = not yet; bet tracking asks first. A self-attestation, not a check.
+    age_confirmed_at = Column(DateTime(timezone=True), nullable=True)
     bets = relationship("Bet", back_populates="user")
 
 

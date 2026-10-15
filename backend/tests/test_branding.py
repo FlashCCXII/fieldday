@@ -15,7 +15,7 @@ screen with nothing else to stop it.
 import os
 import sys
 import types
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 os.environ["DATABASE_URL"] = "sqlite:////tmp/fieldday_brandtest.db"
 os.environ.pop("SHOW_TEAM_LOGOS", None)
@@ -56,7 +56,7 @@ Base.metadata.create_all(engine)
 db = SessionLocal()
 T = date.today()
 db.add_all([
-    User(id=1, email="t@example.com"),
+    User(id=1, email="t@example.com", age_confirmed_at=datetime(2026, 1, 1)),
     NFLTeam(id=1, team_abbr="KC", team_name="Chiefs", team_color="#E31837",
             team_color2="#FFB81C", team_logo_espn="https://a.espncdn.com/i/teamlogos/nfl/500/kc.png"),
     NFLTeam(id=2, team_abbr="DEN", team_name="Broncos", team_color="#FB4F14"),

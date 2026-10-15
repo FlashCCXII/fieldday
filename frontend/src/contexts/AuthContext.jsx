@@ -8,6 +8,8 @@
 // guaranteed it. One provider, one listener, one state.
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "../services/api.js";
 import {
   login as loginAPI,
   register as registerAPI,
@@ -22,6 +24,7 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(null);
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     const unsubscribe = onAuthStateChange((authData) => {
@@ -44,11 +47,23 @@ export function AuthProvider({ children }) {
       loading,
       isAuthenticated: !!token,
       login: async (email, password) => (await loginAPI(email, password)).user,
-      signup: async (email, password) => (await registerAPI(email, password)).user,
+      // The sign-up form's age box is recorded with the new account. If that
+      // request fails, AgeGate asks again - nothing is assumed.
+      signup: async (email, password, { ageConfirmed = false } = {}) => {
+        const result = await registerAPI(email, password);
+        if (ageConfirmed) {
+          try {
+            await api.post("/me/age-confirmation", { confirmed: true }, result.token);
+          } finally {
+            queryClient.invalidateQueries({ queryKey: ["social"] });
+          }
+        }
+        return result.user;
+      },
       googleSignIn: async () => (await signInWithGoogle()).user,
       logout: () => logoutAPI(),
     }),
-    [token, user, loading]
+    [token, user, loading, queryClient]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

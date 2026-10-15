@@ -34,7 +34,7 @@ def check(name, got, want):
 
 Base.metadata.create_all(engine)
 db = SessionLocal()
-db.add(User(id=1, email="t@x"))
+db.add(User(id=1, email="t@x", age_confirmed_at=datetime(2026, 1, 1)))
 db.commit()
 T = clock.sports_today()
 

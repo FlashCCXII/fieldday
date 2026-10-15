@@ -13,7 +13,7 @@ CFB end to end through the HTTP API, on the league-generic path.
 import os
 import sys
 import types
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 DB = "/tmp/fieldday_cfbapi.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{DB}"
@@ -43,7 +43,7 @@ def check(name, got, want):
 Base.metadata.create_all(engine)
 db = SessionLocal()
 TODAY = date.today()
-db.add_all([User(id=1, email="t@example.com"),
+db.add_all([User(id=1, email="t@example.com", age_confirmed_at=datetime(2026, 1, 1)),
             # An NFL team with id 1 - the same id as a CFB team below. If any
             # CFB path reads NFL tables, this name shows up.
             NFLTeam(id=1, team_abbr="KC", team_name="Kansas City Chiefs")])

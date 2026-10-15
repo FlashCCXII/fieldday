@@ -31,7 +31,7 @@ def check(name, got, want):
 
 Base.metadata.create_all(engine)
 db = SessionLocal()
-db.add_all([User(id=1, email="a@x.com"), NFLTeam(id=1, team_abbr="KC", team_name="Chiefs"),
+db.add_all([User(id=1, email="a@x.com", age_confirmed_at=datetime(2026, 1, 1)), NFLTeam(id=1, team_abbr="KC", team_name="Chiefs"),
             NFLTeam(id=2, team_abbr="BUF", team_name="Bills")])
 db.commit()
 main.app.dependency_overrides[main.get_current_user] = lambda: db.query(User).get(1)

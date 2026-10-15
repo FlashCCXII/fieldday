@@ -6,6 +6,7 @@ import Modal from "./ui/Modal.jsx";
 import Button from "./ui/Button.jsx";
 import Input from "./ui/Input.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { MIN_AGE } from "../config/age.js";
 
 function GoogleMark() {
   return (
@@ -23,6 +24,7 @@ export default function AuthModal({ open, onClose }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [ageOk, setAgeOk] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const { login, signup, googleSignIn } = useAuth();
@@ -52,10 +54,15 @@ export default function AuthModal({ open, onClose }) {
       return;
     }
 
+    if (!isLogin && !ageOk) {
+      setError(`Field Day accounts are for people ${MIN_AGE} or older.`);
+      return;
+    }
+
     setLoading(true);
     try {
       if (isLogin) await login(email, password);
-      else await signup(email, password);
+      else await signup(email, password, { ageConfirmed: true });
       handleClose();
     } catch (err) {
       setError(err.message || "Authentication failed.");
@@ -147,6 +154,18 @@ export default function AuthModal({ open, onClose }) {
               disabled={loading}
               required
             />
+          ) : null}
+          {!isLogin ? (
+            <label className="flex items-start gap-2 text-sm text-content">
+              <input
+                type="checkbox"
+                checked={ageOk}
+                onChange={(e) => setAgeOk(e.target.checked)}
+                disabled={loading}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-accent"
+              />
+              <span>I'm {MIN_AGE} or older</span>
+            </label>
           ) : null}
 
           <Button type="submit" size="lg" className="w-full" loading={loading}>

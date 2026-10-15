@@ -17,6 +17,7 @@ import { ChevronUp, LogOut, MoreHorizontal, Settings, UserRound } from "lucide-r
 import Logo, { LogoMark, Wordmark } from "../brand/Logo.jsx";
 import LeagueSwitch from "./LeagueSwitch.jsx";
 import AuthModal from "../AuthModal.jsx";
+import AgeGate from "../AgeGate.jsx";
 import Modal from "../ui/Modal.jsx";
 import Button from "../ui/Button.jsx";
 import SlipPanel from "../slip/SlipPanel.jsx";
@@ -259,6 +260,7 @@ export default function AppShell({ league, setLeague, children }) {
       <TabBar />
       <SlipDock />
       <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+      <AgeGate />
     </div>
   );
 }

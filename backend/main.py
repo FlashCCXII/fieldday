@@ -60,7 +60,7 @@ from core.bet_resolution import (
     resolve_bet,
 )
 from core.projection_math import hit_probability
-from core import branding, leagues, sport_registry, top_picks
+from core import age, branding, leagues, sport_registry, top_picks
 from core.model_version import model_version
 from core.bet_linking import link_after_the_fact, link_at_placement
 
@@ -472,6 +472,7 @@ def _snapshot_market_line(db: Session, bet: Bet) -> None:
 
 @app.post("/bets", response_model=BetOut)
 def track_new_bet(bet: BetCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    age.require(current_user)
     _validate_bet_payload(bet)
     new_bet = _build_bet(bet, current_user.id)
     # A single is a one-leg slip; giving it an id keeps "no slip_id" meaning
@@ -498,6 +499,7 @@ def track_bets_batch(
     All-or-nothing on purpose: the user ticked these boxes as one slip, so a
     partial write would leave them unsure which half landed.
     """
+    age.require(current_user)
     for bet in payload.bets:
         _validate_bet_payload(bet)
 
@@ -1429,6 +1431,10 @@ class _ProfileUpdate(BaseModel):
     visibility: Optional[str] = None
 
 
+class _AgeConfirmation(BaseModel):
+    confirmed: bool
+
+
 class _CopyCheck(BaseModel):
     bet_ids: List[int]
 
@@ -1476,12 +1482,24 @@ def _profile_out(db, viewer: User, u: User) -> dict:
         "follows_you": social.follows(db, u.id, viewer.id),
         "can_view": visible,
         "stats": social.profile_stats(db, u.id) if visible else None,
+        # Your own profile only: whether you've confirmed the minimum age.
+        **({"age_confirmed": age.confirmed(u), "min_age": age.MIN_AGE} if viewer.id == u.id else {}),
     }
 
 
 @app.get("/me/profile")
 def my_profile(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     return _profile_out(db, current_user, current_user)
+
+
+@app.post("/me/age-confirmation")
+def confirm_my_age(body: _AgeConfirmation, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    """The account holder confirms they're MIN_AGE or older (core/age.py)."""
+    if not body.confirmed:
+        raise HTTPException(400, f"Field Day accounts are for people {age.MIN_AGE} or older.")
+    age.confirm(db, current_user)
+    return {"age_confirmed": True, "min_age": age.MIN_AGE}
 
 
 @app.patch("/me/profile")

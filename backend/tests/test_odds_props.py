@@ -66,7 +66,7 @@ Base.metadata.create_all(engine)
 db = SessionLocal()
 GAME_DAY = clock.et_date(KICK)
 db.add_all([
-    User(id=1, email="t@example.com"),
+    User(id=1, email="t@example.com", age_confirmed_at=datetime(2026, 1, 1)),
     NFLTeam(id=1, team_abbr="BUF", team_name="Buffalo Bills"),
     NFLTeam(id=2, team_abbr="KC", team_name="Kansas City Chiefs"),
     NFLGame(id=50, game_id_str="g50", season=2026, week=5, game_date=GAME_DAY,

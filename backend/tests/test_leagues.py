@@ -17,7 +17,7 @@ fix is keying on LEAGUE, and these tests pin that:
 import os
 import sys
 import types
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 DB = "/tmp/fieldday_leagues.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{DB}"
@@ -71,7 +71,7 @@ Base.metadata.create_all(engine)
 db = SessionLocal()
 TODAY = date.today()
 db.add_all([
-    User(id=1, email="t@example.com"),
+    User(id=1, email="t@example.com", age_confirmed_at=datetime(2026, 1, 1)),
     NFLTeam(id=12, team_abbr="HOU", team_name="Texans"),
     NFLTeam(id=17, team_abbr="KC", team_name="Chiefs"),
     NFLPlayer(id="WR1", display_name="Test Receiver", position="WR", team_abbr="KC"),
