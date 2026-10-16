@@ -60,7 +60,7 @@ from core.bet_resolution import (
     resolve_bet,
 )
 from core.projection_math import hit_probability
-from core import age, branding, leagues, sport_registry, top_picks
+from core import account, age, branding, leagues, sport_registry, top_picks
 from core.model_version import model_version
 from core.bet_linking import link_after_the_fact, link_at_placement
 
@@ -1500,6 +1500,20 @@ def confirm_my_age(body: _AgeConfirmation, db: Session = Depends(get_db),
         raise HTTPException(400, f"Field Day accounts are for people {age.MIN_AGE} or older.")
     age.confirm(db, current_user)
     return {"age_confirmed": True, "min_age": age.MIN_AGE}
+
+
+@app.get("/me/export")
+def export_my_data(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Everything stored about your account, as JSON (core/account.py)."""
+    from fastapi.responses import JSONResponse
+    return JSONResponse(account.export(db, current_user),
+                        headers={"Content-Disposition": 'attachment; filename="fieldday-data.json"'})
+
+
+@app.delete("/me")
+def delete_my_account(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Delete your account and everything in it: bets, follows, profile (core/account.py)."""
+    return account.delete(db, current_user)
 
 
 @app.patch("/me/profile")

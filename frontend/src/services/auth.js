@@ -5,7 +5,8 @@ import {
   signOut,
   onIdTokenChanged,
   GoogleAuthProvider,
-  signInWithPopup
+  signInWithPopup,
+  deleteUser
 } from 'firebase/auth';
 import { auth } from '../config/firebase.js';
 
@@ -165,5 +166,19 @@ const getFirebaseErrorMessage = (errorCode) => {
       // almost always a configuration problem, and the code is the only thing
       // that identifies which one.
       return `Authentication failed (${errorCode || 'unknown error'}).`;
+  }
+};
+
+// Remove the Firebase sign-in record of the signed-in user (account deletion,
+// after the server has deleted the data). Firebase refuses this when the
+// sign-in is old; the caller handles 'requires-recent-login'.
+export const deleteSignIn = async () => {
+  if (!auth.currentUser) return { ok: true };
+  try {
+    await deleteUser(auth.currentUser);
+    return { ok: true };
+  } catch (error) {
+    console.error('[auth]', error.code, error.message);
+    return { ok: false, recentLoginNeeded: error.code === 'auth/requires-recent-login' };
   }
 };

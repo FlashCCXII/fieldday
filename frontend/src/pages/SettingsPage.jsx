@@ -11,6 +11,7 @@ import Card, { CardBody, CardHeader } from "../components/ui/Card.jsx";
 import Button from "../components/ui/Button.jsx";
 import ThemeToggle from "../components/ThemeToggle.jsx";
 import LeagueSwitch from "../components/layout/LeagueSwitch.jsx";
+import AccountDataCard from "../components/AccountDataCard.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useTheme } from "../contexts/ThemeContext.jsx";
 
@@ -156,10 +157,13 @@ export default function SettingsPage({ league, setLeague }) {
         </div>
       </Card>
 
+      <AccountDataCard />
+
       <CardBody className="px-1 py-0">
         <p className="text-xs text-subtle">
           Projections are statistical estimates from historical box scores, not predictions or
-          betting advice.
+          betting advice. <Link to="/terms" className="hover:underline">Terms</Link> ·{" "}
+          <Link to="/privacy" className="hover:underline">Privacy</Link>
         </p>
       </CardBody>
     </div>

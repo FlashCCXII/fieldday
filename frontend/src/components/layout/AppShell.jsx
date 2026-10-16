@@ -18,6 +18,7 @@ import Logo, { LogoMark, Wordmark } from "../brand/Logo.jsx";
 import LeagueSwitch from "./LeagueSwitch.jsx";
 import AuthModal from "../AuthModal.jsx";
 import AgeGate from "../AgeGate.jsx";
+import SiteFooter from "./SiteFooter.jsx";
 import Modal from "../ui/Modal.jsx";
 import Button from "../ui/Button.jsx";
 import SlipPanel from "../slip/SlipPanel.jsx";
@@ -252,6 +253,7 @@ export default function AppShell({ league, setLeague, children }) {
         <main id="main-content" className="mx-auto w-full max-w-6xl px-4 pb-safe-nav pt-5 sm:px-6 lg:px-8 lg:pt-8">
           <SportTabs league={league} setLeague={setLeague} />
           {children}
+          <SiteFooter />
         </main>
       </div>
       <aside aria-label="Bet slip" className="sticky top-0 hidden h-screen flex-col border-l border-line bg-surface xl:flex">

@@ -6,6 +6,7 @@ import Modal from "./ui/Modal.jsx";
 import Button from "./ui/Button.jsx";
 import Input from "./ui/Input.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { Link } from "react-router-dom";
 import { MIN_AGE } from "../config/age.js";
 
 function GoogleMark() {
@@ -172,6 +173,12 @@ export default function AuthModal({ open, onClose }) {
             {isLogin ? "Sign in" : "Create account"}
           </Button>
         </form>
+
+        <p className="text-center text-xs text-subtle">
+          By continuing you agree to the{" "}
+          <Link to="/terms" onClick={handleClose} className="underline hover:text-content">Terms</Link> and{" "}
+          <Link to="/privacy" onClick={handleClose} className="underline hover:text-content">Privacy Policy</Link>.
+        </p>
 
         <p className="text-center text-sm text-muted">
           {isLogin ? "Don't have an account?" : "Already have an account?"}{" "}
