@@ -20,6 +20,13 @@ export default function SiteFooter() {
         estimates, not guarantees. Accounts are {MIN_AGE}+. Gambling problem? Call or text{" "}
         <a href={HELPLINE.tel} className="font-semibold hover:underline">{HELPLINE.name}</a>.
       </p>
+      {/* Data credits. football-data.org's terms (s.7) REQUIRE this exact
+          sentence; nflverse's CC BY 4.0 licence requires credit; CFBD and
+          The Odds API ask for it. */}
+      <p>
+        Football data provided by the Football-Data.org API. NFL data from nflverse (CC BY 4.0). College football
+        data provided by CollegeFootballData.com. Odds from The Odds API.
+      </p>
     </footer>
   );
 }

@@ -65,7 +65,7 @@ export default function TermsPage() {
         <p>
           Statistics, schedules, injury reports and sportsbook lines come from third parties and may be late,
           incomplete or wrong. Team and league names and marks belong to their owners; {SITE} isn't affiliated with or
-          endorsed by any league, team or sportsbook. NFL data is from nflverse, used under CC BY 4.0.
+          endorsed by any league, team or sportsbook. NFL data is from nflverse, used under CC BY 4.0; soccer data is provided by the Football-Data.org API; college football data by CollegeFootballData.com; odds by The Odds API.
         </p>
       </Section>
 

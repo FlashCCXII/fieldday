@@ -42,5 +42,7 @@ describe("legal pages", () => {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
     }
     expect(screen.getByText(/accepts no wagers/)).toBeTruthy();
+    // football-data.org's terms require this exact credit.
+    expect(screen.getByText(/Football data provided by the Football-Data.org API/)).toBeTruthy();
   });
 });
