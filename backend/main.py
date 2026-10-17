@@ -2451,6 +2451,10 @@ def get_seed_status(db: Session = Depends(get_db)):
 from hub import routes as hub_routes  # noqa: E402
 from hub.cache import HubCache  # noqa: E402,F401  (create_all)
 hub_routes.register(app, get_db, get_current_user)
+# Field Pass: entitlements, comped accounts, admin grants (launch step 10).
+from billing import routes as billing_routes  # noqa: E402
+from billing.models import AuditLog, EntitlementGrant, Subscription  # noqa: E402,F401  (create_all)
+billing_routes.register(app, get_db, get_current_user)
 
 
 # --- Static frontend (single-service deployment) ---

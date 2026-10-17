@@ -30,6 +30,7 @@ import { inSeasonLeague, initialLeague, rememberLeague } from "./utils/league.js
 import { useLeagueMeta, useLeagues } from "./hooks/useLeagues.js";
 import GameLinesPage from "./pages/GameLinesPage.jsx";
 import TermsPage from "./pages/legal/TermsPage.jsx";
+import AdminPage from "./pages/AdminPage.jsx";
 import PrivacyPage from "./pages/legal/PrivacyPage.jsx";
 import ResponsibleGamingPage from "./pages/legal/ResponsibleGamingPage.jsx";
 
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="/discover" element={guarded(<DiscoverPage />)} />
           <Route path="/about" element={guarded(<AboutPage />)} />
           <Route path="/terms" element={guarded(<TermsPage />)} />
+          <Route path="/admin" element={<ProtectedRoute>{guarded(<AdminPage />)}</ProtectedRoute>} />
           <Route path="/privacy" element={guarded(<PrivacyPage />)} />
           <Route path="/responsible-gaming" element={guarded(<ResponsibleGamingPage />)} />
           <Route path="/me" element={<ProtectedRoute>{guarded(<MeRedirect />)}</ProtectedRoute>} />

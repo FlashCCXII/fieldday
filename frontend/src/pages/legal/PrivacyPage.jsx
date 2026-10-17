@@ -61,7 +61,8 @@ export default function PrivacyPage() {
         <p>
           Until you delete your account. Deleting it removes your profile, tracked bets and follows straight away;
           database backups that may still contain them expire within a few days. Server logs are kept for a short
-          period by our host.
+          period by our host. If you were given Field Pass, a record of that grant (your email and its dates) stays
+          in our admin log for accounting.
         </p>
       </Section>
 

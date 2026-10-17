@@ -12,6 +12,7 @@ import Button from "../components/ui/Button.jsx";
 import ThemeToggle from "../components/ThemeToggle.jsx";
 import LeagueSwitch from "../components/layout/LeagueSwitch.jsx";
 import AccountDataCard from "../components/AccountDataCard.jsx";
+import PlanCard from "../components/PlanCard.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useTheme } from "../contexts/ThemeContext.jsx";
 
@@ -112,6 +113,7 @@ export default function SettingsPage({ league, setLeague }) {
     <div className="space-y-4">
       <PageHeader title="Settings" className="mb-2" />
       <ProfileCard />
+      <PlanCard />
       <Card>
         <CardHeader title="Appearance" />
         <div className="mt-2">

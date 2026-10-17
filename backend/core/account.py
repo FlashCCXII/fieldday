@@ -14,6 +14,7 @@ from datetime import date, datetime
 
 from sqlalchemy import inspect
 
+from billing.models import EntitlementGrant, Subscription
 from core.models import Bet, Follow, User
 
 # Stored on the row but not the user's data to download: the image bytes are
@@ -47,6 +48,9 @@ def export(db, user) -> dict:
         "following": [names.get(i) for i in following],
         "followers": [names.get(i) for i in followers],
         "bets": [_row(b) for b in bets],
+        "subscriptions": [_row(s) for s in db.query(Subscription).filter(Subscription.user_id == user.id)],
+        "field_pass_grants": [_row(g, {"granted_by", "revoked_by"})
+                              for g in db.query(EntitlementGrant).filter(EntitlementGrant.user_id == user.id)],
     }
 
 
@@ -55,6 +59,10 @@ def delete(db, user) -> dict:
     n_follows = (db.query(Follow)
                  .filter((Follow.follower_id == user.id) | (Follow.followee_id == user.id))
                  .delete(synchronize_session=False))
+    # Field Pass records go too. The audit log keeps its rows (an admin
+    # record, holding only the email snapshot), as the Privacy Policy allows.
+    db.query(EntitlementGrant).filter(EntitlementGrant.user_id == user.id).delete(synchronize_session=False)
+    db.query(Subscription).filter(Subscription.user_id == user.id).delete(synchronize_session=False)
     db.query(User).filter(User.id == user.id).delete(synchronize_session=False)
     db.commit()
     return {"deleted": True, "bets": n_bets, "follows": n_follows}
