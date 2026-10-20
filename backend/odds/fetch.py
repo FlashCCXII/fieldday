@@ -42,7 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core import clock  # noqa: E402
 from odds import markets as mk  # noqa: E402
 from odds.client import BudgetExhausted, OddsClient, consensus_game_line, parse_props  # noqa: E402
-from odds.matching import index_players, match_event, norm  # noqa: E402
+from odds.matching import index_players, match_event, resolve  # noqa: E402
 from odds.models import PropLine  # noqa: E402
 
 
@@ -214,7 +214,7 @@ def fetch_league(db, client, league, hours, markets, regions, reserve, now=None,
         rows = []
         for book, mkey, player, line, over, under in parse_props(data):
             ours = mk.ours_for(league, mkey)
-            pid = idx.get(norm(player))
+            pid = resolve(idx, player)
             if ours is None:
                 continue
             if pid is None:

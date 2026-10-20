@@ -41,6 +41,17 @@ check("jr dropped", norm("Marvin Harrison Jr."), "marvin harrison")
 idx = index_players([(1, "Josh Allen"), (2, "Josh Allen"), (3, "Travis Kelce")])
 check("a name shared by two players is never matched", ("josh allen" in idx, idx.get("travis kelce")), (False, 3))
 
+from odds.matching import resolve  # noqa: E402
+game = index_players([(10, "Ronald Holland II"), (11, "Cade Cunningham"), (12, "Joshua Palmer"),
+                      (13, "Cameron Johnson"), (14, "Cam Thomas"), (15, "Al Horford"), (16, "Alan Smith")])
+check("short first name: Ron Holland -> Ronald Holland II", resolve(game, "Ron Holland"), 10)
+check("exact still exact", resolve(game, "Cade Cunningham"), 11)
+check("Josh -> Joshua", resolve(game, "Josh Palmer"), 12)
+check("different last name never matches", resolve(game, "Ron Harper"), None)
+check("first names must share a 3+ letter start", (resolve(game, "Al Smith"), resolve(game, "Christian Johnson")), (None, None))
+two = index_players([(20, "Joshua Green"), (21, "Josh Green")])
+check("two possible players: skipped, not guessed", resolve(two, "Jos Green"), None)
+
 # --- parsing (documented v4 shape) ---------------------------------------------------
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 KICK = NOW + timedelta(hours=20)

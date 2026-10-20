@@ -48,6 +48,34 @@ def index_players(players):
     return seen
 
 
+def resolve(idx, name):
+    """
+    The player id for a posted name, or None. Exact (normalised) first; then
+    a SHORT FIRST NAME: same last name, and one first name starts the other
+    ("Ron Holland" ~ "Ronald Holland II", "Josh" ~ "Joshua", "Cam" ~
+    "Cameron") - accepted only when exactly one player in the game fits, and
+    the shorter first name has 3+ letters. Anything else is skipped, not guessed.
+    """
+    k = norm(name)
+    if not k:
+        return None
+    if k in idx:
+        return idx[k]
+    parts = k.split()
+    if len(parts) < 2:
+        return None
+    first, last = parts[0], parts[1:]
+    hits = set()
+    for key, pid in idx.items():
+        kp = key.split()
+        if len(kp) < 2 or kp[1:] != last:
+            continue
+        a, b = sorted((first, kp[0]), key=len)
+        if len(a) >= 3 and b.startswith(a):
+            hits.add(pid)
+    return hits.pop() if len(hits) == 1 else None
+
+
 # Words club names carry or drop between sources ("Arsenal FC" / "Arsenal").
 CLUB_WORDS = {"fc", "cf", "afc", "sc", "ac", "club", "de", "the", "calcio", "sv", "vfb", "vfl", "tsg", "rc", "ssc"}
 
