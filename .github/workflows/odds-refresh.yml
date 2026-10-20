@@ -2,45 +2,26 @@ name: Odds refresh
 
 # Posted player-prop lines from The Odds API into prop_lines (backend/odds/).
 #
-# LEAGUES: player-prop lines for NFL, NBA, NHL and MLB (ODDS_LEAGUES), plus
-# spreads/totals for NBA, NHL, MLB and the six soccer competitions (big five + UCL)
-# (ODDS_GAME_LINES; NFL and CFB get theirs free from nflverse / CFBD). Rough
-# monthly credits, all in season at once: NFL props ~1,950, NBA ~1,500,
-# NHL ~1,500, MLB ~700 (season) and game lines ~500 - several thousand, far
-# past the free tier's 500. Override either list with a repository variable.
+# LEAGUES: player-prop lines for NFL, NBA, WNBA, NHL and MLB (ODDS_LEAGUES), plus
+# spreads/totals for NBA, WNBA, NHL, MLB and six soccer competitions
+# (ODDS_GAME_LINES; NFL and CFB get theirs free from nflverse / CFBD).
 #
-# DAILY: one run a day at 14:00 UTC (10am ET). NFL: every game in the next
-# 7 days, so lines exist for people who bet midweek. NBA, WNBA, NHL, MLB: the
-# next 72 hours only (odds/markets.py horizon_hours; ODDS_DAILY_SPORT_HOURS) -
-# their props go up a day or two out, so a week ahead mostly paid for repeats.
-# Each game is refreshed once a day (ODDS_MIN_AGE_HOURS skips repeats).
+# MORNING RUN: NFL every game in the next 7 days, so lines exist for people
+# who bet midweek; NBA, WNBA, NHL, MLB the next 72 hours (odds/markets.py
+# horizon_hours; ODDS_DAILY_SPORT_HOURS) - their props go up a day or two out.
 #
-# 20K PLAN BUDGET (Oct 2026 estimate, DFS apps only, 4 markets a game):
-# NFL+NBA+NHL ~6K credits a month (worst case ~8K); NBA+NHL+MLB in spring
-# ~8.5K (worst case ~11K) - before the pre-game refreshes below. Set ODDS_DAILY_NEED=350 and ODDS_RESET_DAY to the
-# renewal day, so game days are always covered if a month runs hot.
-#
-# Cost: ~16 NFL games x 4 markets x 7 days = ~450 credits a week (~1,950 a
-# month) - more than the FREE tier's 500. So early-week fetches are paced
-# (backend/odds/fetch.py): game-day fetches always run, and early ones only
-# spend credits above ODDS_DAILY_NEED a day for the rest of the quota cycle.
-# On the free tier that means game day is always covered and earlier lines
-# appear while budget allows (soonest games first).
+# Set the repository variables ODDS_DAILY_NEED=350 and ODDS_RESET_DAY (the day
+# the plan renews): early fetches then only spend above that pace, so game
+# days are always covered if a month runs hot.
 #
 # On a paid plan (the $30 20K plan covers all of this many times over), set
 # the repository VARIABLE ODDS_DAILY_NEED to 0 to switch pacing off. Set
 # ODDS_RESET_DAY to the day of the month your quota renews. Runs stop at
 # ODDS_RESERVE credits left either way.
 #
-# PRE-GAME REFRESHES: lines move on injury news and late scratches, so two
-# more runs re-fetch only games about to start (a game fetched in the last
-# 3 hours is skipped):
-#   17:00 UTC daily (1pm ET; noon in winter) - games in the next 4 hours:
-#     afternoon tip-offs and day games, which start before the 21:00 run.
-#   21:00 UTC daily (5pm ET; 4pm in winter) - games in the next 8 hours:
-#     NBA/NHL/MLB evening games and TNF/SNF/MNF.
-#   16:15 UTC Sundays (12:15pm ET; 11:15am in winter) - NFL games in the
-#     next 6 hours, after most inactives are announced.
+# PRE-GAME REFRESHES: lines move on injury news and late scratches, so the
+# midday, pre-game and NFL Sunday runs (schedule below) re-fetch only games
+# about to start; a game fetched in the last 3 hours is skipped.
 # Cost: one more fetch per game on its game day, ~+2K credits a month.
 # Markets (odds/markets.py DEFAULT_MARKETS, Oct 2026): NFL 7, NBA 9, NHL 4, MLB 6.
 # 20K-plan estimate with the pre-game runs: NFL+NBA+NHL ~12K a month (worst
@@ -50,20 +31,19 @@ name: Odds refresh
 #
 # Sportsbook lines (DraftKings, FanDuel...) on top of the DFS apps: add "us" to
 # ODDS_REGIONS. That roughly doubles every number above - the $59 plan then.
-# START TIMES: GitHub runs scheduled workflows "best effort" and the top of
-# the hour is the most congested - the old 14:00 run started 3-8 HOURS late
-# (Oct 2026). Odd minutes help; for dependable timing, call this workflow from
-# an external scheduler (e.g. cron-job.org) at the times below with
-#   POST https://api.github.com/repos/<owner>/<repo>/actions/workflows/odds-refresh.yml/dispatches
-#   Authorization: Bearer <fine-grained token: this repo, Actions read+write>
-#   {"ref": "main", "inputs": {"hours": "8", "min_age_hours": "3"}}
-# morning: hours 168, min_age_hours 20 | midday: 4, 3 | pre-game: 8, 3 | Sunday NFL: 6, 3.
+# WHEN IT RUNS: triggered from cron-job.org (America/Chicago), not GitHub's
+# own scheduler - GitHub's scheduled runs started 3-8 hours late (Oct 2026).
+# Each job POSTs to
+#   https://api.github.com/repos/FlashCCXII/fieldday/actions/workflows/odds-refresh.yml/dispatches
+#   Authorization: Bearer <fine-grained token: this repo, Actions read+write; expires 2027-10-20>
+#   {"ref": "main", "inputs": {"hours": "...", "min_age_hours": "..."}}
+#     Morning     9:00 daily     hours 168  min_age_hours 20  every upcoming game
+#     Midday     12:00 daily     hours 4    min_age_hours 3   afternoon tip-offs
+#     Pre-game   16:00 daily     hours 8    min_age_hours 3   evening games, TNF/SNF/MNF
+#     NFL Sunday 11:15 Sundays   hours 6    min_age_hours 3   after inactives
+# If lines stop updating: check cron-job.org's job history (401 = renew the
+# token) and this workflow's runs.
 on:
-  schedule:
-    - cron: "37 13 * * *"     # daily: every upcoming game (NFL 7 days, others 72h)
-    - cron: "37 16 * * *"     # daily midday: afternoon games in the next 4 hours
-    - cron: "37 20 * * *"     # daily pre-game: games in the next 8 hours
-    - cron: "52 15 * * 0"    # Sunday pre-kickoff: NFL games in the next 6 hours
   workflow_dispatch:
     inputs:
       leagues:
@@ -94,8 +74,8 @@ jobs:
       ODDS_LEAGUES: ${{ inputs.leagues || vars.ODDS_LEAGUES || 'nfl,nba,wnba,mlb,nhl' }}
       # The pre-game crons look only a few hours ahead and refresh anything
       # older than 3 hours; the morning run keeps its once-a-day rule.
-      ODDS_HOURS: ${{ inputs.hours || (github.event.schedule == '37 16 * * *' && '4') || (github.event.schedule == '37 20 * * *' && '8') || (github.event.schedule == '52 15 * * 0' && '6') || '168' }}
-      ODDS_MIN_AGE_HOURS: ${{ inputs.min_age_hours || (github.event.schedule == '37 16 * * *' || github.event.schedule == '37 20 * * *' || github.event.schedule == '52 15 * * 0') && '3' || '20' }}
+      ODDS_HOURS: ${{ inputs.hours || '168' }}
+      ODDS_MIN_AGE_HOURS: ${{ inputs.min_age_hours || '20' }}
       ODDS_DAILY_NEED: ${{ vars.ODDS_DAILY_NEED || '12' }}
       ODDS_RESET_DAY: ${{ vars.ODDS_RESET_DAY || '1' }}
       ODDS_REGIONS: us_dfs
