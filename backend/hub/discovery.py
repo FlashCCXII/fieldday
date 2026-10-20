@@ -40,6 +40,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
 from core import clock
+from core.top_picks import calibrated as _calibrated
 
 MIN_TREND_GAMES = 6
 TREND_WINDOW = 10
@@ -50,6 +51,12 @@ TREND_LEAGUES = ("nfl", "nba", "wnba", "mlb", "nhl")
 MIN_POPULAR_USERS = 3
 MIN_USER_SLIPS = 10
 RECENT_PLAYS = 5
+
+
+def calibrated(pct):
+    """The model's side probability, corrected like Top Picks' (core/top_picks.calibrated)."""
+    c = _calibrated(pct)
+    return None if c is None else round(c)
 
 
 def _main():
@@ -175,6 +182,7 @@ def _trend_item(league, pid, name, position, team_abbr, team_color, market, info
         model = get("projected_stat")
         lk = get("likelihood")
         p_side = (lk.get("percentage") if isinstance(lk, dict) else getattr(lk, "percentage", None)) if lk else None
+        p_side = calibrated(p_side)
     except Exception:  # noqa: BLE001
         pass
     model_side = None if model is None else ("OVER" if model > line else "UNDER")
@@ -266,7 +274,7 @@ def trends(db, league: str = "nfl") -> dict:
             proj = get_nfl_player_projection(db, pid, getattr(opp, "id", None), market, is_home, line, trend_side)
             model = getattr(proj, "projected_stat", None)
             lk = getattr(proj, "likelihood", None)
-            p_side = getattr(lk, "percentage", None) if lk is not None else None
+            p_side = calibrated(getattr(lk, "percentage", None) if lk is not None else None)
         except Exception:  # noqa: BLE001
             db.rollback()
         model_side = None if model is None else ("OVER" if model > line else "UNDER")

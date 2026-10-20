@@ -223,6 +223,9 @@ check("NBA scopes to the next date instead",
 check("an empty slate is handled", _current_slate([], _Sport.FOOTBALL), [])
 
 
+from core.top_picks import calibrated as _cal  # noqa: E402
+check("calibration: unchanged up to 70, then halved", [round(_cal(x)) for x in (55, 70, 80, 93, 100)], [55, 70, 75, 82, 85])
+check("calibration keeps the order (strongest still strongest)", _cal(93) > _cal(88) > _cal(75), True)
 print(f"\n{'=' * 60}")
 for name, got, want in FAIL:
     print(f"FAIL  {name}\n        got {got!r}, want {want!r}")

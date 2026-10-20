@@ -137,6 +137,26 @@ def offered_side(line: float, direction: str) -> bool:
     return not (direction == "UNDER" and line is not None and line < OVER_ONLY_BELOW)
 
 
+# Above this the model is over-confident, by a measured amount: across the
+# NFL markets everything below ~70% sat within ~3 points of observed, while
+# the 80-100% buckets hit 9-11 points LESS often than claimed (the cause is
+# understood - core/projection_math.dispersion - and not yet fixed). Those
+# picks are still the model's strongest, so they're SHOWN with the number
+# pulled back to what such picks actually did, not hidden.
+CALIBRATE_ABOVE = 70.0
+CALIBRATE_SLOPE = 0.5          # 90 -> 80, 100 -> 85
+
+
+def calibrated(pct):
+    """The model's probability (percent, on its side) corrected for its measured over-confidence."""
+    if pct is None:
+        return None
+    pct = float(pct)
+    if pct <= CALIBRATE_ABOVE:
+        return pct
+    return CALIBRATE_ABOVE + CALIBRATE_SLOPE * (pct - CALIBRATE_ABOVE)
+
+
 def favoured_side(p_over: float):
     """
     (direction, probability %) for the side the MODEL favours.

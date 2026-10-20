@@ -1811,12 +1811,10 @@ NBA_TOP_PICK_MARKETS = ["PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", 
 GAME_PICKS_LIMIT = 10
 GAME_PICKS_PER_PLAYER = 2
 
-# Above this the model is not reliable enough to rank on. Measured, not
-# guessed: across all four NFL markets everything below ~70% sits within ~3
-# points of observed, while the 80-100% buckets miss by 9-11. The cause is
-# understood (see core/projection_math.dispersion) and not yet fixed, so these
-# are withheld rather than shown with a caveat nobody reads.
-TOP_PICK_MAX_PROBABILITY = 80
+# Highest probability a pick can SHOW: raw model probabilities above 70% are
+# pulled back to what such picks actually hit (core/top_picks.calibrated), so
+# the strongest disagreements are listed - first - instead of withheld.
+TOP_PICK_MAX_PROBABILITY = 85
 
 # A pick is only interesting if the model DISAGREES with recent form, since
 # that is where a posted line would differ from the projection. Below this the
@@ -1937,10 +1935,9 @@ def get_top_picks(
     and the ranking would carry no information. Using recent form as the line
     is what makes the probabilities differ from each other at all.
 
-    Picks above TOP_PICK_MAX_PROBABILITY are dropped. That region is where the
-    model is measurably unreliable, and it is also where a naive "highest
-    confidence" list would put everything - the two facts together are why
-    this ranks by gap rather than by probability.
+    Probabilities above 70% are pulled back to what such picks have actually
+    hit (core/top_picks.calibrated) - the model is measurably over-confident
+    there - and ranked by gap, so the strongest disagreements lead.
     """
     lg_id = (league or "").lower()
     if lg_id in leagues.LEAGUES and leagues.get(lg_id).storage == "gamelines":
@@ -2052,7 +2049,7 @@ def get_top_picks(
                 direction, probability = top_picks.favoured_side(
                     hit_probability(projected, sd, line, "OVER", market=prop)
                 )
-                probability = round(probability)
+                probability = round(top_picks.calibrated(probability))
                 # And drop the pick if the projection points the other way:
                 # "projected 58 vs line 60, OVER" reads as a contradiction,
                 # and it only happens when the pick is near a coin flip.
@@ -2162,7 +2159,7 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
                     continue
                 direction, probability = top_picks.favoured_side(
                     gl_props.over_prob(gl_props.market(league, prop), mean, p["var"], line))
-                probability = round(probability)
+                probability = round(top_picks.calibrated(probability))
                 if (direction == "OVER") != (mean > line):
                     continue
                 if not top_picks.offered_side(line, direction):

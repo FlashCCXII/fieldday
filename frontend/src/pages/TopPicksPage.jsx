@@ -3,11 +3,11 @@
 // The model's strongest disagreements with recent form, as cards.
 //
 // Two things this screen is careful NOT to claim:
-//   1. It isn't an edge against a sportsbook. There's no odds feed, so the
-//      line shown is the player's recent average - a stand-in for where a
-//      book would post.
-//   2. It isn't "highest confidence". Picks above 80% are withheld server-side
-//      because the backtest found those buckets unreliable.
+//   1. It isn't a guaranteed edge. The line is the posted DFS/book line when
+//      we have one, else the player's recent average as a stand-in.
+//   2. Probabilities above 70% are pulled back server-side to what such picks
+//      have actually hit (core/top_picks.calibrated) - the model is
+//      over-confident there - so the strongest picks show, at honest numbers.
 // Only props a book would plausibly list make it (core/top_picks.py): starters
 // and main rotation, real line sizes, one pick per player.
 
