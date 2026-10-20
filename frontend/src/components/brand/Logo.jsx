@@ -34,16 +34,16 @@ export function LogoMark({ size = 28, className, title = "Field Day" }) {
   );
 }
 
-export function Wordmark({ size = "md", showSports = true, className }) {
+export function Wordmark({ size = "md", showTagline = true, className }) {
   const text = { sm: "text-lg", md: "text-[1.375rem]", lg: "text-4xl" }[size];
   return (
     <span className={cn("inline-flex flex-col leading-none", className)}>
       <span className={cn("font-display font-bold italic uppercase tracking-wide text-content", text)}>
         Field Day
       </span>
-      {showSports ? (
+      {showTagline ? (
         <span className="mt-0.5 text-[0.5625rem] font-semibold uppercase tracking-[0.32em] text-subtle">
-          Sports
+          Plays
         </span>
       ) : null}
     </span>
@@ -51,12 +51,12 @@ export function Wordmark({ size = "md", showSports = true, className }) {
 }
 
 /** Mark + wordmark, the standard lockup. */
-export default function Logo({ size = "md", showSports = true, className }) {
+export default function Logo({ size = "md", showTagline = true, className }) {
   const mark = { sm: 24, md: 30, lg: 56 }[size];
   return (
     <span className={cn("inline-flex items-center gap-2.5", className)}>
       <LogoMark size={mark} />
-      <Wordmark size={size} showSports={showSports} />
+      <Wordmark size={size} showTagline={showTagline} />
     </span>
   );
 }

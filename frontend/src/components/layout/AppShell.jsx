@@ -100,7 +100,7 @@ function MobileHeader({ onSignIn }) {
       <div className="flex items-center justify-between gap-3 px-4 py-2.5">
         <Link to="/" className="flex items-center gap-2" aria-label="Field Day home">
           <LogoMark size={26} />
-          <Wordmark size="sm" showSports={false} />
+          <Wordmark size="sm" showTagline={false} />
         </Link>
         {isAuthenticated ? (
           <Link to={SETTINGS_NAV.to} aria-label="Account and settings"

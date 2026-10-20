@@ -193,7 +193,7 @@ export default function DesignSystemPage() {
             <div className="flex flex-col items-start gap-2">
               <div className="flex items-center gap-2">
                 <LogoMark size={26} />
-                <Wordmark size="sm" showSports={false} />
+                <Wordmark size="sm" showTagline={false} />
               </div>
               <p className="type-meta">Compact - phone header</p>
             </div>
