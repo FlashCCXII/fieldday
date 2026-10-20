@@ -36,6 +36,13 @@ class Player(Base):
     full_name = Column(String, nullable=False, index=True)
     first_name = Column(String)
     last_name = Column(String)
+    # CURRENT team and position from ESPN's team rosters (database/nba_rosters.py).
+    # The box scores only say where a player HAS played, so a new season's
+    # rosters - offseason trades, rookies - are empty until games are played
+    # without this. NULL team = on no roster (or rosters never loaded).
+    team_id = Column(Integer, nullable=True, index=True)
+    position = Column(String, nullable=True)
+    roster_updated_at = Column(DateTime(timezone=True), nullable=True)
 
 class Game(Base):
     __tablename__ = "basketball_games"

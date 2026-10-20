@@ -129,8 +129,13 @@ def _search_nba(db, q, team):
     query = db.query(Player)
     if q:
         query = query.filter(Player.full_name.ilike(f"%{q}%"))
+    # Current ESPN rosters when loaded (database/nba_rosters.py); otherwise
+    # each player's latest box-score team, as before.
+    rostered = db.query(Player.id).filter(Player.team_id.isnot(None)).first() is not None
+    if rostered:
+        query = query.filter(Player.team_id.isnot(None))
     rows = query.limit(800).all()
-    latest = _nba_latest_teams(db, [p.id for p in rows])
+    latest = {p.id: p.team_id for p in rows} if rostered else _nba_latest_teams(db, [p.id for p in rows])
     out = []
     for p in rows:
         tid = latest.get(p.id)
@@ -139,7 +144,7 @@ def _search_nba(db, q, team):
         t = teams.get(tid)
         if team and getattr(t, "abbreviation", "").upper() != team.upper():
             continue
-        out.append({"league": "nba", "id": p.id, "name": p.full_name, "position": None,
+        out.append({"league": "nba", "id": p.id, "name": p.full_name, "position": getattr(p, "position", None),
                     "team_abbr": getattr(t, "abbreviation", None), "team_id": tid,
                     "team_name": getattr(t, "full_name", None),
                     "team_color": branding.nba_team_brand(t)["color"],
@@ -262,7 +267,8 @@ def list_teams(db, league: str) -> List[dict]:
         recs = records.nba(db, clock.sports_today())
         return sorted(({"league": "nba", "id": t.id, "abbr": t.abbreviation, "name": t.full_name,
                         "brand": branding.nba_team_brand(t), "record": recs.get(t.id)}
-                       for t in db.query(Team)), key=lambda t: t["name"])
+                       # The 30 clubs only: hoopR also has All-Star and exhibition sides.
+                       for t in db.query(Team).filter(Team.id <= 30)), key=lambda t: t["name"])
     if league in leagues.LEAGUES and leagues.get(league).storage == "gamelines":
         from gamelines.models import LeagueGame, LeagueTeam
         from gamelines import engine as gl_engine

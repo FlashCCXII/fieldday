@@ -89,6 +89,9 @@ ADDITIVE_COLUMNS = [
     ("basketball_games", "season_type", "INTEGER"),
     ("basketball_teams", "alternate_color", "VARCHAR"),
     ("basketball_teams", "logo_url", "VARCHAR"),
+    ("basketball_players", "team_id", "INTEGER"),
+    ("basketball_players", "position", "VARCHAR"),
+    ("basketball_players", "roster_updated_at", "TIMESTAMP WITH TIME ZONE"),
     # Kicking and target markets. Added here as well as in the seeder so the
     # API can boot against a database seeded before they existed - otherwise
     # every player query fails with UndefinedColumn until a reseed runs.

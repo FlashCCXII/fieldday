@@ -1317,8 +1317,15 @@ def get_matchup_roster(
         matchup = _nba_matchup(db, game, teams)
 
         def nba_roster(team_id: int, is_home: bool) -> List[RosterPlayer]:
+            # Current ESPN roster when it's loaded (database/nba_rosters.py):
+            # right on opening night and straight after trades. For a game
+            # already played, who actually appeared is the truth instead.
+            played = bool(game.home_team_score is not None or game.away_team_score is not None)
+            current = [] if played else (
+                db.query(Player.id, Player.full_name).filter(Player.team_id == team_id)
+                .order_by(Player.full_name).all())
             since = (game.game_date or date.today()) - timedelta(days=NBA_ROSTER_LOOKBACK_DAYS)
-            rows = (
+            rows = current or (
                 db.query(Player.id, Player.full_name)
                 .join(PlayerGameStats, PlayerGameStats.player_id == Player.id)
                 .join(Game, PlayerGameStats.game_id == Game.id)
@@ -1333,9 +1340,10 @@ def get_matchup_roster(
                 .all()
             )
             abbr = teams.get(team_id, {}).get("abbr")
+            positions = dict(db.query(Player.id, Player.position).filter(Player.id.in_([r.id for r in rows]))) if rows else {}
             players = [
                 RosterPlayer(id=r.id, name=r.full_name, team_id=team_id,
-                             team_abbr=abbr, is_home=is_home,
+                             team_abbr=abbr, is_home=is_home, position=positions.get(r.id),
                              headshot_url=branding.nba_headshot(r.id),
                              team_color=(teams.get(team_id, {}).get("brand") or {}).get("color"))
                 for r in rows
