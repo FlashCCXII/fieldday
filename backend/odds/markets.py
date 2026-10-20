@@ -84,6 +84,22 @@ DEFAULT_MARKETS = {
     "mlb": ("HITS", "TOTAL_BASES", "HITS_RUNS_RBIS", "PITCHER_STRIKEOUTS"),
 }
 
+# How far ahead to fetch props, per league. Daily sports post props a day or
+# two before tip-off, so fetching their whole week spends credits on games
+# whose markets come back later anyway; NFL keeps the full week (its lines go
+# up early and people bet midweek). Override the daily-sport cap with
+# ODDS_DAILY_SPORT_HOURS. See the credit budget in .github/workflows/odds-refresh.yml.
+DAILY_SPORTS = ("nba", "wnba", "nhl", "mlb")
+DAILY_SPORT_HOURS = 72
+
+
+def horizon_hours(league: str, hours: int) -> int:
+    """The fetch window for this league: the run's window, capped for daily sports."""
+    import os
+    cap = int(os.getenv("ODDS_DAILY_SPORT_HOURS", DAILY_SPORT_HOURS))
+    return min(hours, cap) if league in DAILY_SPORTS else hours
+
+
 # Which book's number is "the" line when several are posted: the DFS apps
 # users told us they compare against first, then the big sportsbooks.
 BOOK_PREFERENCE = ("prizepicks", "underdog", "pick6", "dabble_us_dfs",

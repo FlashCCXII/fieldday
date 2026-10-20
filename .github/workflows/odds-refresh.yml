@@ -9,9 +9,16 @@ name: Odds refresh
 # NHL ~1,500, MLB ~700 (season) and game lines ~500 - several thousand, far
 # past the free tier's 500. Override either list with a repository variable.
 #
-# DAILY, ALL WEEK: one run a day at 14:00 UTC (10am ET) for every game in the
-# next 7 days, so lines exist for people who bet midweek, not only on game
-# day. Each game is refreshed once a day (ODDS_MIN_AGE_HOURS skips repeats).
+# DAILY: one run a day at 14:00 UTC (10am ET). NFL: every game in the next
+# 7 days, so lines exist for people who bet midweek. NBA, WNBA, NHL, MLB: the
+# next 72 hours only (odds/markets.py horizon_hours; ODDS_DAILY_SPORT_HOURS) -
+# their props go up a day or two out, so a week ahead mostly paid for repeats.
+# Each game is refreshed once a day (ODDS_MIN_AGE_HOURS skips repeats).
+#
+# 20K PLAN BUDGET (Oct 2026 estimate, DFS apps only, 4 markets a game):
+# NFL+NBA+NHL ~6K credits a month (worst case ~8K); NBA+NHL+MLB in spring
+# ~8.5K (worst case ~11K). Set ODDS_DAILY_NEED=350 and ODDS_RESET_DAY to the
+# renewal day, so game days are always covered if a month runs hot.
 #
 # Cost: ~16 NFL games x 4 markets x 7 days = ~450 credits a week (~1,950 a
 # month) - more than the FREE tier's 500. So early-week fetches are paced

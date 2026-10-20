@@ -120,6 +120,16 @@ check("NHL trend: 10/10 over 3.5 shots, model number beside it",
       (item and item["overs"], item and item["games"], item and item["projection"] is not None, item and item["context"]["clean"]),
       (10, 10, True, None))
 
+# --- fetch window per league: daily sports 72h, NFL the full week --------------------------------
+from odds import markets as _mk  # noqa: E402
+check("daily sports capped at 72h, NFL keeps the week",
+      {lg: _mk.horizon_hours(lg, 168) for lg in ("nfl", "nba", "wnba", "nhl", "mlb")},
+      {"nfl": 168, "nba": 72, "wnba": 72, "nhl": 72, "mlb": 72})
+check("a shorter run window is never widened", _mk.horizon_hours("nba", 24), 24)
+os.environ["ODDS_DAILY_SPORT_HOURS"] = "48"
+check("ODDS_DAILY_SPORT_HOURS overrides the cap", _mk.horizon_hours("nhl", 168), 48)
+del os.environ["ODDS_DAILY_SPORT_HOURS"]
+
 db.close()
 print(f"\n{'=' * 60}")
 for name, got, want in FAIL:

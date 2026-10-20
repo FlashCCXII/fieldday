@@ -369,7 +369,7 @@ def main():
             chosen = ([m.strip() for m in args.markets.split(",") if m.strip()]
                       or list(mk.DEFAULT_MARKETS[league]))
             try:
-                s = fetch_league(db, client, league, args.hours, chosen, regions, args.reserve,
+                s = fetch_league(db, client, league, mk.horizon_hours(league, args.hours), chosen, regions, args.reserve,
                                  dry_run=args.dry_run, min_age_hours=args.min_age_hours,
                                  daily_need=args.daily_need, reset_day=args.reset_day)
                 print(f"[{league}] {s}")
