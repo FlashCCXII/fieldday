@@ -377,6 +377,25 @@ def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
             starts[pid] = starts.get(pid, 0) + (1 if st else 0)
     listed = {pid for (pid,) in db.query(LeaguePlayer.id).filter(
         LeaguePlayer.league == league, LeaguePlayer.team_id == team_id)}
+    # Newcomers (traded in, signed, called up) have no games for THIS team
+    # yet, so they'd rank last and drop out of the default view. Rate them on
+    # their own most recent appearances, wherever they played.
+    newcomers = [pid for pid in listed if pid not in apps]
+    if newcomers:
+        rows = (db.query(S.player_id, S.usage, S.starter, LeagueGame.season)
+                .join(LeagueGame, LeagueGame.id == S.game_id)
+                .filter(S.league == league, S.player_id.in_(newcomers), LeagueGame.home_score.isnot(None),
+                        LeagueGame.game_date <= game.game_date)
+                .order_by(desc(LeagueGame.game_date)).all())
+        seen = {}
+        for pid, u, st, season in rows:
+            if seen.get(pid, 0) >= ROSTER_GAMES:
+                continue
+            seen[pid] = seen.get(pid, 0) + 1
+            w = 1.0 if season == game.season else PREV_SEASON_WEIGHT
+            usage[pid] = usage.get(pid, 0.0) + w * float(u or 0)
+            apps[pid] = apps.get(pid, 0) + w
+            starts[pid] = starts.get(pid, 0) + (1 if st else 0)
     # Rostered leagues: the current roster only - someone who played here last
     # season and has since left (or is on no roster) isn't shown. Elsewhere,
     # recent appearances count too.

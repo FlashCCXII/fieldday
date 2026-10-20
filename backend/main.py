@@ -313,12 +313,8 @@ def _attach_imagery(db: Session, bet: Bet, out: BetOut) -> None:
             team_id = bet.basketball_team_id
             if bet.basketball_player_id:
                 out.headshot_url = branding.nba_headshot(bet.basketball_player_id)
-                # basketball_players has no team column; the latest box score
-                # is the record of who he plays for.
-                team_id = (db.query(PlayerGameStats.team_id)
-                           .join(Game, PlayerGameStats.game_id == Game.id)
-                           .filter(PlayerGameStats.player_id == bet.basketball_player_id)
-                           .order_by(desc(Game.game_date)).limit(1).scalar())
+                from basketball.rosters import current_team
+                team_id = current_team(db, bet.basketball_player_id)
             team = db.query(Team).filter(Team.id == team_id).first() if team_id else None
             out.team_brand = TeamBrand(**branding.nba_team_brand(team)) if team else None
     except Exception as exc:  # noqa: BLE001 - imagery must never break history

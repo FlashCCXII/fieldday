@@ -110,12 +110,9 @@ def _nfl_match(db: Session, bet: Bet, start, end, unplayed_only) -> Optional[int
 # --- NBA --------------------------------------------------------------------
 
 def _nba_player_team(db: Session, player_id) -> Optional[int]:
-    """basketball_players has no team column; the latest box score is the record."""
-    return (db.query(PlayerGameStats.team_id)
-            .join(Game, PlayerGameStats.game_id == Game.id)
-            .filter(PlayerGameStats.player_id == player_id)
-            .order_by(desc(Game.game_date))
-            .limit(1).scalar())
+    """His current team (basketball/rosters.py): roster first, latest box score otherwise."""
+    from basketball.rosters import current_team
+    return current_team(db, player_id)
 
 
 def _nba_match(db: Session, bet: Bet, start, end, unplayed_only) -> Optional[int]:

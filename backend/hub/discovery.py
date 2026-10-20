@@ -106,10 +106,10 @@ def _trends_other(db, league: str) -> dict:
     if league == "nba":
         from basketball.models import Game, Player, Team
         from basketball.projection_engine import get_player_projection
-        from hub.directory import _nba_latest_teams
+        from basketball.rosters import current_teams
         pids = sorted({int(s) for s, _ in lines})
         names = {p.id: p.full_name for p in db.query(Player).filter(Player.id.in_(pids))}
-        team_of = _nba_latest_teams(db, pids)
+        team_of = current_teams(db, pids)
         teams = {t.id: t for t in db.query(Team)}
         games = {g.id: g for g in db.query(Game).filter(Game.id.in_({int(l["game_ref"]) for l in lines.values()}))}
         for (pid, market), info in lines.items():
