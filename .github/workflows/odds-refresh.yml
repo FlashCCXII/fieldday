@@ -17,7 +17,7 @@ name: Odds refresh
 #
 # 20K PLAN BUDGET (Oct 2026 estimate, DFS apps only, 4 markets a game):
 # NFL+NBA+NHL ~6K credits a month (worst case ~8K); NBA+NHL+MLB in spring
-# ~8.5K (worst case ~11K). Set ODDS_DAILY_NEED=350 and ODDS_RESET_DAY to the
+# ~8.5K (worst case ~11K) - before the pre-game refreshes below. Set ODDS_DAILY_NEED=350 and ODDS_RESET_DAY to the
 # renewal day, so game days are always covered if a month runs hot.
 #
 # Cost: ~16 NFL games x 4 markets x 7 days = ~450 credits a week (~1,950 a
@@ -32,12 +32,24 @@ name: Odds refresh
 # ODDS_RESET_DAY to the day of the month your quota renews. Runs stop at
 # ODDS_RESERVE credits left either way.
 #
-# NBA PROPS are off on the free tier (~8 games a day x 3 markets = ~700 a month on
-# its own). On a paid plan: add nba to ODDS_LEAGUES, us to ODDS_REGIONS for
-# the sportsbooks, and a second cron closer to kickoff.
+# PRE-GAME REFRESHES: lines move on injury news and late scratches, so two
+# more runs re-fetch only games about to start (a game fetched in the last
+# 3 hours is skipped):
+#   21:00 UTC daily (5pm ET; 4pm in winter) - games in the next 8 hours:
+#     NBA/NHL/MLB evening games and TNF/SNF/MNF.
+#   16:15 UTC Sundays (12:15pm ET; 11:15am in winter) - NFL games in the
+#     next 6 hours, after most inactives are announced.
+# Cost: one more fetch per game on its game day, ~+2K credits a month.
+# With them, 20K-plan estimate: NFL+NBA+NHL ~8K a month (worst ~10K);
+# NBA+NHL+MLB in spring ~11K (worst ~14K).
+#
+# Sportsbook lines (DraftKings, FanDuel...) on top of the DFS apps: add "us" to
+# ODDS_REGIONS. That roughly doubles every number above - the $59 plan then.
 on:
   schedule:
-    - cron: "0 14 * * *"
+    - cron: "0 14 * * *"     # daily: every upcoming game (NFL 7 days, others 72h)
+    - cron: "0 21 * * *"     # daily pre-game: games in the next 8 hours
+    - cron: "15 16 * * 0"    # Sunday pre-kickoff: NFL games in the next 6 hours
   workflow_dispatch:
     inputs:
       leagues:
@@ -63,8 +75,10 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
       ODDS_LEAGUES: ${{ inputs.leagues || vars.ODDS_LEAGUES || 'nfl,nba,wnba,mlb,nhl' }}
-      ODDS_HOURS: ${{ inputs.hours || '168' }}
-      ODDS_MIN_AGE_HOURS: "20"
+      # The pre-game crons look only a few hours ahead and refresh anything
+      # older than 3 hours; the morning run keeps its once-a-day rule.
+      ODDS_HOURS: ${{ inputs.hours || (github.event.schedule == '0 21 * * *' && '8') || (github.event.schedule == '15 16 * * 0' && '6') || '168' }}
+      ODDS_MIN_AGE_HOURS: ${{ (github.event.schedule == '0 21 * * *' || github.event.schedule == '15 16 * * 0') && '3' || '20' }}
       ODDS_DAILY_NEED: ${{ vars.ODDS_DAILY_NEED || '12' }}
       ODDS_RESET_DAY: ${{ vars.ODDS_RESET_DAY || '1' }}
       ODDS_REGIONS: us_dfs
