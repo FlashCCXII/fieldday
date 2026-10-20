@@ -84,14 +84,19 @@ def _games_and_players(db, league, start_day, end_day):
             return teams.get(g.home_team_id if side == "home" else g.away_team_id)
 
         def players_for(g):
-            # NBA players have no roster table: anyone who played for either
-            # side in the last 60 days.
+            # Current ESPN rosters (database/nba_rosters.py) plus anyone who
+            # played for either side in the last 60 days. Recent games alone
+            # matched nobody on opening night - every line was dropped - and
+            # missed players traded since they last played.
+            sides = [g.home_team_id, g.away_team_id]
+            rostered = db.query(Player.id, Player.full_name).filter(Player.team_id.in_(sides)).all()
             since = (g.game_date or clock.sports_today()) - timedelta(days=60)
-            rows = (db.query(Player.id, Player.full_name).join(PlayerGameStats, PlayerGameStats.player_id == Player.id)
-                    .join(Game, Game.id == PlayerGameStats.game_id)
-                    .filter(PlayerGameStats.team_id.in_([g.home_team_id, g.away_team_id]),
-                            Game.game_date >= since).distinct().all())
-            return [(r.id, r.full_name) for r in rows]
+            recent = (db.query(Player.id, Player.full_name).join(PlayerGameStats, PlayerGameStats.player_id == Player.id)
+                      .join(Game, Game.id == PlayerGameStats.game_id)
+                      .filter(PlayerGameStats.team_id.in_(sides), Game.game_date >= since).distinct().all())
+            out = {r.id: r.full_name for r in recent}
+            out.update({r.id: r.full_name for r in rostered})
+            return list(out.items())
         return games, name_of, players_for
 
     # League-generic tables (NHL, MLB...): current rosters (team_id is kept

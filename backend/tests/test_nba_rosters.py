@@ -98,6 +98,14 @@ check("players directory uses current teams and positions; unrostered players dr
 check("teams list: the 30 clubs only, no All-Star sides",
       [t["abbr"] for t in client.get("/hub/teams?league=nba").json()], ["NYK", "PHI"])
 
+# The odds fetcher matches posted names against the same current rosters
+# (opening night: every line was dropped as "not matched to a roster player").
+from odds.fetch import _games_and_players  # noqa: E402
+games, _name_of, players_for = _games_and_players(db, "nba", TODAY - timedelta(days=1), TODAY + timedelta(days=1))
+opener_players = dict(players_for(next(g for g in games if g.id == 900)))
+check("odds matching uses current rosters on opening night",
+      sorted(opener_players.values()), ["Jalen Brunson", "Joel Embiid", "Rookie Kid", "Traded Guy"])
+
 db.close()
 print(f"\n{'=' * 60}")
 for name, got, want in FAIL:
