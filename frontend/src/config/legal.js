@@ -3,7 +3,7 @@
 // UPDATED; every page follows.
 export const OPERATOR = "Daniel Ajayi";
 export const SITE = "Field Day";
-export const DOMAIN = "fielddayplays.com";
+export const DOMAIN = "www.fielddayplays.com";
 export const SUPPORT_EMAIL = "support@fielddayplays.com";
 export const GOVERNING_STATE = "Texas";
 export const UPDATED = "October 16, 2026";

@@ -84,7 +84,7 @@ monitoring.init()
 
 # FastAPI app
 app = FastAPI(
-    title="Field Day Sports API",
+    title="Field Day Plays API",
     description="API for calculating sports betting projections.",
     version="1.0.0"
 )
@@ -201,7 +201,7 @@ def read_root():
     # instead; this JSON response is the API-only fallback for local dev.
     if FRONTEND_DIST and os.path.isfile(os.path.join(FRONTEND_DIST, "index.html")):
         return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
-    return {"message": "Welcome to the Field Day Sports API"}
+    return {"message": "Welcome to the Field Day Plays API"}
 
 # --- Health Check (used by Render, see DEPLOYMENT.md) ---
 # 503 when the database is unreachable, so the uptime monitor (and Render)

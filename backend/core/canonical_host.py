@@ -1,7 +1,7 @@
 """
 Send visitors on the old Render address to the site's own domain.
 
-Set CANONICAL_HOST (e.g. "fielddayplays.com") on Render once the custom
+Set CANONICAL_HOST (e.g. "www.fielddayplays.com") on Render once the custom
 domain is live. Then a GET/HEAD to fieldday-r253.onrender.com is answered
 with a 301 to the same path and query on https://<CANONICAL_HOST>. Unset,
 nothing changes.
