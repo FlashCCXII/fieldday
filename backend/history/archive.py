@@ -303,15 +303,13 @@ def _final_and_lines(db, league, gid):
         return True, {str(r.player_id): (_played(r), lambda m, r=r: actual_value(r, m)) for r in rows}
     if league == "nba":
         from basketball.models import Game, PlayerGameStats
-        from basketball.projection_engine import COMPOSITE_STATS, VALID_STATS
+        from basketball.projection_engine import stat_value
         g = db.get(Game, gid)
         if g is None or g.home_team_score is None:
             return False, {}
 
         def nba_value(m, r):
-            key = (m or "").lower()
-            cols = COMPOSITE_STATS.get(key) or ((VALID_STATS[key],) if key in VALID_STATS else ())
-            return float(sum(getattr(r, c) or 0 for c in cols)) if cols else None
+            return stat_value(r, m)
         rows = db.query(PlayerGameStats).filter(PlayerGameStats.game_id == gid)
         return True, {str(r.player_id): (bool(r.minutes_played), lambda m, r=r: nba_value(m, r)) for r in rows}
     from gamelines import props

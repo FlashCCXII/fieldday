@@ -126,7 +126,7 @@ def _nfl_final(game: NFLGame) -> bool:
 
 def _nba_actual(db: Session, bet: Bet, game: Game, prop: str) -> Verdict:
     if bet.basketball_player_id:
-        from basketball.projection_engine import COMPOSITE_STATS as NBA_COMBOS
+        from basketball.projection_engine import COMPOSITE_STATS as NBA_COMBOS, stat_value as nba_stat_value
         combo = NBA_COMBOS.get(prop.lower())
         stat_col = NBA_PLAYER_STATS.get(prop.lower())
         if not stat_col and not combo:
@@ -143,10 +143,9 @@ def _nba_actual(db: Session, bet: Bet, game: Game, prop: str) -> Verdict:
             # The game is final but this player has no box-score line: they did
             # not play. That is not a loss - most books void a DNP prop.
             return Verdict(BetStatus.VOID, None, "Player did not appear in this game.")
-        if combo:
-            # PRA and friends: the same columns that were summed to project it.
-            return Verdict(None, float(sum(getattr(row, c) or 0 for c in combo)), "")
-        return Verdict(None, float(getattr(row, stat_col) or 0), "")
+        # PRA, fantasy score and friends: the same weighted columns that were
+        # summed to project it.
+        return Verdict(None, nba_stat_value(row, prop), "")
 
     if prop == "COMBINED_SCORE":
         return Verdict(None, float(game.home_team_score + game.away_team_score), "")

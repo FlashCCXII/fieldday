@@ -74,12 +74,15 @@ class NBAPlayerProjectionSummary(BaseModel):
     FGA: Optional[float] = None
     three_pm: Optional[float] = Field(None, alias='3PM')
     three_pa: Optional[float] = Field(None, alias='3PA')
+    FTM: Optional[float] = None
+    FTA: Optional[float] = None
     TOV: Optional[float] = None
     PRA: Optional[float] = None
     PR: Optional[float] = None
     PA: Optional[float] = None
     RA: Optional[float] = None
     STOCKS: Optional[float] = None
+    FANTASY: Optional[float] = None
     model_config = ConfigDict(populate_by_name=True)
 
 class NBATeamProjectionSummary(BaseModel):

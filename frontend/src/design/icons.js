@@ -110,7 +110,7 @@ const STAT_ICONS = {
   // NBA
   PTS: CircleDot, REB: Repeat, AST: Handshake, STL: Hand, BLK: Shield, TOV: RotateCcw,
   "3PM": Target, "3PA": Target, FGM: Target, FGA: Target, FTM: Target, FTA: Target,
-  PRA: Sigma,
+  PRA: Sigma, FANTASY: Sparkles,
   // Team markets
   MONEYLINE: Trophy, SPREAD: ArrowLeftRight, COMBINED_SCORE: Sigma, TEAM_POINTS: CircleDot,
 };
@@ -128,7 +128,9 @@ export function marketLabel(prop) {
                     "yards per carry": "Yards per carry", "anytime td": "Anytime TD",
                     pr: "Pts + reb", pa: "Pts + ast", ra: "Reb + ast", stocks: "Steals + blocks",
                     reb: "Rebounds", ast: "Assists", stl: "Steals", blk: "Blocks",
-                    tov: "Turnovers", pra: "Pts + reb + ast",
+                    tov: "Turnovers", pra: "Pts + reb + ast", fgm: "Field goals made",
+                    fga: "Field goals attempted", ftm: "Free throws made", fta: "Free throws attempted",
+                    fantasy: "Fantasy score",
                     btts: "Both teams score", rbis: "RBIs", "hits runs rbis": "Hits + runs + RBIs",
                     "batter walks": "Walks", "batter strikeouts": "Strikeouts (batting)",
                     "pitcher strikeouts": "Strikeouts", "pitcher outs": "Outs recorded",

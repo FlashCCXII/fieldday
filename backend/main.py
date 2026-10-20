@@ -747,6 +747,12 @@ NFL_PROP_POSITIONS = ("QB", "RB", "FB", "WR", "TE", "K")
 # drop anyone traded away.
 NBA_ROSTER_LOOKBACK_DAYS = 21
 
+# NBA markets in the order the DFS apps list them: the headline stats and
+# combos first, then shooting and the rest.
+_NBA_FIRST = ("pts", "reb", "ast", "pra", "fantasy", "3pm", "pr", "pa", "ra", "stl", "blk", "stocks", "tov")
+NBA_PROP_ORDER = [k.upper() for k in _NBA_FIRST] + [
+    k.upper() for k in [*PLAYER_VALID_STATS, *NBA_COMPOSITE_STATS] if k not in _NBA_FIRST]
+
 # --- Trimming the roster to the players anyone actually bets on -------------
 #
 # The full roster is noisy: five receivers who play special teams, a third
@@ -1350,7 +1356,7 @@ def get_matchup_roster(
             ]
             # No positions in basketball_players, so there's one group and the
             # top of the rotation by minutes is what gets shown.
-            nba_props = [k.upper() for k in [*PLAYER_VALID_STATS.keys(), *NBA_COMPOSITE_STATS.keys()]]
+            nba_props = list(NBA_PROP_ORDER)
             ranked_nba = _rank_by_usage(
                 players,
                 _nba_usage(db, [p.id for p in players], game.game_date),
@@ -1368,7 +1374,7 @@ def get_matchup_roster(
             matchup=matchup,
             home_players=nba_roster(game.home_team_id, True),
             away_players=nba_roster(game.away_team_id, False),
-            player_props=[k.upper() for k in [*PLAYER_VALID_STATS.keys(), *NBA_COMPOSITE_STATS.keys()]],
+            player_props=list(NBA_PROP_ORDER),
             team_props=list(TEAM_VALID_STATS.keys()),
         )
 

@@ -33,6 +33,11 @@ ODDS_MARKETS = {
         "pa": "player_points_assists",
         "ra": "player_rebounds_assists",
         "stocks": "player_blocks_steals",
+        "tov": "player_turnovers",
+        "fgm": "player_field_goals",
+        "ftm": "player_frees_made",
+        "fta": "player_frees_attempted",
+        "fantasy": "player_fantasy_points",      # DFS apps only
     },
     # Keys are OUR market keys (gamelines/props.py MARKETS).
     "wnba": {

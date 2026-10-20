@@ -51,6 +51,8 @@ VALID_STATS = {
     'fga': 'field_goals_attempted',
     '3pm': 'three_pointers_made',
     '3pa': 'three_pointers_attempted',
+    'ftm': 'free_throws_made',
+    'fta': 'free_throws_attempted',
     'tov': 'turnovers',
 }
 
@@ -60,13 +62,26 @@ MINUTE_SCALED = set(VALID_STATS.values())
 # Combo markets books and DFS apps post. Each component is projected through
 # the full engine (own recency, opponent, minutes), summed, and its sd
 # combined with a common correlation; the last-N strip is summed PER GAME.
+# {column: weight}. Plain combos weigh each stat 1.
 COMPOSITE_STATS = {
-    "pra": ("points", "rebounds", "assists"),
-    "pr": ("points", "rebounds"),
-    "pa": ("points", "assists"),
-    "ra": ("rebounds", "assists"),
-    "stocks": ("steals", "blocks"),
+    "pra": {"points": 1, "rebounds": 1, "assists": 1},
+    "pr": {"points": 1, "rebounds": 1},
+    "pa": {"points": 1, "assists": 1},
+    "ra": {"rebounds": 1, "assists": 1},
+    "stocks": {"steals": 1, "blocks": 1},
+    # NBA fantasy score as the DFS apps post it: points 1, rebound 1.2,
+    # assist 1.5, steal 3, block 3, turnover -1.
+    "fantasy": {"points": 1, "rebounds": 1.2, "assists": 1.5, "steals": 3, "blocks": 3, "turnovers": -1},
 }
+
+
+def stat_value(row, key):
+    """The settled value of market `key` from one box-score row (None = unknown market)."""
+    key = (key or "").lower()
+    if key in COMPOSITE_STATS:
+        return float(sum(w * (getattr(row, c) or 0) for c, w in COMPOSITE_STATS[key].items()))
+    col = VALID_STATS.get(key)
+    return float(getattr(row, col) or 0) if col else None
 # Assumed, not fitted: a player's lines move together with his minutes, but
 # not perfectly. Stated plainly, as for the NFL composites.
 COMPOSITE_CORRELATION = 0.3
@@ -404,31 +419,36 @@ def _split_avg(stats, get, want_home):
     return round(statistics.mean(allv), 1) if allv else 0.0
 
 
-def _project_composite(db, player_id, opponent_team_id, cols, is_home, as_of, config):
+def _project_composite(db, player_id, opponent_team_id, weights, is_home, as_of, config):
+    """Weighted sum of the component projections ({column: weight})."""
+    cols, ws = list(weights), list(weights.values())
     parts = [project_player_stat(db, player_id, opponent_team_id, c, is_home, as_of=as_of, config=config)
              for c in cols]
     if any(p is None for p in parts):
         return None
-    sds = [p["sd"] for p in parts]
+    # Var(sum w_i X_i) with a common correlation; a negative weight (turnovers
+    # in fantasy score) correctly offsets rather than adds.
+    sds = [w * p["sd"] for w, p in zip(ws, parts)]
     var = sum(x * x for x in sds)
     for i, a in enumerate(sds):
         for b in sds[i + 1:]:
             var += 2 * COMPOSITE_CORRELATION * a * b
+    wsum = lambda key: round(sum(w * p[key] for w, p in zip(ws, parts)), 1)  # noqa: E731
     first = parts[0]
     # Strip: components come from the same game list, newest first - sum by
     # position (and date, to be safe).
     strip = []
     for games in zip(*(p.get("recent_games") or [] for p in parts)):
         if len({g.get("date") for g in games}) == 1:
-            strip.append({**games[0], "value": round(sum(g["value"] for g in games), 1)})
+            strip.append({**games[0], "value": round(sum(w * g["value"] for w, g in zip(ws, games)), 1)})
     return {
-        "projected": sum(p["projected"] for p in parts),
-        "sd": var ** 0.5,
-        "recent_avg": round(sum(p["recent_avg"] for p in parts), 1),
+        "projected": sum(w * p["projected"] for w, p in zip(ws, parts)),
+        "sd": max(var, 0.0) ** 0.5,
+        "recent_avg": wsum("recent_avg"),
         "vs_opponent_avg": first["vs_opponent_avg"] if not all(isinstance(p["vs_opponent_avg"], (int, float)) for p in parts)
-        else round(sum(p["vs_opponent_avg"] for p in parts), 1),
-        "home_avg": round(sum(p["home_avg"] for p in parts), 1),
-        "away_avg": round(sum(p["away_avg"] for p in parts), 1),
+        else wsum("vs_opponent_avg"),
+        "home_avg": wsum("home_avg"),
+        "away_avg": wsum("away_avg"),
         "projected_minutes": first["projected_minutes"],
         "games_in_pool": first["games_in_pool"],
         "recent_games": strip,
