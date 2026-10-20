@@ -20,6 +20,8 @@ ODDS_MARKETS = {
         "INTERCEPTIONS": "player_pass_interceptions",
         "LONGEST_RECEPTION": "player_reception_longest",
         "ANYTIME_TD": "player_tds_over",
+        "RUSH_REC_YARDS": "player_rush_reception_yds",
+        "PASS_RUSH_YARDS": "player_pass_rush_yds",
     },
     "nba": {
         "pts": "player_points",
@@ -83,7 +85,8 @@ ODDS_MARKETS = {
 
 DEFAULT_MARKETS = {
     "nfl": ("PASSING_YARDS", "RUSHING_YARDS", "RECEIVING_YARDS", "RECEPTIONS"),
-    "nba": ("pts", "reb", "ast", "3pm"),
+    # Fantasy score: DFS apps only, and among the most-played NBA props there.
+    "nba": ("pts", "reb", "ast", "3pm", "fantasy"),
     "wnba": ("POINTS", "REBOUNDS", "ASSISTS", "THREES"),
     "nhl": ("POINTS", "SHOTS_ON_GOAL", "ASSISTS", "SAVES"),
     "mlb": ("HITS", "TOTAL_BASES", "HITS_RUNS_RBIS", "PITCHER_STRIKEOUTS"),

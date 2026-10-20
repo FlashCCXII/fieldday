@@ -40,8 +40,8 @@ name: Odds refresh
 #   16:15 UTC Sundays (12:15pm ET; 11:15am in winter) - NFL games in the
 #     next 6 hours, after most inactives are announced.
 # Cost: one more fetch per game on its game day, ~+2K credits a month.
-# With them, 20K-plan estimate: NFL+NBA+NHL ~8K a month (worst ~10K);
-# NBA+NHL+MLB in spring ~11K (worst ~14K).
+# With them, 20K-plan estimate: NFL+NBA+NHL ~8.5K a month (worst ~11K, NBA fantasy score included);
+# NBA+NHL+MLB in spring ~11.5K (worst ~15K).
 #
 # Sportsbook lines (DraftKings, FanDuel...) on top of the DFS apps: add "us" to
 # ODDS_REGIONS. That roughly doubles every number above - the $59 plan then.
