@@ -35,6 +35,8 @@ name: Odds refresh
 # PRE-GAME REFRESHES: lines move on injury news and late scratches, so two
 # more runs re-fetch only games about to start (a game fetched in the last
 # 3 hours is skipped):
+#   17:00 UTC daily (1pm ET; noon in winter) - games in the next 4 hours:
+#     afternoon tip-offs and day games, which start before the 21:00 run.
 #   21:00 UTC daily (5pm ET; 4pm in winter) - games in the next 8 hours:
 #     NBA/NHL/MLB evening games and TNF/SNF/MNF.
 #   16:15 UTC Sundays (12:15pm ET; 11:15am in winter) - NFL games in the
@@ -51,6 +53,7 @@ name: Odds refresh
 on:
   schedule:
     - cron: "0 14 * * *"     # daily: every upcoming game (NFL 7 days, others 72h)
+    - cron: "0 17 * * *"     # daily midday: afternoon games in the next 4 hours
     - cron: "0 21 * * *"     # daily pre-game: games in the next 8 hours
     - cron: "15 16 * * 0"    # Sunday pre-kickoff: NFL games in the next 6 hours
   workflow_dispatch:
@@ -80,8 +83,8 @@ jobs:
       ODDS_LEAGUES: ${{ inputs.leagues || vars.ODDS_LEAGUES || 'nfl,nba,wnba,mlb,nhl' }}
       # The pre-game crons look only a few hours ahead and refresh anything
       # older than 3 hours; the morning run keeps its once-a-day rule.
-      ODDS_HOURS: ${{ inputs.hours || (github.event.schedule == '0 21 * * *' && '8') || (github.event.schedule == '15 16 * * 0' && '6') || '168' }}
-      ODDS_MIN_AGE_HOURS: ${{ (github.event.schedule == '0 21 * * *' || github.event.schedule == '15 16 * * 0') && '3' || '20' }}
+      ODDS_HOURS: ${{ inputs.hours || (github.event.schedule == '0 17 * * *' && '4') || (github.event.schedule == '0 21 * * *' && '8') || (github.event.schedule == '15 16 * * 0' && '6') || '168' }}
+      ODDS_MIN_AGE_HOURS: ${{ (github.event.schedule == '0 17 * * *' || github.event.schedule == '0 21 * * *' || github.event.schedule == '15 16 * * 0') && '3' || '20' }}
       ODDS_DAILY_NEED: ${{ vars.ODDS_DAILY_NEED || '12' }}
       ODDS_RESET_DAY: ${{ vars.ODDS_RESET_DAY || '1' }}
       ODDS_REGIONS: us_dfs
