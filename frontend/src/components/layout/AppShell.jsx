@@ -12,7 +12,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { ChevronUp, LogOut, MoreHorizontal, Settings, UserRound } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronUp, LogOut, MoreHorizontal, Settings, UserRound } from "lucide-react";
 
 import Logo, { LogoMark, Wordmark } from "../brand/Logo.jsx";
 import LeagueSwitch from "./LeagueSwitch.jsx";
@@ -22,6 +22,7 @@ import SiteFooter from "./SiteFooter.jsx";
 import Modal from "../ui/Modal.jsx";
 import Button from "../ui/Button.jsx";
 import SlipPanel from "../slip/SlipPanel.jsx";
+import { useSlipRail } from "../slip/useSlipRail.js";
 import { useExpectedHits } from "../slip/slipUtils.js";
 import SlipProbe from "../slip/SlipProbe.jsx";
 import { ABOUT_NAV, NAV, SETTINGS_NAV } from "../../design/icons.js";
@@ -239,10 +240,44 @@ function SlipDock() {
   );
 }
 
+const RAIL_COLUMNS = {
+  hidden: "xl:grid-cols-[15rem_minmax(0,1fr)]",
+  collapsed: "xl:grid-cols-[15rem_minmax(0,1fr)_3rem]",
+  open: "xl:grid-cols-[15rem_minmax(0,1fr)_22rem]",
+};
+
+function SlipRail({ rail, count }) {
+  if (rail.state === "hidden") return null;
+  if (rail.state === "collapsed") {
+    return (
+      <aside aria-label="Bet slip (collapsed)" className="sticky top-0 hidden h-screen flex-col items-center border-l border-line bg-surface pt-5 xl:flex">
+        <button type="button" onClick={rail.expand} aria-label={`Open bet slip (${count} ${count === 1 ? "pick" : "picks"})`}
+                title="Open bet slip"
+                className="flex flex-col items-center gap-2 rounded-lg px-1.5 py-2 text-muted hover:bg-elevated hover:text-content">
+          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          <span className="tnum flex h-6 min-w-6 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-bold text-accent-fg">{count}</span>
+          <span className="text-2xs font-semibold uppercase tracking-wider [writing-mode:vertical-rl]">Bet slip</span>
+        </button>
+      </aside>
+    );
+  }
+  return (
+    <aside aria-label="Bet slip" className="sticky top-0 hidden h-screen flex-col border-l border-line bg-surface xl:flex">
+      <button type="button" onClick={rail.collapse} aria-label="Collapse bet slip" title="Collapse bet slip"
+              className="absolute -left-3 top-6 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface text-muted shadow-sm hover:text-content">
+        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+      <SlipPanel className="h-full" />
+    </aside>
+  );
+}
+
 export default function AppShell({ league, setLeague, children }) {
   const [authOpen, setAuthOpen] = useState(false);
+  const slip = useBetSlip();
+  const rail = useSlipRail(slip.count);
   return (
-    <div className="min-h-screen bg-canvas text-content lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_22rem]">
+    <div className={cn("min-h-screen bg-canvas text-content lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]", RAIL_COLUMNS[rail.state])}>
       <a href="#main-content"
          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:text-accent-fg">
         Skip to content
@@ -256,9 +291,7 @@ export default function AppShell({ league, setLeague, children }) {
           <SiteFooter />
         </main>
       </div>
-      <aside aria-label="Bet slip" className="sticky top-0 hidden h-screen flex-col border-l border-line bg-surface xl:flex">
-        <SlipPanel className="h-full" />
-      </aside>
+      <SlipRail rail={rail} count={slip.count} />
       <TabBar />
       <SlipDock />
       <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
