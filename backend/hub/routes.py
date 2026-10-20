@@ -81,8 +81,13 @@ def register(app, get_db, get_current_user):
                     db.rollback()
             items = sorted((i for p in parts for i in p.get("items") or []),
                            key=lambda t: (-max(t["overs"], t["unders"]) / t["games"], -t["streak"]["length"]))
-            return {"league": "all", "items": items, "definition": discovery.DEFINITION,
-                    "leagues": sorted({i["league"] for i in items})}
+            out = {"league": "all", "items": items, "definition": discovery.DEFINITION,
+                   "leagues": sorted({i["league"] for i in items})}
+            # Say WHY it's empty: with no posted lines anywhere there's nothing
+            # to compare against (usually the odds quota), not "no extremes".
+            if not items and parts and all(p.get("note") for p in parts):
+                out["note"] = "No posted lines are loaded right now, so there's nothing to compare against yet."
+            return out
         lg = _league(league)
         return cache.get_or_compute(db, "trends", lg, lambda: discovery.trends(db, lg))
 
