@@ -40,8 +40,11 @@ name: Odds refresh
 #   16:15 UTC Sundays (12:15pm ET; 11:15am in winter) - NFL games in the
 #     next 6 hours, after most inactives are announced.
 # Cost: one more fetch per game on its game day, ~+2K credits a month.
-# With them, 20K-plan estimate: NFL+NBA+NHL ~8.5K a month (worst ~11K, NBA fantasy score included);
-# NBA+NHL+MLB in spring ~11.5K (worst ~15K).
+# Markets (odds/markets.py DEFAULT_MARKETS, Oct 2026): NFL 7, NBA 9, NHL 4, MLB 6.
+# 20K-plan estimate with the pre-game runs: NFL+NBA+NHL ~12K a month (worst
+# ~16K). SPRING (NBA+NHL+MLB at ~13 games a day) would run ~17K (worst well
+# over 20K) - before March, trim MLB/NBA markets or move to the $59 plan.
+# ODDS_DAILY_NEED pacing protects game days if a month runs hot.
 #
 # Sportsbook lines (DraftKings, FanDuel...) on top of the DFS apps: add "us" to
 # ODDS_REGIONS. That roughly doubles every number above - the $59 plan then.

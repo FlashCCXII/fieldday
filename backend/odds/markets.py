@@ -84,12 +84,17 @@ ODDS_MARKETS = {
 }
 
 DEFAULT_MARKETS = {
-    "nfl": ("PASSING_YARDS", "RUSHING_YARDS", "RECEIVING_YARDS", "RECEPTIONS"),
-    # Fantasy score: DFS apps only, and among the most-played NBA props there.
-    "nba": ("pts", "reb", "ast", "3pm", "fantasy"),
+    # Oct 2026: the most-played DFS markets per sport. Budget for the 20K plan
+    # is in .github/workflows/odds-refresh.yml - re-check it before adding more.
+    "nfl": ("PASSING_YARDS", "RUSHING_YARDS", "RECEIVING_YARDS", "RECEPTIONS",
+            "PASSING_TDS", "RUSH_REC_YARDS", "PASS_RUSH_YARDS"),
+    # Fantasy score is DFS-only and among the most-played NBA props there.
+    "nba": ("pts", "reb", "ast", "3pm", "fantasy", "pra", "pr", "pa", "ra"),
     "wnba": ("POINTS", "REBOUNDS", "ASSISTS", "THREES"),
     "nhl": ("POINTS", "SHOTS_ON_GOAL", "ASSISTS", "SAVES"),
-    "mlb": ("HITS", "TOTAL_BASES", "HITS_RUNS_RBIS", "PITCHER_STRIKEOUTS"),
+    # Hitter fantasy and pitcher outs added during the World Series (few games).
+    # In spring, with ~13 games a day, MLB's six markets need a budget check.
+    "mlb": ("HITS", "TOTAL_BASES", "HITS_RUNS_RBIS", "PITCHER_STRIKEOUTS", "HITTER_FANTASY", "PITCHER_OUTS"),
 }
 
 # How far ahead to fetch props, per league. Daily sports post props a day or
