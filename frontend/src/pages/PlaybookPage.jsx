@@ -158,7 +158,10 @@ export default function PlaybookPage() {
   const slip = useBetSlip();
   const { leagues } = useLeagues();
   const pool = useAllTopPicks();
-  const sports = leagues.filter((l) => (l.markets ?? ["player"]).includes("player") && (pool.data?.leagues ?? []).includes(l.id));
+  // Every sport with player picks gets a chip; one with nothing in the pool
+  // right now (between slates, no lines yet) is shown disabled, not hidden.
+  const sports = leagues.filter((l) => (l.markets ?? ["player"]).includes("player"));
+  const hasPicks = (id) => !pool.data || (pool.data.leagues ?? []).includes(id);
   const [f, setF] = useState(DEFAULTS);
   const set = (patch) => setF((cur) => ({ ...cur, ...patch }));
   const [adv, setAdv] = useState(false);
@@ -204,7 +207,9 @@ export default function PlaybookPage() {
           <button type="button" aria-pressed={!f.sports.length} onClick={() => set({ sports: [] })} className={chip(!f.sports.length)}>All sports</button>
           {sports.map((l) => (
             <button key={l.id} type="button" aria-pressed={f.sports.includes(l.id)} onClick={() => set({ sports: toggle(f.sports, l.id) })}
-                    className={chip(f.sports.includes(l.id))}>
+                    disabled={!hasPicks(l.id) && !f.sports.includes(l.id)}
+                    title={hasPicks(l.id) ? undefined : `No ${l.short_name} picks right now`}
+                    className={`${chip(f.sports.includes(l.id))} disabled:cursor-not-allowed disabled:opacity-40`}>
               <SportIcon league={l.id} size={12} title="" /> {l.short_name}
             </button>
           ))}

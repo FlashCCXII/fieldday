@@ -1871,8 +1871,14 @@ def _current_slate(matchups, sport):
     NBA has no weeks. Games run most nights and a "slate" means tonight, so it
     scopes to the first date with unplayed games instead. Using a week there
     would be inventing a concept the sport doesn't have.
+
+    "Unplayed" means NOT STARTED, not "no score yet": scores only land with
+    the next data refresh, so once tonight's last game tipped off the slate
+    used to stay pinned to tonight - every game skipped as started - and the
+    sport vanished from Top Picks and Playbook until morning.
     """
-    unplayed = [m for m in matchups if m.home_score is None]
+    unplayed = [m for m in matchups
+                if m.home_score is None and not clock.has_started(getattr(m, "start_at", None))]
     if not unplayed:
         return []
 

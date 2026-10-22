@@ -206,8 +206,9 @@ from core.models import Sport as _Sport
 
 
 class _M:
-    def __init__(self, gid, week, day, score=None):
+    def __init__(self, gid, week, day, score=None, start_at=None):
         self.game_id, self.week, self.game_date, self.home_score = gid, week, day, score
+        self.start_at = start_at
 
 
 # The earliest UNPLAYED week, not the smallest number present - a window opened
@@ -221,6 +222,14 @@ nba = [_M(10, None, TODAY), _M(11, None, TODAY), _M(12, None, TODAY + timedelta(
 check("NBA scopes to the next date instead",
       {m.game_id for m in _current_slate(nba, _Sport.BASKETBALL)}, {10, 11})
 check("an empty slate is handled", _current_slate([], _Sport.FOOTBALL), [])
+
+# Reported Oct 2026: once tonight's games tipped off (no scores yet), NBA
+# vanished from Top Picks/Playbook until morning. Started = played for slating.
+_past = "2000-01-01T00:00:00Z"
+tipped = [_M(20, None, TODAY, start_at=_past), _M(21, None, TODAY, start_at=_past),
+          _M(22, None, TODAY + timedelta(days=1), start_at="2999-01-01T00:00:00Z")]
+check("started-but-unscored games don't pin the slate",
+      {m.game_id for m in _current_slate(tipped, _Sport.BASKETBALL)}, {22})
 
 
 from core.top_picks import calibrated as _cal  # noqa: E402
