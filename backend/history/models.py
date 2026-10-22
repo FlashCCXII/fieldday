@@ -52,6 +52,9 @@ class ProjectionSnapshot(Base):
     generated_at = Column(DateTime, nullable=False)
     kind = Column(String, nullable=False, default="live")
     run = Column(String)
+    # Was this one of that day's Top Picks when the snapshot was taken (the
+    # list users actually saw)? Past Weeks leads with these (item 23e).
+    top_pick = Column(Boolean, default=False)
 
     # Filled after the game, by fill_actuals(). Never touches the fields above.
     actual = Column(Float)

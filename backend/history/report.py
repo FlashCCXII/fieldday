@@ -73,7 +73,7 @@ def _row(s: S) -> dict:
         "side": side, "p_side": p_side, "consistency": s.consistency,
         "adjustments": s.adjustments or {}, "model_version": s.model_version,
         "generated_at": s.generated_at.isoformat() + "Z" if s.generated_at else None,
-        "kind": s.kind, "run": s.run,
+        "kind": s.kind, "run": s.run, "top_pick": bool(getattr(s, "top_pick", False)),
         "actual": s.actual, "dnp": bool(s.dnp), "settled": s.settled_at is not None,
         "diff": None if s.actual is None else round(s.actual - s.projected, 1),
         "hit": hit,
@@ -197,3 +197,71 @@ def week_report(db: Session, league: str, season: int, week: int) -> dict:
             "kinds": sorted({r["kind"] for r in rows}),
             "games": games, "rows": rows, "scorecard": scorecard(rows), "season_scorecard": scorecard(season_rows),
             "small_n": SMALL_N}
+
+
+# --- the regular-user view (item 23e) -------------------------------------------------------
+#
+# One question: "How did the model do this week?" One card per player, grouped
+# by game, each stat a chip (hit / missed / didn't play). Leads with the Top
+# Picks we featured at the time; everything else behind "Show all players".
+# No acronyms, no internal counts - the technical scorecard is admin-only
+# (/admin/metrics/history/week).
+
+WEEK_SMALL_N = 10     # below this a week's hit count isn't headlined
+
+
+def _outcome(r) -> str:
+    if r["dnp"]:
+        return "dnp"
+    if r["actual"] is None:
+        return "pending"
+    if r["line"] is not None and r["actual"] == r["line"]:
+        return "push"
+    return "hit" if r["hit"] else "miss"
+
+
+def _tally(chips) -> dict:
+    graded = [c for c in chips if c["outcome"] in ("hit", "miss")]
+    n = len(graded)
+    return {"hits": sum(1 for c in graded if c["outcome"] == "hit"), "n": n, "small": n < WEEK_SMALL_N}
+
+
+def public_week(db: Session, league: str, season: int, week: int) -> dict:
+    from core.top_picks import calibrated
+    full = week_report(db, league, season, week)
+    rows = full["rows"]
+    featured = any(r["top_pick"] for r in rows)
+    games = {g["game_id"]: {**{k: g[k] for k in ("game_id", "matchup", "game_date", "kickoff_at", "away_abbr",
+                                                "home_abbr", "away_score", "home_score", "final")},
+                           "players": {}} for g in full["games"]}
+    all_chips = []
+    for r in rows:
+        chance = None if r["p_side"] is None else round(calibrated(r["p_side"]))
+        # Before Top Picks were flagged, "our strongest calls" stand in -
+        # labelled as such, never called Top Picks.
+        strong = r["top_pick"] if featured else (chance is not None and chance >= 60)
+        chip = {"market": r["market"], "outcome": _outcome(r), "expected": r["projected"], "actual": r["actual"],
+                "line": r["line"], "side": r["side"], "chance": chance, "top": bool(strong)}
+        all_chips.append(chip)
+        g = games.get(r["game_id"])
+        if g is None:
+            continue
+        p = g["players"].setdefault(r["player_id"], {"player_id": r["player_id"], "name": r["player_name"],
+                                                      "team_abbr": r["team_abbr"], "position": r["position"],
+                                                      "top": False, "chips": []})
+        p["chips"].append(chip)
+        p["top"] = p["top"] or chip["top"]
+    out_games = []
+    for g in games.values():
+        players = list(g.pop("players").values())
+        if players:
+            out_games.append({**g, "players": players})
+    final = sum(1 for g in out_games if g["final"])
+    return {
+        "league": league, "season": season, "week": week, "label": full["label"],
+        "reconstructed": "reconstructed" in full["kinds"],
+        "top_label": "Top Picks" if featured else "Our strongest calls",
+        "status": {"games": len(out_games), "final": final, "in_progress": len(out_games) - final},
+        "summary": {"top": _tally([c for c in all_chips if c["top"]]), "all": _tally(all_chips)},
+        "games": out_games,
+    }

@@ -1505,6 +1505,18 @@ def my_profile(db: Session = Depends(get_db), current_user: User = Depends(get_c
     return _profile_out(db, current_user, current_user)
 
 
+@app.get("/admin/metrics/history/week")
+def admin_history_week(season: int, week: int, league: str = Query("nfl"), db: Session = Depends(get_db),
+                       current_user: User = Depends(get_current_user)):
+    """Past Weeks' technical scorecard (MAE, bias, calibration, coverage...) - dev mode only (23e)."""
+    from billing.entitlements import is_admin
+    from history import report as history_report
+    from history.routes import _league as history_league
+    if not is_admin(current_user):
+        raise HTTPException(403, "Admins only.")
+    return history_report.week_report(db, history_league(league), season, week)
+
+
 @app.get("/me/settings")
 def my_settings(current_user: User = Depends(get_current_user)):
     """Display settings that follow the user across devices (core/user_settings.py)."""

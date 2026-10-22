@@ -163,6 +163,7 @@ def _snapshot_row(db, *, game_meta, player, market, line_for, as_of=None, kind="
 
 def _same(a: ProjectionSnapshot, b: ProjectionSnapshot) -> bool:
     return (a.model_version == b.model_version and a.line == b.line
+            and bool(a.top_pick) == bool(b.top_pick)
             and round(a.projected, 1) == round(b.projected, 1)
             and abs((a.p_over or 0) - (b.p_over or 0)) < 0.5)
 
@@ -215,6 +216,17 @@ def snapshot_upcoming(db: Session, days: int = 8, now: Optional[datetime] = None
             return float(p[0]["line"]), f"posted:{p[0]['book']}"
         return _half_point(recent), "recent"
 
+    # The Top Picks list as users see it right now: snapshots of those
+    # (player, market) pairs are flagged, so Past Weeks can show how the
+    # picks we actually featured did.
+    try:
+        featured = {(int(p.game_id), str(p.player_id), str(p.prop).upper())
+                    for p in main.get_top_picks(league=league, days=days, limit=25, game_id=None, db=db)}
+    except Exception as exc:  # noqa: BLE001 - the archive never depends on it
+        db.rollback()
+        log(f"  top picks unavailable for flags: {type(exc).__name__}: {exc}")
+        featured = set()
+
     written = skipped = games = 0
     for m in main.get_schedule(league=league, days=days, db=db):
         if m.home_score is not None or clock.has_started(m.start_at, now.replace(tzinfo=timezone.utc)):
@@ -257,6 +269,7 @@ def snapshot_upcoming(db: Session, days: int = 8, now: Optional[datetime] = None
                     continue
                 if row is None:
                     continue
+                row.top_pick = (int(m.game_id), str(row.player_id), str(market).upper()) in featured
                 prev = latest.get((row.player_id, market))
                 if prev is not None and _same(prev, row):
                     skipped += 1

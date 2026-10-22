@@ -32,4 +32,6 @@ def history_weeks(league: str = Query("nfl"), db: Session = Depends(_db)):
 
 @router.get("/history/week")
 def history_week(season: int, week: int, league: str = Query("nfl"), db: Session = Depends(_db)):
-    return report.week_report(db, _league(league), season, week)
+    # Regular users: plain cards (23e). The technical scorecard is admin-only:
+    # GET /admin/metrics/history/week (main.py), 403 for everyone else.
+    return report.public_week(db, _league(league), season, week)

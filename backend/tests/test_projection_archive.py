@@ -148,6 +148,32 @@ rep10 = report.week_report(db, "nfl", 2026, 10)
 check("report says it's reconstructed", (rep10["kinds"], rep10["scorecard"]["reconstructed"] > 0),
       (["reconstructed"], True))
 
+# --- 5. the regular-user view and the admin scorecard (23e) ---------------------------------------
+pub = report.public_week(db, "nfl", 2026, 11)
+names = [p["name"] for g in pub["games"] for p in g["players"]]
+check("one card per player (never repeated across rows)", len(names), len(set(names)))
+check("no acronyms or internal counts in the public view",
+      any(k in str(pub) for k in ("'mae'", "'bias'", "calibration", "'graded'", "awaiting")), False)
+chip = next(c for g in pub["games"] for p in g["players"] for c in p["chips"])
+check("chips carry plain fields", set(chip), {"market", "outcome", "expected", "actual", "line", "side", "chance", "top"})
+check("summary counts hits out of graded", set(pub["summary"]["all"]), {"hits", "n", "small"})
+check("weeks before Top Picks were flagged are labelled honestly", pub["top_label"] in ("Top Picks", "Our strongest calls"), True)
+os.environ["ADMIN_UIDS"] = "uid-admin"
+from fastapi import HTTPException  # noqa: E402
+from core.models import User  # noqa: E402
+from history import routes as history_routes  # noqa: E402
+db.add_all([User(id=901, email="a@x", firebase_uid="uid-admin"), User(id=902, email="b@x", firebase_uid="uid-reg")])
+db.commit()
+try:
+    main.admin_history_week(season=2026, week=11, league="nfl", db=db, current_user=db.get(User, 902))
+    check("admin scorecard: non-admin gets 403", "allowed", 403)
+except HTTPException as exc:
+    check("admin scorecard: non-admin gets 403", exc.status_code, 403)
+adm = main.admin_history_week(season=2026, week=11, league="nfl", db=db, current_user=db.get(User, 901))
+check("admin scorecard: admin gets the full scorecard", "calibration" in adm["scorecard"], True)
+check("public endpoint has no scorecard",
+      "scorecard" in history_routes.history_week(season=2026, week=11, league="nfl", db=db), False)
+
 db.close()
 print(f"\n{'=' * 60}")
 for name, got, want in FAIL:
