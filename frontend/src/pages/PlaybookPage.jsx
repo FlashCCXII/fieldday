@@ -43,11 +43,47 @@ const activeCount = (f) => ["window", "side", "min_chance", "max_per_game", "one
   "include_games", "exclude_games", "must_players", "never_players", "include_markets", "exclude_markets"]
   .filter((k) => JSON.stringify(f[k]) !== JSON.stringify(DEFAULTS[k])).length;
 
-function Advanced({ f, set, pool }) {
-  const games = useMemo(() => [...new Map(pool.map((p) => [`${p.league}:${p.game_id}`, p.matchup])).entries()], [pool]);
-  const markets = useMemo(() => [...new Set(pool.map((p) => p.prop))].sort(), [pool]);
-  const players = useMemo(() => [...new Map(pool.map((p) => [`${p.league}:${p.player_id}`, p.player_name])).entries()]
-    .sort((a, b) => a[1].localeCompare(b[1])), [pool]);
+const shortDay = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : "");
+
+// Markets and games are grouped per sport: NHL assists and NBA assists are
+// different markets, and DAL @ CHI can be on the same night in three sports.
+// Market keys are "league:PROP" (playbook/generator.py _market_ok).
+function bySport(pool, sports, leagues) {
+  const order = leagues.map((l) => l.id);
+  const groups = new Map();
+  for (const p of pool) {
+    if (sports.length && !sports.includes(p.league)) continue;
+    if (!groups.has(p.league)) groups.set(p.league, { markets: new Set(), games: new Map() });
+    const g = groups.get(p.league);
+    g.markets.add(p.prop);
+    g.games.set(`${p.league}:${p.game_id}`, { label: p.matchup, day: p.game_date });
+  }
+  return [...groups.entries()]
+    .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
+    .map(([id, g]) => ({
+      id,
+      name: leagues.find((l) => l.id === id)?.short_name ?? id.toUpperCase(),
+      markets: [...g.markets].sort((a, b) => marketLabel(a).localeCompare(marketLabel(b))),
+      games: [...g.games.entries()].sort((a, b) => String(a[1].day).localeCompare(String(b[1].day)) || a[1].label.localeCompare(b[1].label)),
+    }));
+}
+
+function SportGroup({ id, name, children }) {
+  return (
+    <div className="space-y-1">
+      <p className="flex items-center gap-1 text-2xs font-semibold uppercase tracking-wide text-subtle">
+        <SportIcon league={id} size={11} title="" /> {name}
+      </p>
+      <div className="flex flex-wrap gap-1">{children}</div>
+    </div>
+  );
+}
+
+function Advanced({ f, set, pool, leagues }) {
+  const groups = useMemo(() => bySport(pool, f.sports, leagues), [pool, f.sports, leagues]);
+  const leagueName = (id) => leagues.find((l) => l.id === id)?.short_name ?? id.toUpperCase();
+  const players = useMemo(() => [...new Map(pool.map((p) => [`${p.league}:${p.player_id}`, `${p.player_name} · ${p.team_abbr} ${leagueName(p.league)}`])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1])), [pool, leagues]); // eslint-disable-line react-hooks/exhaustive-deps
   const [q, setQ] = useState("");
   const found = q.length >= 2 ? players.filter(([, n]) => n.toLowerCase().includes(q.toLowerCase())).slice(0, 6) : [];
   const name = Object.fromEntries(players);
@@ -105,17 +141,29 @@ function Advanced({ f, set, pool }) {
           {f.never_players.map((k) => <button key={k} type="button" className={chip(false)} onClick={() => set({ never_players: toggle(f.never_players, k) })}>Never: {name[k] ?? k} <X className="h-3 w-3" /></button>)}
         </div>
       </Row>
-      <Row label="Markets" hint="tap to include only these; tap again to clear">
-        <div className="flex flex-wrap gap-1">{markets.map((m) => (
-          <button key={m} type="button" aria-pressed={f.include_markets.includes(m)} className={chip(f.include_markets.includes(m))}
-                  onClick={() => set({ include_markets: toggle(f.include_markets, m) })}>{marketLabel(m)}</button>))}
+      <Row label="Markets" hint="per sport - picking some narrows only that sport">
+        <div className="space-y-2">{groups.map((g) => (
+          <SportGroup key={g.id} id={g.id} name={g.name}>
+            {g.markets.map((m) => {
+              const k = `${g.id}:${m}`;
+              return (
+                <button key={k} type="button" aria-pressed={f.include_markets.includes(k)} className={chip(f.include_markets.includes(k))}
+                        onClick={() => set({ include_markets: toggle(f.include_markets, k) })}>{marketLabel(m)}</button>
+              );
+            })}
+          </SportGroup>))}
         </div>
       </Row>
-      <Row label="Games" hint="leave a game out">
-        <div className="flex flex-wrap gap-1">{games.map(([k, label]) => (
-          <button key={k} type="button" aria-pressed={f.exclude_games.includes(k)}
-                  className={cn(chip(false), f.exclude_games.includes(k) && "line-through opacity-60")}
-                  onClick={() => set({ exclude_games: toggle(f.exclude_games, k) })}>{label}</button>))}
+      <Row label="Games" hint="tap to leave a game out">
+        <div className="space-y-2">{groups.map((g) => (
+          <SportGroup key={g.id} id={g.id} name={g.name}>
+            {g.games.map(([k, { label, day }]) => (
+              <button key={k} type="button" aria-pressed={f.exclude_games.includes(k)}
+                      className={cn(chip(false), f.exclude_games.includes(k) && "line-through opacity-60")}
+                      onClick={() => set({ exclude_games: toggle(f.exclude_games, k) })}>
+                {label} <span className="font-normal text-subtle">{shortDay(day)}</span>
+              </button>))}
+          </SportGroup>))}
         </div>
       </Row>
     </div>
@@ -247,7 +295,7 @@ export default function PlaybookPage() {
           {nAdv ? <button type="button" onClick={() => setF({ ...DEFAULTS, sports: f.sports, legs: f.legs, style: f.style })}
                           className="text-xs font-semibold text-accent-text hover:underline">Reset</button> : null}
         </div>
-        {adv ? <Advanced f={f} set={set} pool={pool.data?.picks ?? []} /> : null}
+        {adv ? <Advanced f={f} set={set} pool={pool.data?.picks ?? []} leagues={leagues} /> : null}
       </Card>
 
       {gen.isError ? (

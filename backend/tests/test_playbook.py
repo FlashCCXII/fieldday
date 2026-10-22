@@ -61,6 +61,17 @@ check("too few: says so and what to loosen - never fills with weak picks",
       (True, True, True))
 check("deterministic for the same input", ids(generate(POOL, Filters(legs=3), TODAY)), ids(generate(POOL, Filters(legs=3), TODAY)))
 
+# Markets are per sport: NHL assists aren't NBA assists, and narrowing one
+# sport's markets leaves the other sports alone.
+MK = [p(11, 10, 70, prop="AST"), p(12, 11, 69, league="nhl", prop="ASSISTS"), p(13, 12, 68, prop="PTS"),
+      p(14, 13, 67, league="nhl", prop="SHOTS_ON_GOAL")]
+check("nba:AST narrows NBA only; NHL untouched",
+      sorted(ids(generate(MK, Filters(legs=4, style="safer", include_markets=["nba:AST"]), TODAY))), [11, 12, 14])
+check("exclude is per sport too",
+      sorted(ids(generate(MK, Filters(legs=4, style="safer", exclude_markets=["nhl:ASSISTS"]), TODAY))), [11, 13, 14])
+check("a bare market name still works (older clients)",
+      ids(generate(MK, Filters(legs=4, style="safer", include_markets=["PTS"]), TODAY)), [13])
+
 # --- endpoint: free daily limit, refinements free, Field Pass unlimited ------------------------------
 import main  # noqa: E402
 from core.models import User  # noqa: E402

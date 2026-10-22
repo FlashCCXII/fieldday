@@ -82,6 +82,33 @@ def _day(p):
     return date.fromisoformat(d) if isinstance(d, str) else d
 
 
+def _split_market(key: str):
+    """'nba:AST' -> ('nba', 'AST'); a bare 'AST' -> (None, 'AST') = every sport."""
+    lg, _, m = str(key).rpartition(":")
+    return (lg.lower() or None), m.upper()
+
+
+def _market_ok(p, f: Filters) -> bool:
+    """
+    Markets are per sport ('nba:AST'), because hockey assists and NBA assists
+    are different markets. Including markets narrows ONLY the sports they
+    belong to: picking NBA points + rebounds leaves the NFL legs alone.
+    A bare market name (older clients) applies to every sport.
+    """
+    lg, m = p["league"].lower(), str(p["prop"]).upper()
+    inc = [_split_market(k) for k in f.include_markets]
+    scoped = [x for x in inc if x[0] == lg]
+    bare = [x for x in inc if x[0] is None]
+    if scoped and (lg, m) not in scoped:
+        return False
+    if bare and not scoped and (None, m) not in bare:
+        return False
+    for xl, xm in (_split_market(k) for k in f.exclude_markets):
+        if xm == m and xl in (None, lg):
+            return False
+    return True
+
+
 def _passes(p, f: Filters, today: date, min_chance: int) -> bool:
     if f.sports and p["league"] not in f.sports:
         return False
@@ -89,10 +116,7 @@ def _passes(p, f: Filters, today: date, min_chance: int) -> bool:
         return False
     if _game(p) in f.exclude_games or _player(p) in f.never_players or key_of(p) in f.exclude_keys:
         return False
-    m = str(p["prop"]).upper()
-    if f.include_markets and m not in {x.upper() for x in f.include_markets}:
-        return False
-    if m in {x.upper() for x in f.exclude_markets}:
+    if not _market_ok(p, f):
         return False
     if f.side and p["direction"] != f.side:
         return False
