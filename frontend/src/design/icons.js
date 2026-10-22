@@ -45,6 +45,7 @@ import {
   Trophy,
   UserRound,
   Users,
+  WandSparkles,
 } from "lucide-react";
 import { COPY } from "../copy/index.js";
 
@@ -55,8 +56,9 @@ import { COPY } from "../copy/index.js";
 export const NAV = [
   { to: "/", label: "Home", icon: House, tab: true },
   { to: "/players", label: "Players", icon: UserRound, tab: true },
-  { to: "/teams", label: "Teams", icon: Shield, tab: true },
+  { to: "/playbook", label: COPY.nav.playbook, icon: WandSparkles, protected: true, tab: true },
   { to: "/my-picks", label: COPY.nav.myPicks, icon: ClipboardList, protected: true, tab: true },
+  { to: "/teams", label: "Teams", icon: Shield },
   { to: "/discover", label: "Discover", icon: Sparkles },
   { to: "/past-weeks", label: "Past Weeks", icon: History },
   { to: "/community", label: "Leaderboard", icon: Trophy, protected: true },

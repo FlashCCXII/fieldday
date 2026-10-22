@@ -32,6 +32,7 @@ import GameLinesPage from "./pages/GameLinesPage.jsx";
 import TermsPage from "./pages/legal/TermsPage.jsx";
 import AdminPage from "./pages/AdminPage.jsx";
 import PlayOfDayHistoryPage from "./pages/PlayOfDayHistoryPage.jsx";
+import PlaybookPage from "./pages/PlaybookPage.jsx";
 import PrivacyPage from "./pages/legal/PrivacyPage.jsx";
 import ResponsibleGamingPage from "./pages/legal/ResponsibleGamingPage.jsx";
 
@@ -90,6 +91,7 @@ export default function App() {
           <Route path="/about" element={guarded(<AboutPage />)} />
           <Route path="/terms" element={guarded(<TermsPage />)} />
           <Route path="/play-of-the-day" element={guarded(<PlayOfDayHistoryPage />)} />
+          <Route path="/playbook" element={guarded(<PlaybookPage />)} />
           <Route path="/admin" element={<ProtectedRoute>{guarded(<AdminPage />)}</ProtectedRoute>} />
           <Route path="/privacy" element={guarded(<PrivacyPage />)} />
           <Route path="/responsible-gaming" element={guarded(<ResponsibleGamingPage />)} />

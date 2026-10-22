@@ -1,0 +1,94 @@
+"""Playbook (item 24): highest-likelihood legs under the user's filters, honestly combined."""
+import os
+import sys
+import types
+from datetime import date, timedelta
+
+DB = "/tmp/fieldday_playbook.db"
+os.environ["DATABASE_URL"] = f"sqlite:///{DB}"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.modules.setdefault("nfl_data_py", types.ModuleType("nfl_data_py"))
+if os.path.exists(DB):
+    os.remove(DB)
+
+from playbook.generator import Filters, generate  # noqa: E402
+
+PASS, FAIL = [], []
+
+
+def check(name, got, want):
+    (PASS if got == want else FAIL).append((name, got, want))
+
+
+TODAY = date(2026, 10, 21)
+
+
+def p(pid, game, prob, gap=0.5, league="nba", team="DET", prop="PTS", side="UNDER", day=0, book="prizepicks"):
+    return {"league": league, "game_id": game, "game_date": (TODAY + timedelta(days=day)).isoformat(),
+            "matchup": "X @ Y", "player_id": pid, "player_name": f"P{pid}", "team_abbr": team, "position": "G",
+            "is_home": True, "opponent_team_id": 1, "prop": prop, "line": 10.5, "line_book": book,
+            "direction": side, "probability": prob, "gap_sds": gap, "projected": 9.0, "recent_avg": 9.5}
+
+
+POOL = [p(1, 100, 72), p(2, 100, 70, team="BOS"), p(3, 200, 68), p(4, 300, 64, gap=1.8, prop="REB"),
+        p(5, 400, 58, gap=2.2, side="OVER"), p(6, 500, 54), p(7, 600, 66, league="nhl", prop="SHOTS_ON_GOAL", day=3),
+        p(8, 700, 61, book=None)]
+ids = lambda out: [l["player_id"] for l in out["legs"]]  # noqa: E731
+
+out = generate(POOL, Filters(legs=3, style="safer"), TODAY)
+check("safer: top chances, one per game", ids(out), [1, 3, 7])
+check("combined is the product, labelled an estimate", (out["combined"], "Estimate" in out["combined_note"]),
+      (round(72 * 68 * 66 / 10000, 1), True))
+check("each leg has a plain reason", all(l["reason"].startswith("Averaging") for l in out["legs"]), True)
+big = ids(generate(POOL, Filters(legs=3, style="bigger"), TODAY))
+check("bigger swing brings in the long-gap legs safer leaves out", (4 in big, 5 in big), (True, True))
+check("sports filter", set(l["league"] for l in generate(POOL, Filters(legs=3, sports=["nhl"]), TODAY)["legs"]), {"nhl"})
+check("today only drops the later NHL game", 7 in ids(generate(POOL, Filters(legs=4, window="today", style="safer"), TODAY)), False)
+check("same-game allowed: both game-100 legs, combined flagged",
+      (ids(generate(POOL, Filters(legs=2, style="safer", max_per_game=2), TODAY)),
+       "same game" in generate(POOL, Filters(legs=2, style="safer", max_per_game=2), TODAY)["combined_note"]),
+      ([1, 2], True))
+check("posted lines only", 8 in ids(generate(POOL, Filters(legs=6, style="bigger", posted_only=True), TODAY)), False)
+check("never-include a player", 1 in ids(generate(POOL, Filters(legs=3, style="safer", never_players=["nba:1"]), TODAY)), False)
+check("must-include a player", 6 in ids(generate(POOL, Filters(legs=3, style="bigger", must_players=["nba:6"]), TODAY)), True)
+locked = generate(POOL, Filters(legs=3, style="safer"), TODAY)["legs"][1]["key"]
+swap = generate(POOL, Filters(legs=3, style="safer", locked=[locked],
+                              exclude_keys=[generate(POOL, Filters(legs=3, style="safer"), TODAY)["legs"][0]["key"]]), TODAY)
+check("lock one, swap another: locked stays, swapped leg replaced", (3 in ids(swap), 1 in ids(swap)), (True, False))
+few = generate(POOL, Filters(legs=8, style="safer"), TODAY)
+check("too few: says so and what to loosen - never fills with weak picks",
+      (few["too_few"]["have"] < 8, bool(few["too_few"]["loosen"]), all(l["probability"] >= 60 for l in few["legs"])),
+      (True, True, True))
+check("deterministic for the same input", ids(generate(POOL, Filters(legs=3), TODAY)), ids(generate(POOL, Filters(legs=3), TODAY)))
+
+# --- endpoint: free daily limit, refinements free, Field Pass unlimited ------------------------------
+import main  # noqa: E402
+from core.models import User  # noqa: E402
+from database.base import Base  # noqa: E402
+from database.db_updater import SessionLocal, engine  # noqa: E402
+from fastapi import Depends  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from hub import home  # noqa: E402
+import core.clock as clock  # noqa: E402
+
+Base.metadata.create_all(engine)
+db = SessionLocal()
+db.add(User(id=1, email="u@x"))
+db.commit()
+home.top_picks = lambda db: {"picks": POOL}
+clock.sports_today = lambda: TODAY
+main.app.dependency_overrides[main.get_current_user] = lambda s=Depends(main.get_db): s.get(User, 1)
+c = TestClient(main.app)
+codes = [c.post("/slips/generate", json={"legs": 2}).status_code for _ in range(4)]
+check("free: 3 a day, then a clear 429", codes, [200, 200, 200, 429])
+check("swaps/locks still work after the limit",
+      c.post("/slips/generate", json={"legs": 2, "exclude_keys": ["nba:100:1:PTS"]}).status_code, 200)
+check("bad input refused", c.post("/slips/generate", json={"legs": 12}).status_code, 422)
+
+db.close()
+print(f"\n{'=' * 60}")
+for name, got, want in FAIL:
+    print(f"FAIL  {name}\n        got {got!r}, want {want!r}")
+print(f"{len(PASS)} passed, {len(FAIL)} failed")
+os.remove(DB)
+sys.exit(1 if FAIL else 0)

@@ -2489,6 +2489,9 @@ from billing import routes as billing_routes  # noqa: E402
 from billing.models import AuditLog, EntitlementGrant, Subscription  # noqa: E402,F401  (create_all)
 from hub.play_of_day import PlayOfDay  # noqa: E402,F401  (create_all)
 billing_routes.register(app, get_db, get_current_user)
+# Playbook: the slip generator (item 24).
+from playbook import routes as playbook_routes  # noqa: E402
+playbook_routes.register(app, get_db, get_current_user)
 
 
 # --- Static frontend (single-service deployment) ---
