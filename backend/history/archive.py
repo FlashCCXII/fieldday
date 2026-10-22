@@ -463,6 +463,9 @@ def main(argv=None):
                     print(f"::warning::[{lg}] snapshots failed: {type(exc).__name__}: {exc}")
         elif args.action == "fill":
             fill_actuals(db)
+            # Play of the Day results ride the same box scores (hub/play_of_day.py).
+            from hub import play_of_day
+            print(f"  play of the day settled: {play_of_day.settle_pending(db)}")
         else:
             if args.season is None or args.week is None:
                 ap.error("reconstruct needs --season and --week")

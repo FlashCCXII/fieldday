@@ -2487,6 +2487,7 @@ hub_routes.register(app, get_db, get_current_user)
 # Field Pass: entitlements, comped accounts, admin grants (launch step 10).
 from billing import routes as billing_routes  # noqa: E402
 from billing.models import AuditLog, EntitlementGrant, Subscription  # noqa: E402,F401  (create_all)
+from hub.play_of_day import PlayOfDay  # noqa: E402,F401  (create_all)
 billing_routes.register(app, get_db, get_current_user)
 
 

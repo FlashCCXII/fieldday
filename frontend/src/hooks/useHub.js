@@ -86,3 +86,13 @@ export function usePublicUsers(window = "week") {
     staleTime: 30 * 60 * 1000,
   });
 }
+
+/** Play of the Day and its track record (backend hub/play_of_day.py). */
+export function usePlayOfDay() {
+  return useQuery({ queryKey: ["hub", "potd"], queryFn: () => api.get("/hub/play-of-the-day"), staleTime: 10 * 60 * 1000 });
+}
+
+export function usePlayOfDayHistory() {
+  return useQuery({ queryKey: ["hub", "potd-history"], queryFn: () => api.get("/hub/play-of-the-day/history"),
+                    staleTime: 30 * 60 * 1000 });
+}

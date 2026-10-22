@@ -35,6 +35,9 @@ import { cn } from "../utils/cn.js";
 import { COPY } from "../copy/index.js";
 import { pickStats } from "../utils/pickStats.js";
 import { ComparePanel, RecordLine } from "../components/picks/PickRecord.jsx";
+import SportRow from "../components/home/SportRow.jsx";
+import PlayOfDayCard from "../components/home/PlayOfDayCard.jsx";
+import { initialLeague } from "../utils/league.js";
 
 function SectionHeader({ title, to, linkLabel }) {
   return (
@@ -101,23 +104,11 @@ function SignedOutPicks() {
   );
 }
 
-/** Sport tiles from the server's league registry - one entry adds a tile.
- *  Nothing is shown as selected here: Home is all-sport, and a tile is a way
- *  INTO a sport, not a filter on this page. */
+/** Sports as one scrollable row (23i), from the server's league registry. */
 function SportPicker({ setLeague }) {
   const { leagues } = useLeagues();
   const navigate = useNavigate();
-  return (
-    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-6">
-      {leagues.map((l) => (
-        <button key={l.id} type="button" onClick={() => { setLeague(l.id); navigate("/games"); }}
-                className="flex flex-col items-center gap-1.5 rounded-card border border-line bg-surface px-2 py-3 text-sm font-semibold text-content transition-colors hover:border-accent hover:text-accent-text">
-          <SportIcon sport={l.sport} league={l.id} size={22} title="" />
-          <span className="truncate">{l.short_name}</span>
-        </button>
-      ))}
-    </div>
-  );
+  return <SportRow leagues={leagues} current={initialLeague()} onPick={(id) => { setLeague(id); navigate("/games"); }} />;
 }
 
 /** Upcoming games across every sport, filterable by sport. */
@@ -266,6 +257,8 @@ export default function HomePage({ setLeague }) {
           <UpcomingAll />
         </section>
       </div>
+
+      <PlayOfDayCard />
 
       {picks.isLoading || topSix.length ? (
         <Section title="Top picks" to="/picks" linkLabel="See all">

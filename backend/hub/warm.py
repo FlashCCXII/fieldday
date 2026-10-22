@@ -7,7 +7,7 @@ visitors read stored results instead of waiting on aggregates.
 """
 import argparse
 
-SECTIONS = ("upcoming", "picks", "trends", "popular", "users")
+SECTIONS = ("upcoming", "picks", "trends", "popular", "users", "play_of_day")
 
 
 def main(argv=None):
@@ -27,6 +27,18 @@ def main(argv=None):
         "popular": [(w, (lambda w=w: discovery.popular(db, w))) for w in ("day", "week")],
         "users": [(w, (lambda w=w: discovery.users_board(db, w))) for w in ("week", "month")],
     }
+    if "play_of_day" in want:
+        # Written once a day from 10am ET, then frozen; results filled after
+        # the game. Runs after each odds refresh, so it sees fresh lines.
+        from hub import play_of_day
+        try:
+            play_of_day.settle_pending(db)
+            row = play_of_day.ensure_today(db)
+            print(f"  play_of_day: {row.player_name + ' ' + row.market if row else 'none yet'}")
+        except Exception as exc:  # noqa: BLE001
+            db.rollback()
+            print(f"::warning::play_of_day failed: {type(exc).__name__}: {exc}")
+        want = [w for w in want if w != "play_of_day"]
     try:
         for section in want:
             for key, fn in jobs.get(section, []):

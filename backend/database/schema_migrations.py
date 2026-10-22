@@ -291,7 +291,9 @@ def _create_new_tables(engine) -> None:
         from history.models import ProjectionSnapshot
         from hub.cache import HubCache
         from billing.models import AuditLog, EntitlementGrant, Subscription
+        from hub.play_of_day import PlayOfDay
         Base.metadata.create_all(bind=engine, tables=[
+            PlayOfDay.__table__,
             Subscription.__table__, EntitlementGrant.__table__, AuditLog.__table__,
             ProjectionSnapshot.__table__, HubCache.__table__,
             NFLDepthOverride.__table__, Follow.__table__, PropLine.__table__,

@@ -35,6 +35,21 @@ def register(app, get_db, get_current_user):
     def hub_top_picks(db=Depends(get_db)):
         return cache.get_or_compute(db, "picks", "all", lambda: home.top_picks(db))
 
+    @app.get("/hub/play-of-the-day")
+    def hub_play_of_day(db=Depends(get_db)):
+        """Today's featured projection (item 23f) and its whole track record."""
+        from hub import play_of_day
+        # Read-only: written by hub.warm after the morning odds run (10am ET)
+        # - picking scans every sport's Top Picks, too heavy for a page view.
+        row = play_of_day.today(db)
+        return {"play": play_of_day.out(row) if row else None, "record": play_of_day.record(db),
+                "generates_at": f"{play_of_day.GENERATE_HOUR}am ET"}
+
+    @app.get("/hub/play-of-the-day/history")
+    def hub_play_of_day_history(db=Depends(get_db)):
+        from hub import play_of_day
+        return {"plays": play_of_day.history(db), "record": play_of_day.record(db)}
+
     @app.get("/hub/players")
     def hub_players(league: Optional[str] = None, q: str = "", team: Optional[str] = None,
                     position: Optional[str] = None, injury: Optional[str] = None,
