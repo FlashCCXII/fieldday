@@ -19,6 +19,10 @@ import RecentGamesChart from "../components/data/RecentGamesChart.jsx";
 import { InjuryTag } from "./PlayersPage.jsx";
 import { useLineHistory, usePlayerDetail } from "../hooks/useHub.js";
 import { usePricedLine } from "../hooks/useProjections.js";
+import { useEditableLine } from "../hooks/useEditableLine.js";
+import { useDebounced } from "../hooks/useDebounced.js";
+import LineStepper from "../components/data/LineStepper.jsx";
+import { priceLine } from "../utils/lines.js";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { marketLabel } from "../design/icons.js";
 import { formatDay, formatStart } from "../utils/games.js";
@@ -30,13 +34,17 @@ function Projection({ league, info, detail, market }) {
   const m = detail.matchup;
   const subject = useMemo(() => ({ id: info.id }), [info.id]);
   const opponent = useMemo(() => (detail.opponent ? { id: detail.opponent.id } : null), [detail.opponent]);
-  const base = usePricedLine({ league, mode: "player", subject, opponent, isHome: detail.is_home,
-                               propType: market, line: null, direction: "OVER", gameId: m?.game_id, enabled: Boolean(m) });
-  const posted = base.postedLines?.[0]?.line;
-  const line = posted ?? base.fairLine;
-  const priced = usePricedLine({ league, mode: "player", subject, opponent, isHome: detail.is_home,
-                                 propType: market, line, direction: "OVER", gameId: m?.game_id,
-                                 enabled: Boolean(m) && line != null });
+  const common = { league, mode: "player", subject, opponent, isHome: detail.is_home, propType: market,
+                   gameId: m?.game_id };
+  // Posted line, fair line, ladder: one request per player and market.
+  const base = usePricedLine({ ...common, line: null, direction: "OVER", enabled: Boolean(m) });
+  const posted = base.postedLines?.[0]?.line ?? null;
+  // The user's line (23b): editable, follows refreshes until edited, then
+  // stays put; same pricing path as the matchup screen (usePricedLine).
+  const ed = useEditableLine({ posted, fair: base.fairLine, resetKey: `${info.id}:${market}` });
+  const debounced = useDebounced(ed.line, 350);
+  const priced = usePricedLine({ ...common, line: priceLine(ed.line, debounced), direction: "OVER",
+                                 enabled: Boolean(m) && ed.value != null });
   const projected = base.data?.projected_stat;
   const call = priced.pOver == null ? null : priced.pOver >= 50 ? "OVER" : "UNDER";
 
@@ -46,7 +54,7 @@ function Projection({ league, info, detail, market }) {
     subjectId: info.id, subjectName: info.name, teamId: info.team_id, teamAbbr: info.team_abbr,
     teamBrand: null, teamColor: info.team_color ?? null, headshotUrl: info.headshot_url ?? null,
     opponentTeamId: detail.opponent?.id, isHome: detail.is_home, prop: market,
-    projected: projected ?? null, line: String(line), direction,
+    projected: projected ?? null, line: String(ed.value), postedLine: posted, direction,
   });
 
   if (!m) return null;
@@ -54,29 +62,37 @@ function Projection({ league, info, detail, market }) {
   if (base.isError) return <p className="text-sm text-muted">No projection for this market yet.</p>;
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div className="rounded-lg border border-line p-3">
-          <p className="text-2xs text-subtle">Projection</p>
+          <p className="text-2xs text-subtle">We expect</p>
           <p className="type-stat-lg tnum text-content">{projected ?? "—"}</p>
         </div>
         <div className="rounded-lg border border-line p-3">
-          <p className="text-2xs text-subtle">{posted != null ? `Line (${base.postedLines[0].book_name})` : "Projected line"}</p>
-          <p className="type-stat-lg tnum text-content">{line ?? "—"}</p>
+          <p className="text-2xs text-subtle">
+            {ed.isCustom ? "Your line" : posted != null ? `Line (${base.postedLines[0].book_name})` : "Projected line"}
+          </p>
+          <LineStepper id="player-line" label="Line" size="sm" value={ed.line} onChange={ed.setLine}
+                       ladder={base.ladder} invalid={ed.line !== "" && ed.value == null} className="mt-1" />
+          {ed.isCustom ? (
+            <button type="button" onClick={ed.reset} className="mt-1 block text-2xs font-semibold text-accent-text hover:underline">
+              Reset to posted line ({posted})
+            </button>
+          ) : null}
         </div>
         <div className={cn("rounded-lg border p-3", call ? "border-accent/40 bg-accent/5" : "border-line")}>
-          <p className="text-2xs text-subtle">Call</p>
-          <p className="type-stat-lg tnum text-content">
+          <p className="text-2xs text-subtle">Chance</p>
+          <p className="type-stat-lg tnum text-content" data-testid="player-chance">
             {call ? `${call === "OVER" ? "Over" : "Under"} ${Math.round(Math.max(priced.pOver, priced.pUnder))}%` : "—"}
           </p>
         </div>
       </div>
-      {line != null ? (
+      {ed.value != null ? (
         <div className="flex gap-2">
-          <Button size="sm" variant={call === "OVER" ? "primary" : "secondary"} onClick={() => add("OVER")}>Add over {line}</Button>
-          <Button size="sm" variant={call === "UNDER" ? "primary" : "secondary"} onClick={() => add("UNDER")}>Add under {line}</Button>
+          <Button size="sm" variant={call === "OVER" ? "primary" : "secondary"} onClick={() => add("OVER")}>Add over {ed.value}</Button>
+          <Button size="sm" variant={call === "UNDER" ? "primary" : "secondary"} onClick={() => add("UNDER")}>Add under {ed.value}</Button>
         </div>
       ) : null}
-      <RecentGamesChart games={base.data?.recent_games} line={line} />
+      <RecentGamesChart games={base.data?.recent_games} line={ed.value} />
     </div>
   );
 }

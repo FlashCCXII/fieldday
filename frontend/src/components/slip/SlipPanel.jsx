@@ -51,12 +51,15 @@ function useRowProbability(selection) {
     pct: priced.pct,
     ladder: priced.ladder,
     fairLine: priced.fairLine,
+    // The line a book/app posted, if any: a different line is a custom one.
+    posted: priced.postedLines?.[0]?.line ?? selection.postedLine ?? null,
     consistency: priced.fresh ? priced.data?.consistency ?? null : null,
   };
 }
 
 function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
-  const { numericLine, pending, pct, ladder, fairLine, consistency } = useRowProbability(selection);
+  const { numericLine, pending, pct, ladder, fairLine, posted, consistency } = useRowProbability(selection);
+  const custom = posted != null && numericLine != null && numericLine !== Number(posted);
   const reported = numericLine == null && !isMoneyline(selection.prop) ? null : pct;
   // Report upwards for the expected-hits total. In an effect, not during
   // render: updating the parent mid-render is a React error.
@@ -118,6 +121,13 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
         <DirectionToggle size="sm" value={selection.direction} labels={directionLabels(selection.prop)}
                          onChange={(direction) => onChange(selection.key, { direction })} />
         {isYesNo(selection.prop) ? null : <div className="flex items-center gap-2">
+          {custom ? (
+            <button type="button" onClick={() => onChange(selection.key, { line: String(posted) })}
+                    className="rounded bg-elevated px-1.5 text-2xs font-semibold text-muted hover:text-accent-text"
+                    title={`Posted line ${posted} - tap to use it`}>
+              custom line
+            </button>
+          ) : null}
           {fairLine != null && numericLine !== fairLine ? (
             <button type="button" onClick={() => onChange(selection.key, { line: String(fairLine) })}
                     className="tnum rounded px-1 text-2xs text-subtle hover:text-accent-text"
