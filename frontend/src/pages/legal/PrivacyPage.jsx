@@ -22,7 +22,7 @@ export default function PrivacyPage() {
         <Bullets items={[
           "Account: your email address and a sign-in ID from Google Firebase Authentication. If you sign in with Google, Google tells us your email; we never see your password.",
           "Profile: the username and picture you choose, whether your profile is public or private, and who you follow.",
-          `Activity you add: the bets and slips you track, and the date you confirmed you're ${MIN_AGE} or older.`,
+          `Activity you add: the picks and slips you save, and the date you confirmed you're ${MIN_AGE} or older.`,
           "Technical: our host's server logs record IP addresses, browser type and the pages requested, for security and troubleshooting. Error reports are sent to Sentry without IP addresses, cookies or sign-in tokens.",
         ]} />
         <p>Browsing without an account doesn't create any personal record on our side beyond those server logs.</p>
@@ -38,9 +38,9 @@ export default function PrivacyPage() {
 
       <Section title="How we use it">
         <Bullets items={[
-          "to run your account and show you your bets, records and profile;",
-          "to settle tracked bets automatically from game results;",
-          "to show your profile and bets to other signed-in users, only if you make your profile public;",
+          "to run your account and show you your picks, records and profile;",
+          "to settle saved picks automatically from game results;",
+          "to show your profile and picks to other signed-in users, only if you make your profile public;",
           "to keep the site secure, fix errors and answer messages you send us.",
         ]} />
         <p>We don't sell your personal information, and we don't share it for targeted advertising.</p>

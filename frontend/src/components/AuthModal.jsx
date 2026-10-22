@@ -8,6 +8,7 @@ import Input from "./ui/Input.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { Link } from "react-router-dom";
 import { MIN_AGE } from "../config/age.js";
+import { COPY } from "../copy/index.js";
 
 function GoogleMark() {
   return (
@@ -91,7 +92,7 @@ export default function AuthModal({ open, onClose }) {
       onClose={handleClose}
       title={isLogin ? "Sign in" : "Create account"}
       description={
-        isLogin ? "Track bets and revisit your history." : "Free — takes a few seconds."
+        isLogin ? COPY.auth.signInBlurb : "Free — takes a few seconds."
       }
     >
       <div className="space-y-4">

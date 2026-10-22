@@ -1,7 +1,7 @@
 {
   "name": "Field Day Plays",
   "short_name": "Field Day",
-  "description": "Prop projections, probabilities and bet tracking across every major sport.",
+  "description": "Prop projections, probabilities and pick tracking across every major sport.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0E0B0D",

@@ -17,6 +17,7 @@ import FairLine from "./data/FairLine.jsx";
 import { directionLabels, isSpread } from "../utils/spread.js";
 import ProjectionBreakdown from "./data/ProjectionBreakdown.jsx";
 import RecentGamesChart from "./data/RecentGamesChart.jsx";
+import { COPY } from "../copy/index.js";
 
 const STAT_LABELS = {
   team: {
@@ -334,12 +335,12 @@ export default function ProjectionResultDisplay({
                       loading={isTrackingBet}
                       onClick={onTrackBet}
                     >
-                      Track this bet
+                      Save this pick
                     </Button>
                   </div>
                 ) : (
                   <p className="border-t border-line pt-4 text-sm text-muted">
-                    Sign in to enter a betting line and track this prop.
+                    {COPY.picks.signInToTrack}
                   </p>
                 )}
               </>

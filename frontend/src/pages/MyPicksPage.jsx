@@ -1,4 +1,9 @@
-// src/pages/BetHistoryPage.jsx
+// src/pages/MyPicksPage.jsx - /my-picks (items 12, 23c, 23d).
+//
+// The question this screen answers: "How did my picks do?" The calendar is
+// the default (each day's net result, tap a day for its slips); the history
+// list is one tap away. Which one opens is a setting stored on the user
+// (Settings > Display), and the toggle here writes that same setting.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -9,10 +14,13 @@ import PageHeader from "../components/layout/PageHeader.jsx";
 import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import { useResolveBets, useRestoreBets, useSlips } from "../hooks/useBets.js";
+import { useUserSettings } from "../hooks/useUserSettings.js";
 import BetCalendar from "../components/history/BetCalendar.jsx";
 import { SlipItem } from "../components/history/SlipViews.jsx";
+import { ComparePanel, RecordLine } from "../components/picks/PickRecord.jsx";
+import { pickStats } from "../utils/pickStats.js";
+import { COPY } from "../copy/index.js";
 import { cn } from "../utils/cn.js";
-
 
 const FILTERS = [
   { id: "all", label: "All" },
@@ -21,52 +29,17 @@ const FILTERS = [
   { id: "LOST", label: "Lost" },
 ];
 
-function Record({ bets, slips }) {
-  const { won, lost, push, pending } = useMemo(() => {
-    const counts = { won: 0, lost: 0, push: 0, pending: 0 };
-    for (const b of bets) {
-      if (b.status === "WON") counts.won += 1;
-      else if (b.status === "LOST") counts.lost += 1;
-      else if (b.status === "PUSH") counts.push += 1;
-      else if (b.status === "PENDING") counts.pending += 1;
-      // VOID is deliberately excluded - a voided bet isn't a result.
-    }
-    return counts;
-  }, [bets]);
-
-  // Multi-leg slips only - a single is already counted in the leg record.
-  const multi = (slips ?? []).filter((x) => x.legs > 1);
-  const slipWon = multi.filter((x) => x.result === "WON").length;
-  const slipLost = multi.filter((x) => x.result === "LOST").length;
-  const slipRecord = slipWon + slipLost ? `${slipWon}–${slipLost}` : null;
-
-  const decided = won + lost;
-  const hitRate = decided ? Math.round((won / decided) * 100) : null;
-
-  return (
-    <div className="tnum flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-      <span className="type-stat-lg text-content">
-        {won}–{lost}
-        {push ? <span className="text-subtle">–{push}</span> : null}
-      </span>
-      {hitRate != null ? <span className="text-muted">{hitRate}% hit rate</span> : null}
-      {pending ? <span className="text-subtle">{pending} pending</span> : null}
-      {slipRecord ? <span className="text-muted">Slips {slipRecord}</span> : null}
-    </div>
-  );
-}
-
-export default function BetHistoryPage() {
+export default function MyPicksPage() {
   const [filter, setFilter] = useState("all");
-  const [params, setParams] = useSearchParams();
-  const view = params.get("view") === "calendar" ? "calendar" : "list";
-  const setView = (v) => {
-    const next = new URLSearchParams(params);
-    if (v === "calendar") next.set("view", "calendar"); else next.delete("view");
-    setParams(next, { replace: true });
-  };
+  const [params] = useSearchParams();
+  const { settings, update } = useUserSettings();
+  // ?view= (old links) wins for this visit; otherwise the saved preference.
+  const view = params.get("view") === "list" || params.get("view") === "calendar"
+    ? params.get("view") : settings.default_picks_view;
+  const setView = (v) => update({ default_picks_view: v });
   const { data: slips, isLoading, isError, error, refetch } = useSlips();
   const bets = useMemo(() => (slips ?? []).flatMap((x) => x.bets), [slips]);
+  const stats = useMemo(() => pickStats(bets), [bets]);
   const resolve = useResolveBets();
   const [resolveMessage, setResolveMessage] = useState(null);
   // Deletes are soft (undoable) - keep the last batch for an Undo button.
@@ -130,15 +103,14 @@ export default function BetHistoryPage() {
     );
   }
 
-  // Previously a failed fetch rendered the same "you haven't tracked any bets"
-  // message as a genuinely empty list, hiding real errors.
+  // A failed fetch is an error, not an empty list.
   if (isError) {
     return (
       <Card>
         <EmptyState
           icon={AlertCircle}
           tone="negative"
-          title="Couldn't load your bets"
+          title={COPY.picks.loadFailed}
           description={error?.message}
           action={
             <Button variant="secondary" size="sm" onClick={() => refetch()}>
@@ -155,8 +127,8 @@ export default function BetHistoryPage() {
       <Card>
         <EmptyState
           icon={ClipboardList}
-          title="No tracked bets yet"
-          description="Add picks from any game and they'll show up here."
+          title={COPY.picks.empty}
+          description={COPY.picks.emptyHint}
         />
       </Card>
     );
@@ -164,10 +136,11 @@ export default function BetHistoryPage() {
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Bet history" subtitle="Bets settle automatically the morning after each game." className="mb-3" />
+      <PageHeader title={COPY.picks.title} className="mb-3" />
       <Card>
-        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <Record bets={bets} slips={slips} />
+        <CardBody className="space-y-2 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+          <RecordLine stats={stats} />
           <Button
             variant="secondary"
             size="sm"
@@ -177,12 +150,15 @@ export default function BetHistoryPage() {
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Check results
           </Button>
+          </div>
+          <ComparePanel stats={stats} />
+          <p className="text-2xs text-subtle">{COPY.picks.settleNote}</p>
         </CardBody>
       </Card>
 
       {deleted?.length ? (
         <div role="status" className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-2 text-sm">
-          <span className="text-muted">Deleted {deleted.length} {deleted.length === 1 ? "bet" : "bets"}.</span>
+          <span className="text-muted">{COPY.picks.deleted(deleted.length)}</span>
           <button type="button" className="font-semibold text-accent-text hover:underline"
                   onClick={async () => { await restore.mutateAsync(deleted); setDeleted(null); }}>
             Undo
@@ -197,7 +173,7 @@ export default function BetHistoryPage() {
       ) : null}
 
       <div role="radiogroup" aria-label="View" className="flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
-        {[["list", "List"], ["calendar", "Calendar"]].map(([id, label]) => (
+        {[["calendar", COPY.picks.calendar], ["list", COPY.picks.history]].map(([id, label]) => (
           <button key={id} type="button" role="radio" aria-checked={view === id} onClick={() => setView(id)}
                   className={cn("flex-1 rounded-md py-1.5 text-sm font-medium transition-colors",
                     view === id ? "bg-accent text-accent-fg" : "text-muted hover:bg-elevated hover:text-content")}>
@@ -209,7 +185,7 @@ export default function BetHistoryPage() {
       {view === "calendar" ? (
         <BetCalendar slips={slips} renderSlip={renderSlip} />
       ) : <>
-      <div role="tablist" aria-label="Filter bets" className="flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
+      <div role="tablist" aria-label={COPY.picks.filterLabel} className="flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
         {FILTERS.map(({ id, label }) => (
           <button
             key={id}
@@ -237,8 +213,8 @@ export default function BetHistoryPage() {
         ) : (
           <EmptyState
             icon={Check}
-            title={`No ${filter.toLowerCase()} bets`}
-            description="Nothing in this category right now."
+            title={COPY.picks.noneIn(filter.toLowerCase())}
+            description={COPY.picks.noneInHint}
           />
         )}
       </Card>

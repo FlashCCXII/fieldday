@@ -12,7 +12,7 @@ export default function AboutPage() {
       <PageHeader title="About Field Day" />
       <Card className="space-y-3 p-5 text-sm text-muted">
         <p>Field Day projects player and team stats for the NFL, NBA, NHL, MLB, college football and soccer, prices
-          any line you give it, and tracks your bets - settling them automatically from the box scores.</p>
+          any line you give it, and keeps track of your picks - settling them automatically from the box scores.</p>
         <p>Every projection comes from each player's recent games, adjusted for the opponent, home and away, injuries
           and his role. Past weeks shows how those projections did against what actually happened.</p>
         <p>Probabilities are estimates, not guarantees. Trends, popular picks and other people's records describe the

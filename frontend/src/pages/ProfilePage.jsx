@@ -12,6 +12,7 @@ import UserAvatar from "../components/social/UserAvatar.jsx";
 import CopyLineup from "../components/social/CopyLineup.jsx";
 import { SlipItem } from "../components/history/SlipViews.jsx";
 import { useFollow, useUserProfile, useUserSlips } from "../hooks/useSocial.js";
+import { COPY } from "../copy/index.js";
 
 const VIS = { public: "Public", followers: "Followers only", private: "Private" };
 
@@ -19,7 +20,7 @@ export default function ProfilePage() {
   const { username } = useParams();
   const profile = useUserProfile(username);
   const p = profile.data;
-  const slips = useUserSlips(username, p?.can_view);
+  const slips = useUserSlips(username, p?.can_view && !p?.is_you);
   const follow = useFollow(username);
 
   if (profile.isLoading) return <div className="skeleton h-40 rounded-card" />;
@@ -56,7 +57,13 @@ export default function ProfilePage() {
       {p.can_view ? (
         <>
           <Stats stats={p.stats} />
-          <Card className="overflow-hidden">
+          {/* 23h: your own picks live in My Picks; a second copy here only
+              duplicated it. Other people's profiles keep their recent slips. */}
+          {p.is_you ? (
+            <Link to="/my-picks" className="inline-flex text-sm font-semibold text-accent-text hover:underline">
+              {COPY.picks.viewMine}
+            </Link>
+          ) : <Card className="overflow-hidden">
             {slips.isLoading ? (
               <div className="space-y-2 p-4">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-14" />)}</div>
             ) : slips.data?.length ? (
@@ -67,14 +74,14 @@ export default function ProfilePage() {
                 ))}
               </ul>
             ) : (
-              <EmptyState icon={UserRound} title="No bets yet" description="Nothing tracked so far." />
+              <EmptyState icon={UserRound} title="No picks yet" description="Nothing saved so far." />
             )}
-          </Card>
+          </Card>}
         </>
       ) : (
         <Card>
           <EmptyState icon={Lock} title={p.visibility === "followers" ? "Followers only" : "This profile is private"}
-                      description={p.visibility === "followers" ? "Follow to see their bets." : "Their bets aren't shared."} />
+                      description={p.visibility === "followers" ? "Follow to see their picks." : "Their picks aren't shared."} />
         </Card>
       )}
     </div>

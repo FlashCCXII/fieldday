@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import Card, { CardHeader } from "./ui/Card.jsx";
 import { useEntitlements } from "../hooks/useEntitlements.js";
 import { fmtDate } from "../utils/dates.js";
+import { COPY } from "../copy/index.js";
 
 const SOURCE = { dev: "developer access", comp: "complimentary", promo: "promotion", tester: "founding tester" };
 
@@ -15,7 +16,7 @@ export default function PlanCard() {
   const e = q.data;
   if (!e) return null;
   const until = fmtDate(e.expires_at);
-  let detail = "Projections, picks and bet tracking.";
+  let detail = COPY.plan.freeBlurb;
   if (e.source === "subscription") detail = until ? `${e.renews ? "Renews" : "Ends"} ${until}.` : "Active.";
   else if (e.comped) detail = `${SOURCE[e.source] ?? "Complimentary"}${until ? `, until ${until}` : ", no end date"}.`;
   return (

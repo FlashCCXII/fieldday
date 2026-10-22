@@ -13,8 +13,9 @@ import { usePopular, usePublicUsers, useTrends } from "../hooks/useHub.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { marketLabel } from "../design/icons.js";
 import { cn } from "../utils/cn.js";
+import { COPY } from "../copy/index.js";
 
-const TABS = [["trends", "Hot & cold"], ["popular", "Popular picks"], ["users", "Bettors"]];
+const TABS = [["trends", "Hot & cold"], ["popular", "Popular picks"], ["users", COPY.discover.users]];
 
 function Chips({ value, onChange, options, label }) {
   return (
@@ -79,7 +80,7 @@ function Popular() {
   const items = q.data?.items ?? [];
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted">What public bettors are picking, counted only when at least {q.data?.min_users ?? 3} different
+      <p className="text-xs text-muted">What public users are picking, counted only when at least {q.data?.min_users ?? 3} different
         people made the pick. Picks lock at kickoff. Popular isn't the same as good - the model's number sits beside each.</p>
       <Chips label="Window" value={window} onChange={setWindow} options={[["day", "Today"], ["week", "This week"]]} />
       {q.isLoading ? <div className="skeleton h-48 rounded-card" /> : items.length ? (
@@ -93,7 +94,7 @@ function Bettors() {
   const { isAuthenticated } = useAuth();
   const [window, setWindow] = useState("week");
   const q = usePublicUsers(window);
-  if (!isAuthenticated) return <Card><EmptyState icon={Sparkles} title="Sign in to see bettors" description="Public profiles are visible to signed-in users." /></Card>;
+  if (!isAuthenticated) return <Card><EmptyState icon={Sparkles} title={COPY.discover.usersSignIn} description="Public profiles are visible to signed-in users." /></Card>;
   const users = q.data?.users ?? [];
   return (
     <div className="space-y-3">
@@ -105,7 +106,7 @@ function Bettors() {
       <Chips label="Window" value={window} onChange={setWindow} options={[["week", "This week"], ["month", "30 days"]]} />
       {q.isLoading ? <div className="skeleton h-48 rounded-card" /> : users.length ? (
         <div className="space-y-3">{users.map((u) => <PublicUserCard key={u.username} u={u} />)}</div>
-      ) : <Card><EmptyState icon={Sparkles} title="No qualifying bettors yet" description="Boards appear once enough public slips have settled." /></Card>}
+      ) : <Card><EmptyState icon={Sparkles} title={COPY.discover.usersNone} description="Boards appear once enough public slips have settled." /></Card>}
     </div>
   );
 }

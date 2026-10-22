@@ -18,6 +18,7 @@ import { formatDay } from "../../utils/games.js";
 import { bookName } from "../../utils/books.js";
 import { useDeleteBet, useDeleteSlip, useUpdateBetStatus } from "../../hooks/useBets.js";
 import { cn } from "../../utils/cn.js";
+import { COPY } from "../../copy/index.js";
 
 // Manual outcomes offered per bet. VOID covers postponements and DNPs; PENDING
 // is the undo, for a status set by mistake.
@@ -38,7 +39,7 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
   };
   const deleting = useDeleteBet();
   const removeBet = async () => {
-    if (!window.confirm("Delete this bet from your history?")) return;
+    if (!window.confirm(COPY.picks.deleteConfirm)) return;
     const res = await deleting.mutateAsync(bet.id);
     onDeleted?.(res?.deleted ?? [bet.id]);
   };
@@ -95,7 +96,7 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
               model's opinion. Absent on bets from before snapshots existed. */}
           {bet.model_p_hit != null ? (
             <p className="tnum mt-0.5 text-2xs text-muted">
-              Our odds then: {Math.round(bet.model_p_hit)}%
+              {COPY.picks.ourChanceThen(Math.round(bet.model_p_hit))}
               {bet.model_projection != null ? ` · projected ${bet.model_projection}` : ""}
               {bet.market_line != null ? ` · posted ${bet.market_line}${bet.market_book ? ` (${bookName(bet.market_book)})` : ""}` : ""}
             </p>

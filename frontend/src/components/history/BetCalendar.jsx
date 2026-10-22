@@ -1,6 +1,6 @@
 // src/components/history/BetCalendar.jsx
 //
-// Bet history as a month calendar. Each day shows its slips' net result
+// My Picks as a month calendar (item 12). Each day shows its slips' net result
 // (green all won, red all lost, split colour for a mixed day) and a W-L
 // count; tapping a day lists that day's slips below. Which day a slip lands
 // on is utils/betCalendar.js - by game day (default) or by the day placed.
@@ -11,6 +11,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import Card from "../ui/Card.jsx";
 import { byDay, localKey, monthGrid } from "../../utils/betCalendar.js";
 import { cn } from "../../utils/cn.js";
+import { COPY } from "../../copy/index.js";
 
 const TONE = {
   positive: "bg-positive/15 text-positive border-positive/30",
@@ -23,20 +24,17 @@ const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
 function score(d) {
   const parts = [`${d.won}-${d.lost}`];
-  return d.won || d.lost ? parts[0] : d.pending ? `${d.pending} open` : "push";
+  return d.won || d.lost ? parts[0] : d.pending ? `${d.pending} pending` : "tie";
 }
 
 export default function BetCalendar({ slips, renderSlip }) {
   const [basis, setBasis] = useState("game");
   const { days, open } = useMemo(() => byDay(slips, basis), [slips, basis]);
-  // Start on the month of the most recent activity, not an empty "today".
-  const latest = useMemo(() => Object.keys(days).sort().at(-1), [days]);
-  const [month, setMonth] = useState(() => {
-    const d = latest ? new Date(`${latest}T12:00:00`) : new Date();
-    return new Date(d.getFullYear(), d.getMonth(), 1);
-  });
-  const [selected, setSelected] = useState(latest ?? null);
+  // Opens on this month with today highlighted (23d); today's picks, if
+  // any, are shown below straight away.
   const today = localKey(new Date());
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [selected, setSelected] = useState(today);
   const grid = monthGrid(month);
 
   const monthDays = Object.entries(days).filter(([k]) => k.startsWith(localKey(month).slice(0, 7)));
@@ -65,8 +63,8 @@ export default function BetCalendar({ slips, renderSlip }) {
           </div>
           <div className="flex items-center gap-3">
             {mw + ml ? <span className="tnum text-sm text-muted">{mw}-{ml} this month</span> : null}
-            <div role="radiogroup" aria-label="Show bets by" className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5">
-              {[["game", "Game day"], ["placed", "Placed"]].map(([id, label]) => (
+            <div role="radiogroup" aria-label={COPY.picks.calendarBy} className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5">
+              {[["game", COPY.picks.byResult], ["placed", COPY.picks.byPlaced]].map(([id, label]) => (
                 <button key={id} type="button" role="radio" aria-checked={basis === id} onClick={() => setBasis(id)}
                         className={cn("rounded-md px-2.5 py-1 text-xs font-semibold",
                           basis === id ? "bg-elevated text-content" : "text-subtle hover:text-content")}>
@@ -96,7 +94,7 @@ export default function BetCalendar({ slips, renderSlip }) {
                   info ? TONE[info.tone] : "border-transparent text-subtle",
                   !inMonth && "opacity-40",
                   selected === key && "ring-2 ring-accent ring-offset-1 ring-offset-surface",
-                  key === today && !info && "border-line"
+                  key === today && !info && "border-accent/60"
                 )}
               >
                 <span className={cn("tnum", key === today && "font-bold text-content")}>{d.getDate()}</span>
@@ -120,7 +118,7 @@ export default function BetCalendar({ slips, renderSlip }) {
       {basis === "game" && open.length ? (
         <Card className="overflow-hidden">
           <p className="border-b border-line px-4 py-2.5 type-title sm:px-5">
-            Open <span className="ml-1 text-sm font-normal text-muted">{open.length}</span>
+            Pending <span className="ml-1 text-sm font-normal text-muted">{open.length}</span>
           </p>
           <ul>{open.map(renderSlip)}</ul>
         </Card>

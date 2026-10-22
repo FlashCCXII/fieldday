@@ -46,6 +46,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
+import { COPY } from "../copy/index.js";
 
 // --- Navigation -------------------------------------------------------------
 // Sports are NOT here: they're picked on Home (sport tiles) and switched from
@@ -55,7 +56,7 @@ export const NAV = [
   { to: "/", label: "Home", icon: House, tab: true },
   { to: "/players", label: "Players", icon: UserRound, tab: true },
   { to: "/teams", label: "Teams", icon: Shield, tab: true },
-  { to: "/history", label: "My Bets", icon: ClipboardList, protected: true, tab: true },
+  { to: "/my-picks", label: COPY.nav.myPicks, icon: ClipboardList, protected: true, tab: true },
   { to: "/discover", label: "Discover", icon: Sparkles },
   { to: "/past-weeks", label: "Past Weeks", icon: History },
   { to: "/community", label: "Leaderboard", icon: Trophy, protected: true },
@@ -64,7 +65,7 @@ export const NAV = [
 export const ABOUT_NAV = { to: "/about", label: "About", icon: Info };
 export const SETTINGS_NAV = { to: "/settings", label: "Settings", icon: Settings, protected: true };
 
-// --- Bet status ---------------------------------------------------------------
+// --- Pick status ---------------------------------------------------------------
 // Outcome colours (positive/negative) are ALWAYS paired with an icon, so won
 // and lost never depend on telling green from red.
 export const STATUS = {

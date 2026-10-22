@@ -6,6 +6,7 @@
 
 import React from "react";
 import { formatNumber } from "../../utils/format.js";
+import { COPY } from "../../copy/index.js";
 
 const clampPct = (n) => Math.max(0, Math.min(100, n));
 
@@ -76,7 +77,7 @@ export default function RangeBar({ lower, upper, projected, line, label }) {
       <p className="sr-only">
         Projected {formatNumber(mid)}, ranging from {formatNumber(lo)} at the low end to{" "}
         {formatNumber(hi)} at the high end.
-        {linePct !== null ? ` Your betting line is ${line}.` : ""}
+        {linePct !== null ? COPY.misc.yourLine(line) : ""}
       </p>
     </div>
   );

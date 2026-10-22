@@ -249,7 +249,7 @@ def _nfl_actual(db: Session, bet: Bet, game: NFLGame, prop: str) -> Verdict:
     # abbreviations rather than ids.
     team = db.query(NFLTeam).filter(NFLTeam.id == bet.nfl_team_id).first()
     if team is None:
-        return _pending("Bet has no NFL team attached.")
+        return _pending("This pick has no NFL team attached.")
 
     if prop == "COMBINED_SCORE":
         return Verdict(None, float(game.home_score + game.away_score), "")
@@ -301,7 +301,7 @@ def _moneyline_verdict(bet, team_id, home_id, away_id, home_score, away_score) -
     """
     sides = _sides(team_id, home_id, away_id, home_score, away_score)
     if sides is None:
-        return _pending("Bet's team is not one of the two sides in this game.")
+        return _pending("This pick's team isn't one of the two sides in this game.")
     mine, theirs = sides
 
     if mine == theirs:
@@ -324,7 +324,7 @@ def _spread_verdict(bet, team_id, home_id, away_id, home_score, away_score) -> V
     """
     sides = _sides(team_id, home_id, away_id, home_score, away_score)
     if sides is None:
-        return _pending("Bet's team is not one of the two sides in this game.")
+        return _pending("This pick's team isn't one of the two sides in this game.")
     mine, theirs = sides
     return Verdict(None, float(mine - theirs), "")
 
@@ -370,7 +370,7 @@ def resolve_bet(db: Session, bet: Bet) -> Verdict:
     find_game, is_final, actual = settler
     game = find_game(db, bet)
     if game is None:
-        return _pending("No game linked to this bet.")
+        return _pending("No game linked to this pick.")
     if not is_final(game):
         return _pending("Game hasn't finished yet.")
     outcome = actual(db, bet, game, prop)

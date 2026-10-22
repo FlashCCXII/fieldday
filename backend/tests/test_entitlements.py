@@ -118,6 +118,20 @@ check("admin list filtered by email", {x["email"] for x in listing}, {"free@x"})
 audit = client.get("/admin/audit").json()
 check("audit shows the admin's actions, newest first", [a["action"] for a in audit[:2]], ["revoke", "grant"])
 
+# --- display settings (23d / 23e) -------------------------------------------------------------
+who["id"] = 4
+check("default picks view is the calendar; no dev mode for a non-admin",
+      (client.get("/me/settings").json()["default_picks_view"], client.get("/me/settings").json()["can_use_dev_mode"]),
+      ("calendar", False))
+check("the toggle saves the preference server-side",
+      client.patch("/me/settings", json={"default_picks_view": "list"}).json()["default_picks_view"], "list")
+check("bad values and unknown keys refused",
+      (client.patch("/me/settings", json={"default_picks_view": "grid"}).status_code,
+       client.patch("/me/settings", json={"theme": "x"}).status_code), (400, 400))
+check("a non-admin can't turn on dev mode", client.patch("/me/settings", json={"dev_mode": True}).status_code, 403)
+who["id"] = 1
+check("an admin can", client.patch("/me/settings", json={"dev_mode": True}).json()["dev_mode"], True)
+
 # --- the dependency for gated endpoints ---------------------------------------------------------
 gate = entitlements.require_field_pass_dependency(main.get_db, main.get_current_user)
 from fastapi import FastAPI  # noqa: E402

@@ -93,7 +93,7 @@ export default function AccountDataCard() {
         ) : (
           <div className="space-y-4">
             <p className="text-sm text-muted">
-              This permanently deletes your profile, every tracked bet and slip, and your follows. It can't be undone.
+              This permanently deletes your profile, every saved pick and slip, and your follows. It can't be undone.
               Download your data first if you want a copy.
             </p>
             <label className="block text-sm text-content">

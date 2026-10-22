@@ -15,6 +15,7 @@ import AccountDataCard from "../components/AccountDataCard.jsx";
 import PlanCard from "../components/PlanCard.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useTheme } from "../contexts/ThemeContext.jsx";
+import { COPY } from "../copy/index.js";
 
 function Row({ title, description, control }) {
   return (
@@ -82,10 +83,10 @@ function ProfileCard() {
         />
         {update.isError ? <p role="alert" className="px-5 pb-3 text-sm text-negative">{update.error?.message}</p> : null}
         <Row
-          title="Who can see your bets"
+          title={COPY.picks.visibility}
           description="Public profiles can appear on the leaderboards."
           control={
-            <select value={me.data?.visibility ?? "private"} aria-label="Who can see your bets"
+            <select value={me.data?.visibility ?? "private"} aria-label={COPY.picks.visibility}
                     onChange={(e) => update.mutate({ visibility: e.target.value })}
                     className="rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content">
               <option value="private">Only me</option>

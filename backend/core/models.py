@@ -3,6 +3,7 @@
 # It fixes the SQLAlchemy relationship errors by providing full import paths.
 
 from sqlalchemy import (
+    JSON,
     Column, Integer, String, Float, DateTime, ForeignKey, Enum as SQLAlchemyEnum, Boolean,
     UniqueConstraint, LargeBinary,
 )
@@ -54,6 +55,9 @@ class User(Base):
     # When the user confirmed they are 21 or older (launch step 5; core/age.py).
     # NULL = not yet; bet tracking asks first. A self-attestation, not a check.
     age_confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    # Display preferences that follow the user across devices
+    # (core/user_settings.py): default picks view, dev mode...
+    settings = Column(JSON, nullable=True)
     bets = relationship("Bet", back_populates="user")
 
 

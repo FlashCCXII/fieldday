@@ -5,8 +5,8 @@
 // section loads on its own (skeletons; a slow aggregate never blocks the
 // page) and a board with nothing real to show is hidden, not shown empty.
 //
-//   phone     one column: your bets, a swipeable strip of picks, the games
-//   desktop   hero across the top; your bets beside a 2x3 grid of picks;
+//   phone     one column: your picks, a swipeable strip of picks, the games
+//   desktop   hero across the top; your picks beside a 2x3 grid of picks;
 //             the week's games in two columns underneath
 //
 // Every block uses the shared components (PickCard, GameRow, StatusBadge...)
@@ -32,6 +32,9 @@ import { useAuth } from "../contexts/AuthContext.jsx";
 import { marketLabel } from "../design/icons.js";
 import { formatDay } from "../utils/games.js";
 import { cn } from "../utils/cn.js";
+import { COPY } from "../copy/index.js";
+import { pickStats } from "../utils/pickStats.js";
+import { ComparePanel, RecordLine } from "../components/picks/PickRecord.jsx";
 
 function SectionHeader({ title, to, linkLabel }) {
   return (
@@ -47,43 +50,20 @@ function SectionHeader({ title, to, linkLabel }) {
   );
 }
 
-/** Record, and - once any settled bet carries a snapshot - the model check. */
-function YourBets({ bets, isLoading }) {
-  const stats = useMemo(() => {
-    const list = bets ?? [];
-    const won = list.filter((b) => b.status === "WON").length;
-    const lost = list.filter((b) => b.status === "LOST").length;
-    const push = list.filter((b) => b.status === "PUSH").length;
-    const open = list.filter((b) => b.status === "PENDING");
-    const judged = list.filter((b) => (b.status === "WON" || b.status === "LOST") && b.model_p_hit != null);
-    const modelAvg = judged.length ? judged.reduce((a, b) => a + b.model_p_hit, 0) / judged.length : null;
-    const actual = judged.length ? (judged.filter((b) => b.status === "WON").length / judged.length) * 100 : null;
-    return { won, lost, push, open, judged: judged.length, modelAvg, actual };
-  }, [bets]);
-
+/** Your picks at a glance: the record in words, what's pending, and - one
+ *  tap away, once enough have settled - how they compared to our chances. */
+function YourPicks({ bets, isLoading }) {
+  const stats = useMemo(() => pickStats(bets), [bets]);
+  const open = useMemo(() => (bets ?? []).filter((b) => b.status === "PENDING"), [bets]);
   if (isLoading) return <div className="skeleton h-40 rounded-card" />;
+  const any = stats.won || stats.lost || stats.push || stats.pending;
 
   return (
-    <Card className="p-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="type-stat-lg text-content">
-          {stats.won}–{stats.lost}
-          {stats.push ? <span className="text-subtle">–{stats.push}</span> : null}
-        </p>
-        <p className="type-meta">{stats.open.length} open</p>
-      </div>
-      {stats.modelAvg != null ? (
-        <p className="tnum mt-1 text-xs text-muted">
-          We gave these {Math.round(stats.modelAvg)}% · they hit {Math.round(stats.actual)}%
-          <span className="text-subtle"> ({stats.judged} settled)</span>
-        </p>
-      ) : (
-        <p className="mt-1 text-xs text-subtle">Settled bets show up here.</p>
-      )}
-
-      {stats.open.length ? (
-        <ul className="mt-3 space-y-2.5 border-t border-line pt-3">
-          {stats.open.slice(0, 3).map((b) => (
+    <Card className="space-y-3 p-4">
+      {any ? <RecordLine stats={stats} /> : <p className="text-sm text-muted">{COPY.home.settledShowHere}</p>}
+      {open.length ? (
+        <ul className="space-y-2.5 border-t border-line pt-3">
+          {open.slice(0, 3).map((b) => (
             <li key={b.id} className="flex items-center gap-2.5">
               {b.player_name ? (
                 <PlayerAvatar name={b.player_name} headshotUrl={b.headshot_url} teamColor={b.team_brand?.color} size="sm" />
@@ -101,21 +81,21 @@ function YourBets({ bets, isLoading }) {
           ))}
         </ul>
       ) : null}
-      <p className="mt-3 text-2xs text-subtle">Bets settle on their own the morning after each game.</p>
-      <Link to="/history" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">
-        All bets <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+      <ComparePanel stats={stats} />
+      <Link to="/my-picks" className="inline-flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">
+        {COPY.picks.viewMine} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
       </Link>
     </Card>
   );
 }
 
-function SignedOutBets() {
+function SignedOutPicks() {
   return (
     <Card className="p-4">
       <StatusBadge status="PENDING" />
-      <p className="type-title mt-3">Track your bets</p>
+      <p className="type-title mt-3">{COPY.home.trackYourPicks}</p>
       <p className="type-body mt-1">
-        Sign in to track your picks. They settle automatically after each game.
+        Sign in to save your picks. {COPY.picks.settleNote}
       </p>
     </Card>
   );
@@ -227,7 +207,7 @@ function UsersPreview() {
   const users = q.data?.users ?? [];
   if (q.isLoading || !users.length) return null;
   return (
-    <Section title="Hot bettors" to="/discover?tab=users" linkLabel="See all">
+    <Section title={COPY.home.hotUsers} to="/discover?tab=users" linkLabel="See all">
       <div className="space-y-2">{users.slice(0, 3).map((u) => <PublicUserCard key={u.username} u={u} compact />)}</div>
     </Section>
   );
@@ -278,8 +258,8 @@ export default function HomePage({ setLeague }) {
 
       <div className="grid gap-8 lg:grid-cols-3">
         <section className="lg:order-2">
-          <SectionHeader title="Your bets" />
-          {isAuthenticated ? <YourBets bets={bets.data} isLoading={bets.isLoading} /> : <SignedOutBets />}
+          <SectionHeader title={COPY.home.yourPicks} />
+          {isAuthenticated ? <YourPicks bets={bets.data} isLoading={bets.isLoading} /> : <SignedOutPicks />}
         </section>
         <section className="min-w-0 lg:order-1 lg:col-span-2">
           <SectionHeader title="Upcoming games" />

@@ -10,6 +10,7 @@ import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useTrackBets } from "./useBets.js";
 import { toApiLine } from "../utils/spread.js";
 import { preferredBook } from "../utils/books.js";
+import { COPY } from "../copy/index.js";
 
 /** One slip selection -> one /bets payload. Exported for tests and reuse. */
 // The bets table's legacy `sport` enum, from a league's sport.
@@ -71,10 +72,10 @@ export function useSubmitSlip({ book = "" } = {}) {
       const created = await track.mutateAsync(
         slip.list.map((s) => ({ ...toBetPayload(s), ...(book ? { placed_book: book } : {}) })));
       slip.clear();
-      setConfirmation(`Tracked ${created.length} ${created.length === 1 ? "bet" : "bets"}.`);
+      setConfirmation(COPY.slip.saved(created.length));
       return created;
     } catch (err) {
-      setError(err.message || "Couldn't track these bets.");
+      setError(err.message || COPY.slip.saveFailed);
       return null;
     }
   };

@@ -58,6 +58,7 @@ ADDITIVE_COLUMNS = [
     ("users", "avatar_type", "VARCHAR"),
     ("users", "avatar_version", "INTEGER DEFAULT 0"),
     ("users", "age_confirmed_at", "TIMESTAMP WITH TIME ZONE"),
+    ("users", "settings", "JSON"),
     # Game environment from the nflverse schedule. Added here as well as in the
     # models so the API boots against a database seeded before they existed -
     # otherwise every game query fails with UndefinedColumn until a reseed.

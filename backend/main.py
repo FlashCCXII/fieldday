@@ -60,7 +60,7 @@ from core.bet_resolution import (
     resolve_bet,
 )
 from core.projection_math import hit_probability
-from core import account, age, branding, leagues, sport_registry, top_picks
+from core import account, age, branding, user_settings, leagues, sport_registry, top_picks
 from core.model_version import model_version
 from core.bet_linking import link_after_the_fact, link_at_placement
 
@@ -81,6 +81,9 @@ from football.schemas import (
 # Error reporting: Sentry when SENTRY_DSN is set (before the app, so it hooks FastAPI).
 from core import monitoring  # noqa: E402
 monitoring.init()
+
+# Naming: in this codebase "bet" (tables, fields, /bets endpoints) means a
+# saved PICK. The product says picks (item 23a); user-facing strings must too.
 
 # FastAPI app
 app = FastAPI(
@@ -334,25 +337,25 @@ def _validate_bet_payload(bet: BetCreate) -> None:
     legacy_league = leagues.LEGACY_SPORT_TO_LEAGUE.get(bet.sport)
     if bet.league is not None:
         if not leagues.is_live(bet.league):
-            raise HTTPException(400, f"Bets on '{bet.league}' aren't supported yet.")
+            raise HTTPException(400, f"Picks on '{bet.league}' aren't supported yet.")
         if bet.league in ("nfl", "nba") and bet.league != legacy_league:
             raise HTTPException(400, f"League '{bet.league}' doesn't match sport {bet.sport.value}.")
     league_id = bet.league or legacy_league
     if league_id not in ("nfl", "nba"):
         # Newer leagues carry only generic refs; nothing below applies to them.
         if not bet.subject_ref or bet.subject_kind not in ("player", "team"):
-            raise HTTPException(400, "Bet must name a player or a team (subject_kind/subject_ref).")
+            raise HTTPException(400, "A pick must name a player or a team.")
         lg = leagues.get(league_id)
         if bet.subject_kind == "player" and not lg.has_player_markets:
             raise HTTPException(400, f"{lg.name} has team markets only.")
         if any(v is not None for v in nba_ids + nfl_ids):
-            raise HTTPException(400, f"A {lg.name} bet can't carry NFL/NBA ids.")
+            raise HTTPException(400, f"A {lg.name} pick can't carry NFL/NBA ids.")
         return
 
     if bet.sport == Sport.BASKETBALL and any(v is not None for v in nfl_ids):
-        raise HTTPException(400, "Basketball bet carries NFL ids.")
+        raise HTTPException(400, "A basketball pick can't carry NFL ids.")
     if bet.sport == Sport.FOOTBALL and any(v is not None for v in nba_ids):
-        raise HTTPException(400, "Football bet carries NBA ids.")
+        raise HTTPException(400, "A football pick can't carry NBA ids.")
 
     subject = (
         (bet.basketball_player_id, bet.basketball_team_id)
@@ -360,7 +363,7 @@ def _validate_bet_payload(bet: BetCreate) -> None:
         else (bet.nfl_player_id, bet.nfl_team_id)
     )
     if all(v is None for v in subject):
-        raise HTTPException(400, "Bet must name either a player or a team.")
+        raise HTTPException(400, "A pick must name either a player or a team.")
 
 
 def _build_bet(bet: BetCreate, user_id: int) -> Bet:
@@ -607,7 +610,7 @@ def update_bet_status(
     if bet is None:
         # Scoped to the current user, so a bet belonging to someone else is
         # reported as missing rather than forbidden - no existence leak.
-        raise HTTPException(404, "Bet not found.")
+        raise HTTPException(404, "Pick not found.")
 
     bet.status = update.status
     if update.actual_value is not None:
@@ -634,7 +637,7 @@ def delete_bet(
     bet = db.query(Bet).filter(Bet.id == bet_id, Bet.user_id == current_user.id,
                                Bet.deleted_at.is_(None)).first()
     if bet is None:
-        raise HTTPException(404, "Bet not found.")
+        raise HTTPException(404, "Pick not found.")
     # Soft delete (core/models.Bet.deleted_at): undoable, and not a way to
     # wipe a loss off a public record.
     bet.deleted_at = func.now()
@@ -1500,6 +1503,17 @@ def _profile_out(db, viewer: User, u: User) -> dict:
 @app.get("/me/profile")
 def my_profile(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     return _profile_out(db, current_user, current_user)
+
+
+@app.get("/me/settings")
+def my_settings(current_user: User = Depends(get_current_user)):
+    """Display settings that follow the user across devices (core/user_settings.py)."""
+    return user_settings.get(current_user)
+
+
+@app.patch("/me/settings")
+def update_my_settings(body: dict, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return user_settings.update(db, current_user, body)
 
 
 @app.post("/me/age-confirmation")

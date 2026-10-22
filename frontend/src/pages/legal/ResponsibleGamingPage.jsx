@@ -32,7 +32,7 @@ export default function ResponsibleGamingPage() {
           "Never chase losses or bet money meant for bills, rent or savings.",
           "Set time and deposit limits in your sportsbook or fantasy app.",
           "Don't bet to escape stress, boredom or a bad day, or after drinking.",
-          "Take breaks, and keep track of what you spend. The bet tracker here can help you see it honestly.",
+          "Take breaks, and keep track of what you spend. My Picks can help you see it honestly.",
         ]} />
       </Section>
 

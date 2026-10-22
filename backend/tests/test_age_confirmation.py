@@ -48,7 +48,7 @@ bet = {"sport": "FOOTBALL", "prop_type": "RECEIVING_YARDS", "line": 45.5, "direc
        "nfl_player_id": "wr1", "opponent_team_id": 2, "is_home": True}
 r = client.post("/bets", json=bet)
 check("tracking a bet before confirming: 403 with the reason", (r.status_code, r.json()["detail"]),
-      (403, "Confirm you're 18 or older to track bets."))
+      (403, "Confirm you're 18 or older to save picks."))
 r = client.post("/bets/batch", json={"bets": [bet]})
 check("batch too", r.status_code, 403)
 check("nothing was written", db.query(Bet).count(), 0)

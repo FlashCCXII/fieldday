@@ -39,7 +39,7 @@ export default function TermsPage() {
         <Bullets items={[
           "Give accurate information and keep your sign-in secure. You're responsible for activity on your account.",
           "One person per account. Don't impersonate anyone or pick a username that's offensive or misleading.",
-          "If you make your profile public, other signed-in users can see your username, picture and the bets you track. You can make it private again in Settings.",
+          "If you make your profile public, other signed-in users can see your username, picture and the picks you save. You can make it private again in Settings.",
           "You can download your data or delete your account at any time in Settings.",
         ]} />
       </Section>

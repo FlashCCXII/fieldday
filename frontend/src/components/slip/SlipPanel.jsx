@@ -28,6 +28,7 @@ import { useSubmitSlip } from "../../hooks/useSubmitSlip.js";
 import { marketLabel, statIcon } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
 import { selectionHref, useExpectedHits } from "./slipUtils.js";
+import { COPY } from "../../copy/index.js";
 
 function useRowProbability(selection) {
   // Same hook as the overlay, so a row and the overlay can't disagree, and
@@ -124,8 +125,8 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
           {custom ? (
             <button type="button" onClick={() => onChange(selection.key, { line: String(posted) })}
                     className="rounded bg-elevated px-1.5 text-2xs font-semibold text-muted hover:text-accent-text"
-                    title={`Posted line ${posted} - tap to use it`}>
-              custom line
+                    title={COPY.slip.customLineHint(posted)}>
+              {COPY.slip.customLine}
             </button>
           ) : null}
           {fairLine != null && numericLine !== fairLine ? (
@@ -177,7 +178,7 @@ export default function SlipPanel({ onNavigate, className }) {
         {confirmation ? (
           <p role="status" className="mb-2 text-sm font-medium text-positive">
             {confirmation}{" "}
-            <Link to="/history" onClick={onNavigate} className="text-accent-text hover:underline">View history</Link>
+            <Link to="/my-picks" onClick={onNavigate} className="text-accent-text hover:underline">{COPY.slip.viewMine}</Link>
           </p>
         ) : null}
         <p className="type-title">Your slip is empty</p>
@@ -190,7 +191,7 @@ export default function SlipPanel({ onNavigate, className }) {
     <div className={cn("flex min-h-0 flex-col", className)}>
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <div>
-          <p className="type-overline">Bet slip</p>
+          <p className="type-overline">{COPY.slip.title}</p>
           <p className="tnum mt-0.5 text-sm text-muted">
             <span className="font-semibold text-content">{slip.count}</span>{" "}
             {slip.count === 1 ? "pick" : "picks"}
@@ -221,7 +222,7 @@ export default function SlipPanel({ onNavigate, className }) {
       <div className="space-y-2 border-t border-line px-4 py-3">
         {error ? <p role="alert" className="text-sm text-negative">{error}</p> : null}
         {!isAuthenticated ? (
-          <p className="text-sm text-muted">Sign in to track these bets.</p>
+          <p className="text-sm text-muted">{COPY.slip.signIn}</p>
         ) : incomplete.length ? (
           <p className="text-sm text-muted">
             {incomplete.length} {incomplete.length === 1 ? "pick needs" : "picks need"} a line.
@@ -237,7 +238,7 @@ export default function SlipPanel({ onNavigate, className }) {
         </label>
         <Button className="w-full" size="lg" loading={submitting}
                 disabled={!isAuthenticated || incomplete.length > 0 || submitting} onClick={submit}>
-          Track {slip.count} {slip.count === 1 ? "bet" : "bets"}
+          Save {slip.count} {slip.count === 1 ? "pick" : "picks"}
         </Button>
       </div>
     </div>

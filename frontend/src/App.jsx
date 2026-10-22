@@ -1,6 +1,6 @@
 // src/App.jsx
 import React, { useCallback, useEffect, useState } from "react";
-import { BrowserRouter as Router, Navigate, Route, Routes, useParams } from "react-router-dom";
+import { BrowserRouter as Router, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 
 import AppShell from "./components/layout/AppShell.jsx";
 import ScrollManager from "./components/layout/ScrollManager.jsx";
@@ -19,7 +19,7 @@ import PlayerPage from "./pages/PlayerPage.jsx";
 import { TeamPage, TeamsPage } from "./pages/TeamsPage.jsx";
 import DiscoverPage from "./pages/DiscoverPage.jsx";
 import AboutPage, { MeRedirect } from "./pages/AboutPage.jsx";
-import BetHistoryPage from "./pages/BetHistoryPage.jsx";
+import MyPicksPage from "./pages/MyPicksPage.jsx";
 import CommunityPage from "./pages/CommunityPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
@@ -44,6 +44,12 @@ function MatchupRoute() {
   const { league } = useParams();
   const { isGameLines, hasPlayers } = useLeagueMeta(league);
   return isGameLines && !hasPlayers ? <GameLinesPage /> : <MatchupPage />;
+}
+
+/** A permanent move: same query string and hash, history entry replaced. */
+function KeepQueryRedirect({ to }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={`${to}${search}${hash}`} replace />;
 }
 
 export default function App() {
@@ -95,7 +101,11 @@ export default function App() {
           <Route path="/projections" element={guarded(<ProjectionPage league={league} />)} />
           <Route path="/past-weeks" element={guarded(<PastWeeksPage league={league} />)} />
           <Route path="/design" element={guarded(<DesignSystemPage />)} />
-          <Route path="/history" element={<ProtectedRoute>{guarded(<BetHistoryPage />)}</ProtectedRoute>} />
+          <Route path="/my-picks" element={<ProtectedRoute>{guarded(<MyPicksPage />)}</ProtectedRoute>} />
+          {/* 23a: old URLs keep working (bookmarks, shared links). */}
+          <Route path="/history" element={<KeepQueryRedirect to="/my-picks" />} />
+          <Route path="/bets" element={<KeepQueryRedirect to="/my-picks" />} />
+          <Route path="/my-bets" element={<KeepQueryRedirect to="/my-picks" />} />
           <Route path="/community" element={<ProtectedRoute>{guarded(<CommunityPage />)}</ProtectedRoute>} />
           <Route path="/u/:username" element={<ProtectedRoute>{guarded(<ProfilePage />)}</ProtectedRoute>} />
           <Route path="/settings"

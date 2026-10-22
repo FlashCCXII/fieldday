@@ -29,6 +29,7 @@ import { ABOUT_NAV, NAV, SETTINGS_NAV } from "../../design/icons.js";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useBetSlip } from "../../contexts/BetSlipContext.jsx";
 import { cn } from "../../utils/cn.js";
+import { COPY } from "../../copy/index.js";
 
 /** Whether a nav destination "owns" the current path. */
 function isActive(to, pathname) {
@@ -232,7 +233,7 @@ function SlipDock() {
           </span>
         </button>
       ) : null}
-      <Modal open={open} onClose={() => setOpen(false)} title="Bet slip" bodyClassName="p-0"
+      <Modal open={open} onClose={() => setOpen(false)} title={COPY.slip.title} bodyClassName="p-0"
              className="sm:max-w-lg">
         <SlipPanel onNavigate={() => setOpen(false)} />
       </Modal>
@@ -250,20 +251,20 @@ function SlipRail({ rail, count }) {
   if (rail.state === "hidden") return null;
   if (rail.state === "collapsed") {
     return (
-      <aside aria-label="Bet slip (collapsed)" className="sticky top-0 hidden h-screen flex-col items-center border-l border-line bg-surface pt-5 xl:flex">
-        <button type="button" onClick={rail.expand} aria-label={`Open bet slip (${count} ${count === 1 ? "pick" : "picks"})`}
-                title="Open bet slip"
+      <aside aria-label={COPY.slip.collapsed} className="sticky top-0 hidden h-screen flex-col items-center border-l border-line bg-surface pt-5 xl:flex">
+        <button type="button" onClick={rail.expand} aria-label={COPY.slip.open(count)}
+                title={COPY.slip.open(count)}
                 className="flex flex-col items-center gap-2 rounded-lg px-1.5 py-2 text-muted hover:bg-elevated hover:text-content">
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           <span className="tnum flex h-6 min-w-6 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-bold text-accent-fg">{count}</span>
-          <span className="text-2xs font-semibold uppercase tracking-wider [writing-mode:vertical-rl]">Bet slip</span>
+          <span className="text-2xs font-semibold uppercase tracking-wider [writing-mode:vertical-rl]">{COPY.slip.title}</span>
         </button>
       </aside>
     );
   }
   return (
-    <aside aria-label="Bet slip" className="sticky top-0 hidden h-screen flex-col border-l border-line bg-surface xl:flex">
-      <button type="button" onClick={rail.collapse} aria-label="Collapse bet slip" title="Collapse bet slip"
+    <aside aria-label={COPY.slip.title} className="sticky top-0 hidden h-screen flex-col border-l border-line bg-surface xl:flex">
+      <button type="button" onClick={rail.collapse} aria-label={COPY.slip.collapse} title={COPY.slip.collapse}
               className="absolute -left-3 top-6 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface text-muted shadow-sm hover:text-content">
         <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
       </button>

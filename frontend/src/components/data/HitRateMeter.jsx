@@ -5,7 +5,7 @@
 // Coloured by DIRECTION (teal over, orange under), not by strength. It used to
 // go green above 60% and red below 40%, which put outcome colours - reserved
 // for won/lost (docs/DESIGN-SYSTEM.md, "Colour") - on something that hasn't
-// happened yet, and read "red" as "this bet lost".
+// happened yet, and read "red" as "this pick lost".
 
 import React from "react";
 import ProbabilityBar from "./ProbabilityBar.jsx";

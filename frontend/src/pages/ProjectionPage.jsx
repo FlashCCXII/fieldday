@@ -27,6 +27,7 @@ import { Link } from "react-router-dom";
 import { priceLine, toHalfPoint } from "../utils/lines.js";
 import { bookFromMargin, isSpread, toApiLine } from "../utils/spread.js";
 import { useTrackBet } from "../hooks/useBets.js";
+import { COPY } from "../copy/index.js";
 
 const DEBOUNCE_MS = 400;
 
@@ -237,13 +238,13 @@ function ProjectionFinder({ league }) {
       setToast({
         tone: "positive",
         message: created?.auto_resolvable
-          ? `Bet tracked — it'll settle itself after the game${
+          ? `Pick saved - it'll settle itself after the game${
               created.game_date ? ` on ${created.game_date}` : ""
             }.`
-          : "Bet tracked. Set the result yourself once it's played.",
+          : COPY.picks.trackedNoGame,
       });
     } catch (err) {
-      setToast({ tone: "negative", message: err.message || "Could not track bet." });
+      setToast({ tone: "negative", message: err.message || COPY.picks.trackFailed });
     }
   };
 

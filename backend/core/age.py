@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 MIN_AGE = 18
-REQUIRED = f"Confirm you're {MIN_AGE} or older to track bets."
+REQUIRED = f"Confirm you're {MIN_AGE} or older to save picks."
 
 
 def confirmed(user) -> bool:

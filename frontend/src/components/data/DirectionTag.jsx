@@ -7,6 +7,7 @@
 import React from "react";
 import { DIRECTION, DIRECTION_CLASSES } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
+import { COPY } from "../../copy/index.js";
 
 
 /**
@@ -41,7 +42,7 @@ export function DirectionToggle({ value, onChange, size = "md", labelledBy, labe
     <div
       role="radiogroup"
       aria-labelledby={labelledBy}
-      aria-label={labelledBy ? undefined : "Bet direction"}
+      aria-label={labelledBy ? undefined : COPY.misc.pickSide}
       className="inline-flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
     >
       {["OVER", "UNDER"].map((side) => {
