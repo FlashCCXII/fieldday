@@ -4,10 +4,11 @@
 // Intentional exceptions: the legal/responsible-gaming pages (they're about
 // betting itself) and sportsbook brand names.
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const ROOT = join(__dirname, "..");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const EXEMPT_DIRS = ["__tests__", join("pages", "legal")];
 const EXEMPT_FILES = ["books.js", "DesignSystemPage.jsx", "projections.js"];  // last: console only
 const WORD = /\b(bets?|bettors?|betting)\b/i;
