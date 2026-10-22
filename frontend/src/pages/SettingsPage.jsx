@@ -15,6 +15,7 @@ import AccountDataCard from "../components/AccountDataCard.jsx";
 import PlanCard from "../components/PlanCard.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useTheme } from "../contexts/ThemeContext.jsx";
+import { useUserSettings } from "../hooks/useUserSettings.js";
 import { COPY } from "../copy/index.js";
 
 function Row({ title, description, control }) {
@@ -29,7 +30,7 @@ function Row({ title, description, control }) {
   );
 }
 
-// Handle + who sees your bets (backend core/social.py). Private by default.
+// Handle + who sees your picks (backend core/social.py). Private by default.
 function ProfileCard() {
   const me = useMyProfile();
   const update = useUpdateProfile();
@@ -100,39 +101,57 @@ function ProfileCard() {
   );
 }
 
+/** Settings > Display: the views and sport the app opens on (23d, 23k). */
+function DisplayCard({ league, setLeague }) {
+  const { theme } = useTheme();
+  const { settings, update } = useUserSettings();
+  const themeDescription = { light: "Always light.", dark: "Always dark.", system: "Follows your device." }[theme];
+  const sel = "rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content";
+  return (
+    <Card>
+      <CardHeader title="Display" />
+      <div className="mt-2">
+        <Row title="Theme" description={themeDescription} control={<ThemeToggle />} />
+        <Row title="Default sport" description="The sport the app opens on."
+             control={<LeagueSwitch league={league} setLeague={setLeague} className="w-40" />} />
+        <Row title="Default picks view" description="What My Picks opens on. Saved to your account, on every device."
+             control={
+               <select aria-label="Default picks view" value={settings.default_picks_view} className={sel}
+                       onChange={(e) => update({ default_picks_view: e.target.value })}>
+                 <option value="calendar">{COPY.picks.calendar}</option>
+                 <option value="list">{COPY.picks.history}</option>
+               </select>
+             } />
+      </div>
+    </Card>
+  );
+}
+
+/** Settings > Developer: admins only - the server decides who sees it (23e). */
+function DeveloperCard() {
+  const { settings, update } = useUserSettings();
+  if (!settings.can_use_dev_mode) return null;
+  return (
+    <Card>
+      <CardHeader title="Developer" />
+      <div className="mt-2">
+        <Row title="Dev mode" description="Technical views, like the full Past Weeks scorecard. Shows a Dev mode badge."
+             control={
+               <input type="checkbox" role="switch" aria-label="Dev mode" checked={settings.dev_mode}
+                      onChange={(e) => update({ dev_mode: e.target.checked })} className="h-4 w-4 accent-accent" />
+             } />
+      </div>
+    </Card>
+  );
+}
+
 export default function SettingsPage({ league, setLeague }) {
   const { user, logout } = useAuth();
-  const { theme } = useTheme();
-
-  const themeDescription = {
-    light: "Always light.",
-    dark: "Always dark.",
-    system: "Follows your operating system.",
-  }[theme];
-
   return (
     <div className="space-y-4">
       <PageHeader title="Settings" className="mb-2" />
+      <DisplayCard league={league} setLeague={setLeague} />
       <ProfileCard />
-      <PlanCard />
-      <Card>
-        <CardHeader title="Appearance" />
-        <div className="mt-2">
-          <Row title="Theme" description={themeDescription} control={<ThemeToggle />} />
-        </div>
-      </Card>
-
-      <Card>
-        <CardHeader title="Preferences" />
-        <div className="mt-2">
-          <Row
-            title="Default league"
-            description="Which league loads when you open Field Day."
-            control={<LeagueSwitch league={league} setLeague={setLeague} className="w-40" />}
-          />
-        </div>
-      </Card>
-
       <Card>
         <CardHeader title="Account" />
         <div className="mt-2">
@@ -159,8 +178,9 @@ export default function SettingsPage({ league, setLeague }) {
           />
         </div>
       </Card>
-
+      <PlanCard />
       <AccountDataCard />
+      <DeveloperCard />
 
       <CardBody className="px-1 py-0">
         <p className="text-xs text-subtle">

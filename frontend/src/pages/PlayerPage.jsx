@@ -23,6 +23,7 @@ import { useEditableLine } from "../hooks/useEditableLine.js";
 import { useDebounced } from "../hooks/useDebounced.js";
 import LineStepper from "../components/data/LineStepper.jsx";
 import { priceLine } from "../utils/lines.js";
+import InfoTip from "../components/ui/InfoTip.jsx";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { marketLabel } from "../design/icons.js";
 import { formatDay, formatStart } from "../utils/games.js";
@@ -80,7 +81,7 @@ function Projection({ league, info, detail, market }) {
           ) : null}
         </div>
         <div className={cn("rounded-lg border p-3", call ? "border-accent/40 bg-accent/5" : "border-line")}>
-          <p className="text-2xs text-subtle">Chance</p>
+          <p className="text-2xs text-subtle">Chance<InfoTip term="likelihood" /></p>
           <p className="type-stat-lg tnum text-content" data-testid="player-chance">
             {call ? `${call === "OVER" ? "Over" : "Under"} ${Math.round(Math.max(priced.pOver, priced.pUnder))}%` : "—"}
           </p>

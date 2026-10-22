@@ -11,7 +11,7 @@
 // Only props a book would plausibly list make it (core/top_picks.py): starters
 // and main rotation, real line sizes, one pick per player.
 
-import React from "react";
+import React, { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AlertCircle, Info, TrendingUp } from "lucide-react";
 
@@ -94,33 +94,49 @@ function DayFilter({ picks, f, setF }) {
   );
 }
 
-/** Side, position and market filters plus sort - options come from the picks on screen (the selected sport). */
+/** Side and sort up front; position and market under "More filters" (23k). */
 function PickFilters({ picks, f, setF }) {
   const uniq = (key) => [...new Set(picks.map((p) => p[key]).filter(Boolean))].sort();
+  const extra = [f.position, f.prop].filter(Boolean).length;
+  const [more, setMore] = useState(extra > 0);
   const sel = "rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content";
   const chip = (active) => cn("rounded-full border px-3 py-1 text-xs font-semibold",
     active ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content");
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <div className="flex gap-1" role="group" aria-label="Over or under">
-        {[["", "Both"], ["OVER", "Overs"], ["UNDER", "Unders"]].map(([v, l]) => (
-          <button key={v || "both"} type="button" aria-pressed={f.side === v} onClick={() => setF({ side: v })}
-                  className={chip(f.side === v)}>{l}</button>
-        ))}
+    <div className="mb-4 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex gap-1" role="group" aria-label="Over or under">
+          {[["", "Both"], ["OVER", "Overs"], ["UNDER", "Unders"]].map(([v, l]) => (
+            <button key={v || "both"} type="button" aria-pressed={f.side === v} onClick={() => setF({ side: v })}
+                    className={chip(f.side === v)}>{l}</button>
+          ))}
+        </div>
+        <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more}
+                className="text-xs font-semibold text-muted hover:text-content">
+          More filters{extra ? ` (${extra})` : ""}
+        </button>
+        <label className="ml-auto flex items-center gap-1 text-xs text-muted">Sort
+          <select aria-label="Sort" value={f.sort} onChange={(e) => setF({ sort: e.target.value })} className={sel}>
+            {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </label>
       </div>
-      <select aria-label="Position" value={f.position} onChange={(e) => setF({ position: e.target.value })} className={sel}>
-        <option value="">All positions</option>
-        {uniq("position").map((p) => <option key={p} value={p}>{p}</option>)}
-      </select>
-      <select aria-label="Market" value={f.prop} onChange={(e) => setF({ prop: e.target.value })} className={sel}>
-        <option value="">All markets</option>
-        {uniq("prop").map((m) => <option key={m} value={m}>{marketLabel(m)}</option>)}
-      </select>
-      <label className="ml-auto flex items-center gap-1 text-xs text-muted">Sort
-        <select aria-label="Sort" value={f.sort} onChange={(e) => setF({ sort: e.target.value })} className={sel}>
-          {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-      </label>
+      {more ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Position" value={f.position} onChange={(e) => setF({ position: e.target.value })} className={sel}>
+            <option value="">All positions</option>
+            {uniq("position").map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+          <select aria-label="Market" value={f.prop} onChange={(e) => setF({ prop: e.target.value })} className={sel}>
+            <option value="">All markets</option>
+            {uniq("prop").map((m) => <option key={m} value={m}>{marketLabel(m)}</option>)}
+          </select>
+          {extra ? (
+            <button type="button" onClick={() => setF({ position: "", prop: "" })}
+                    className="text-xs font-semibold text-accent-text hover:underline">Reset</button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -6,7 +6,7 @@
 
 import React from "react";
 import { formatNumber } from "../../utils/format.js";
-import { COPY } from "../../copy/index.js";
+import { COPY, GLOSSARY } from "../../copy/index.js";
 
 const clampPct = (n) => Math.max(0, Math.min(100, n));
 
@@ -70,8 +70,8 @@ export default function RangeBar({ lower, upper, projected, line, label }) {
       </div>
 
       <div className="mt-2 flex justify-between text-xs font-medium">
-        <span className="tnum text-negative">{formatNumber(lo)} bust</span>
-        <span className="tnum text-positive">boom {formatNumber(hi)}</span>
+        <span className="tnum text-negative">{GLOSSARY.bust.label}: {formatNumber(lo)}</span>
+        <span className="tnum text-positive">{GLOSSARY.boom.label}: {formatNumber(hi)}</span>
       </div>
 
       <p className="sr-only">

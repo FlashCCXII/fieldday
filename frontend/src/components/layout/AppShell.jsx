@@ -23,6 +23,7 @@ import Modal from "../ui/Modal.jsx";
 import Button from "../ui/Button.jsx";
 import SlipPanel from "../slip/SlipPanel.jsx";
 import { useSlipRail } from "../slip/useSlipRail.js";
+import { useUserSettings } from "../../hooks/useUserSettings.js";
 import { useExpectedHits } from "../slip/slipUtils.js";
 import SlipProbe from "../slip/SlipProbe.jsx";
 import { ABOUT_NAV, NAV, SETTINGS_NAV } from "../../design/icons.js";
@@ -273,6 +274,18 @@ function SlipRail({ rail, count }) {
   );
 }
 
+/** Visible whenever dev mode is on, so screenshots aren't mistaken for the regular view (23e). */
+function DevModeBadge() {
+  const { settings } = useUserSettings();
+  if (!(settings.dev_mode && settings.can_use_dev_mode)) return null;
+  return (
+    <Link to="/settings" title="Dev mode is on - Settings > Developer"
+          className="fixed right-3 top-3 z-50 rounded-full bg-warning px-2.5 py-1 text-2xs font-bold uppercase tracking-wider text-black shadow">
+      Dev mode
+    </Link>
+  );
+}
+
 export default function AppShell({ league, setLeague, children }) {
   const [authOpen, setAuthOpen] = useState(false);
   const slip = useBetSlip();
@@ -297,6 +310,7 @@ export default function AppShell({ league, setLeague, children }) {
       <SlipDock />
       <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
       <AgeGate />
+      <DevModeBadge />
     </div>
   );
 }

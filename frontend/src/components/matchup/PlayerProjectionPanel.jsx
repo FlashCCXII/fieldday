@@ -428,7 +428,7 @@ export default function PlayerProjectionPanel({
                 {/* A margin range against a book-style line would read
                     backwards, so spreads skip it. */}
                 {isSpread(selectedProp) || moneyline || yesNo ? null : <RangeBar
-                  label="Boom / bust range"
+                  label="Worst case to best case"
                   lower={detailData.lower_bound}
                   upper={detailData.upper_bound}
                   projected={detailData.projected_stat}
