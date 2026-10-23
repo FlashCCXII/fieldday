@@ -60,7 +60,7 @@ from core.bet_resolution import (
     resolve_bet,
 )
 from core.projection_math import hit_probability
-from core import account, age, branding, user_settings, leagues, sport_registry, top_picks
+from core import account, age, branding, experience, user_settings, leagues, sport_registry, top_picks
 from core.model_version import model_version
 from core.bet_linking import link_after_the_fact, link_at_placement
 
@@ -2126,6 +2126,11 @@ def get_top_picks(
     # One pick per player (his strongest) and a cap per game. Receiving yards
     # and receptions for one receiver are nearly the same bet, so listing both
     # double-counted a single opinion. One game's list allows two per player.
+    # Rookies / call-ups with fewer than 5 games: their "recent form" is a
+    # game or two, so the chance looks confident on almost no data. Filtered
+    # before select() so the list fills with players we can read. Play of the
+    # Day and Playbook use this list, so they inherit it (core/experience.py).
+    candidates = experience.drop_new_players(db, league, candidates)
     if game_id is not None:
         return top_picks.select(candidates, min(limit, GAME_PICKS_LIMIT) if limit else GAME_PICKS_LIMIT,
                                 per_player=GAME_PICKS_PER_PLAYER, per_game=GAME_PICKS_LIMIT)
@@ -2210,6 +2215,7 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
                 )
                 candidates.append(top_picks.Candidate(player_id=player.id, game_id=matchup.game_id,
                                                       score=abs(gap), probability=probability, pick=pick))
+    candidates = experience.drop_new_players(db, league, candidates)   # see get_top_picks
     if game_id is not None:
         return top_picks.select(candidates, min(limit, GAME_PICKS_LIMIT) if limit else GAME_PICKS_LIMIT,
                                 per_player=GAME_PICKS_PER_PLAYER, per_game=GAME_PICKS_LIMIT)

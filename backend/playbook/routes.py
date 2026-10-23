@@ -58,7 +58,7 @@ def register(app, get_db, get_current_user):
         from billing.entitlements import has_field_pass
         from core import clock
         from hub import cache, home
-        from playbook.experience import annotate
+        from core.experience import annotate
         from playbook.generator import Filters, generate
 
         refine = bool(body.locked or body.exclude_keys)

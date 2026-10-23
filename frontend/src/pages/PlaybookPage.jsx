@@ -116,9 +116,9 @@ function Advanced({ f, set, pool, leagues }) {
           {[1, 2, 3].map((v) => <option key={v} value={v}>{v === 1 ? "One per game" : `Up to ${v}`}</option>)}
         </select>
       </Row>
-      <Row label="Players with at least" hint="games in our data - skips rookies early in a season">
+      <Row label="Players with at least" hint="games in our data - all picks already need 5">
         <select aria-label="Minimum games played" value={f.min_games} onChange={(e) => set({ min_games: Number(e.target.value) })} className={sel}>
-          {[[0, "Any number of games"], [5, "5 games"], [10, "10 games"], [20, "20 games"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {[[5, "5 games"], [10, "10 games"], [20, "20 games"], [41, "Half a season (41)"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       </Row>
       <Row label="Other">
