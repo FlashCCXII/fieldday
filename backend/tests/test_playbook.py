@@ -69,6 +69,18 @@ check("nba:AST narrows NBA only; NHL untouched",
       sorted(ids(generate(MK, Filters(legs=4, style="safer", include_markets=["nba:AST"]), TODAY))), [11, 12, 14])
 check("exclude is per sport too",
       sorted(ids(generate(MK, Filters(legs=4, style="safer", exclude_markets=["nhl:ASSISTS"]), TODAY))), [11, 13, 14])
+
+# Minimum games (default 5): rookies with a game or two of data are skipped
+# unless the user names them; unknown counts (None) are never held back.
+GP = [{**p(21, 30, 80), "games_played": 2}, {**p(22, 31, 70), "games_played": 300},
+      {**p(23, 32, 69), "games_played": None}, {**p(24, 33, 68), "games_played": 5}]
+gp = generate(GP, Filters(legs=4, style="safer"), TODAY)
+check("rookie (2 games) skipped by default; 5+ and unknown kept", sorted(ids(gp)), [22, 23, 24])
+check("says how many were held back", gp["skipped_new"], 1)
+check("min_games=0 lets everyone in", 21 in ids(generate(GP, Filters(legs=4, style="safer", min_games=0), TODAY)), True)
+check("a must-include rookie is exempt",
+      21 in ids(generate(GP, Filters(legs=2, style="safer", must_players=["nba:21"]), TODAY)), True)
+
 check("a bare market name still works (older clients)",
       ids(generate(MK, Filters(legs=4, style="safer", include_markets=["PTS"]), TODAY)), [13])
 

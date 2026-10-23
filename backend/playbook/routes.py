@@ -46,6 +46,7 @@ class GenerateIn(BaseModel):
     one_per_team: bool = False
     window: str = Field("week", pattern="^(today|tomorrow|week)$")
     posted_only: bool = False
+    min_games: int = Field(5, ge=0, le=82)
     locked: List[str] = Field(default_factory=list, max_length=8)
     exclude_keys: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     seed: Optional[int] = None
@@ -57,6 +58,7 @@ def register(app, get_db, get_current_user):
         from billing.entitlements import has_field_pass
         from core import clock
         from hub import cache, home
+        from playbook.experience import annotate
         from playbook.generator import Filters, generate
 
         refine = bool(body.locked or body.exclude_keys)
@@ -67,6 +69,7 @@ def register(app, get_db, get_current_user):
         if not refine and not unlimited and used >= FREE_DAILY:
             raise HTTPException(429, f"Free accounts get {FREE_DAILY} Playbook slips a day. Field Pass makes it unlimited.")
         pool = cache.get_or_compute(db, "picks", "all", lambda: home.top_picks(db)).get("picks", [])
+        pool = annotate(db, pool)
         out = generate(pool, Filters(**body.model_dump()), clock.sports_today())
         db.add(PlaybookRun(user_id=user.id, counted=not refine, legs=len(out["legs"]),
                            filters=body.model_dump(exclude={"seed"})))

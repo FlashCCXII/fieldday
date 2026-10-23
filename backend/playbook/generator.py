@@ -37,6 +37,10 @@ STYLES = {
 MIN_LEGS, MAX_LEGS = 2, 8
 NEAR_EQUAL = 1.0          # score points: candidates this close can swap on "Regenerate"
 WINDOWS = {"today": 0, "tomorrow": 1, "week": 7}
+# Skip players with fewer games than this in our data (all seasons): early in
+# a season the pool fills with rookies whose "recent form" is a game or two.
+# A player the user names under "must include" is exempt.
+MIN_GAMES_DEFAULT = 5
 
 
 @dataclass
@@ -56,6 +60,7 @@ class Filters:
     one_per_team: bool = False
     window: str = "week"
     posted_only: bool = False
+    min_games: int = MIN_GAMES_DEFAULT                        # 0 = anyone
     locked: List[str] = field(default_factory=list)           # leg keys to keep
     exclude_keys: List[str] = field(default_factory=list)     # legs swapped out / removed
     seed: Optional[int] = None
@@ -109,7 +114,14 @@ def _market_ok(p, f: Filters) -> bool:
     return True
 
 
-def _passes(p, f: Filters, today: date, min_chance: int) -> bool:
+def _experienced(p, f: Filters) -> bool:
+    gp = p.get("games_played")
+    return not f.min_games or gp is None or gp >= f.min_games
+
+
+def _passes(p, f: Filters, today: date, min_chance: int, check_games: bool = True) -> bool:
+    if check_games and not _experienced(p, f):
+        return False
     if f.sports and p["league"] not in f.sports:
         return False
     if f.include_games and _game(p) not in f.include_games:
@@ -148,7 +160,9 @@ def generate(pool: List[dict], f: Filters, today: date) -> dict:
     for player in f.must_players:
         if any(_player(c) == player for c in chosen):
             continue
-        theirs = sorted((p for p in eligible if _player(p) == player), key=lambda p: -_score(p, style))
+        # Exempt from the minimum-games rule: they asked for this player.
+        theirs = sorted((p for p in pool if _player(p) == player and _passes(p, f, today, min_chance, False)),
+                        key=lambda p: -_score(p, style))
         if theirs:
             chosen.append(theirs[0])
         else:
@@ -183,6 +197,9 @@ def generate(pool: List[dict], f: Filters, today: date) -> dict:
         if fits(p):
             chosen.append(p)
 
+    # Distinct players held back only by the minimum-games rule.
+    skipped_new = len({_player(p) for p in pool
+                       if not _experienced(p, f) and _passes(p, f, today, min_chance, False)})
     loosen = []
     if len(chosen) < legs_wanted:
         if f.max_per_game <= 1:
@@ -191,6 +208,8 @@ def generate(pool: List[dict], f: Filters, today: date) -> dict:
             loosen.append("lower the minimum chance or pick a bigger-swing style")
         if f.sports or f.include_games:
             loosen.append("add more sports or games")
+        if skipped_new:
+            loosen.append("allow players with fewer games")
         if f.window == "today":
             loosen.append("look beyond today")
         if f.include_markets or f.exclude_markets or f.side or f.posted_only:
@@ -219,4 +238,6 @@ def generate(pool: List[dict], f: Filters, today: date) -> dict:
         "notes": notes,
         "style": style,
         "min_chance": min_chance,
+        "min_games": f.min_games,
+        "skipped_new": skipped_new,
     }

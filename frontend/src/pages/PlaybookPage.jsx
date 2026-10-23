@@ -26,7 +26,7 @@ import { cn } from "../utils/cn.js";
 
 const STYLES = [["safer", "Safer"], ["balanced", "Balanced"], ["bigger", "Bigger swing"]];
 const DEFAULTS = {
-  sports: [], legs: 3, style: "balanced", window: "week", side: "", min_chance: null, max_per_game: 1,
+  sports: [], legs: 3, style: "balanced", window: "week", side: "", min_chance: null, max_per_game: 1, min_games: 5,
   one_per_team: false, posted_only: false, include_games: [], exclude_games: [], must_players: [],
   never_players: [], include_markets: [], exclude_markets: [],
 };
@@ -39,7 +39,7 @@ const chip = (on) => cn("inline-flex shrink-0 items-center gap-1 rounded-full bo
   on ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content");
 const sel = "rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content";
 const toggle = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-const activeCount = (f) => ["window", "side", "min_chance", "max_per_game", "one_per_team", "posted_only",
+const activeCount = (f) => ["window", "side", "min_chance", "max_per_game", "min_games", "one_per_team", "posted_only",
   "include_games", "exclude_games", "must_players", "never_players", "include_markets", "exclude_markets"]
   .filter((k) => JSON.stringify(f[k]) !== JSON.stringify(DEFAULTS[k])).length;
 
@@ -114,6 +114,11 @@ function Advanced({ f, set, pool, leagues }) {
       <Row label="Legs per game" hint="1 keeps the combined chance honest">
         <select aria-label="Legs per game" value={f.max_per_game} onChange={(e) => set({ max_per_game: Number(e.target.value) })} className={sel}>
           {[1, 2, 3].map((v) => <option key={v} value={v}>{v === 1 ? "One per game" : `Up to ${v}`}</option>)}
+        </select>
+      </Row>
+      <Row label="Players with at least" hint="games in our data - skips rookies early in a season">
+        <select aria-label="Minimum games played" value={f.min_games} onChange={(e) => set({ min_games: Number(e.target.value) })} className={sel}>
+          {[[0, "Any number of games"], [5, "5 games"], [10, "10 games"], [20, "20 games"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       </Row>
       <Row label="Other">
@@ -314,6 +319,11 @@ export default function PlaybookPage() {
                 </p>
               ) : null}
               {result.notes?.map((n) => <p key={n} className="text-xs text-muted">{n}</p>)}
+              {result.skipped_new ? (
+                <p className="text-xs text-muted">
+                  Skipped {result.skipped_new} {result.skipped_new === 1 ? "player" : "players"} with fewer than {result.min_games} games - change it under Advanced filters, or add one under Must include.
+                </p>
+              ) : null}
             </div>
             <ul>
               {result.legs.map((l) => (
