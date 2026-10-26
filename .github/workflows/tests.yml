@@ -14,7 +14,17 @@ name: Tests
 
 on:
   push:
+    branches: [main]
+    # Doc-only pushes can't break anything - don't spend Actions minutes.
+    paths-ignore: ["docs/**", "**/*.md", ".github/ISSUE_TEMPLATE/**"]
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
+
+# A newer push makes the older run pointless: cancel it instead of paying
+# for both (Oct 2026: the free 2,000 private-repo minutes ran out).
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:
