@@ -19,4 +19,4 @@ firebase-admin
 sentry-sdk[fastapi]>=2,<3
 # zoneinfo's timezone data; slim images may not ship /usr/share/zoneinfo.
 tzdata
-
+stripe>=16,<17

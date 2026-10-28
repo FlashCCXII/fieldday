@@ -6,7 +6,7 @@ export const SITE = "Field Day";
 export const DOMAIN = "www.fielddayplays.com";
 export const SUPPORT_EMAIL = "support@fielddayplays.com";
 export const GOVERNING_STATE = "Texas";
-export const UPDATED = "October 16, 2026";
+export const UPDATED = "October 28, 2026";
 // NCPG's National Problem Gambling Helpline. It moved from 1-800-GAMBLER to
 // 1-800-MY-RESET in 2025-26 (checked on ncpgambling.org, 16 Oct 2026).
 export const HELPLINE = {

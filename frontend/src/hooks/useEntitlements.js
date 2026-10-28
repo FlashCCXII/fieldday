@@ -40,3 +40,18 @@ export function useGrantMutations() {
                           onSuccess: done }),
   };
 }
+
+// Stripe (backend billing/stripe_billing.py). Checkout and the portal are
+// Stripe-hosted pages: we get a URL and leave the site; card details never
+// touch Field Day.
+export function useBilling() {
+  const { token } = useAuthed();
+  const qc = useQueryClient();
+  const go = (r) => { if (r?.url) window.location.assign(r.url); };
+  return {
+    checkout: useMutation({ mutationFn: (interval) => api.post("/billing/checkout", { interval }, token), onSuccess: go }),
+    portal: useMutation({ mutationFn: () => api.post("/billing/portal", {}, token), onSuccess: go }),
+    sync: useMutation({ mutationFn: (sessionId) => api.post("/billing/sync", { session_id: sessionId }, token),
+                        onSettled: () => qc.invalidateQueries({ queryKey: ["entitlements"] }) }),
+  };
+}

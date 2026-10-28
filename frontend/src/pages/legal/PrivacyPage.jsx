@@ -23,6 +23,7 @@ export default function PrivacyPage() {
           "Account: your email address and a sign-in ID from Google Firebase Authentication. If you sign in with Google, Google tells us your email; we never see your password.",
           "Profile: the username and picture you choose, whether your profile is public or private, and who you follow.",
           `Activity you add: the picks and slips you save, and the date you confirmed you're ${MIN_AGE} or older.`,
+          "Field Pass billing: if you subscribe, Stripe collects your payment details. We never see or store your card number; we keep only Stripe's customer and subscription IDs, your plan, its status and renewal date.",
           "Technical: our host's server logs record IP addresses, browser type and the pages requested, for security and troubleshooting. Error reports are sent to Sentry without IP addresses, cookies or sign-in tokens.",
         ]} />
         <p>Browsing without an account doesn't create any personal record on our side beyond those server logs.</p>
@@ -51,6 +52,7 @@ export default function PrivacyPage() {
           "Render: hosts the site and its database (United States).",
           "Google Firebase: sign-in.",
           "Sentry: error reports.",
+          "Stripe: Field Pass payments, receipts and sales tax.",
           "Cloudflare: domain and email routing for messages you send to our support address.",
           "Resend: emails we send.",
         ]} />

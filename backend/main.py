@@ -1548,8 +1548,20 @@ def export_my_data(db: Session = Depends(get_db), current_user: User = Depends(g
 
 @app.delete("/me")
 def delete_my_account(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """Delete your account and everything in it: bets, follows, profile (core/account.py)."""
-    return account.delete(db, current_user)
+    """Delete your account and everything in it: bets, follows, profile (core/account.py).
+    Field Pass billing is cancelled first; if Stripe can't be reached the
+    account is NOT deleted, so nobody keeps being charged for a gone account."""
+    from billing.stripe_billing import BillingError
+    try:
+        return account.delete(db, current_user)
+    except BillingError as exc:
+        raise HTTPException(exc.status, exc.message)
+    except Exception as exc:  # noqa: BLE001 - Stripe/network
+        if type(exc).__module__.startswith("stripe"):
+            print(f"⚠️  delete account: Stripe cancel failed: {exc}")
+            raise HTTPException(502, "Couldn't cancel your Field Pass billing, so the account wasn't deleted. "
+                                     "Try again in a minute or email support@fielddayplays.com.")
+        raise
 
 
 @app.patch("/me/profile")

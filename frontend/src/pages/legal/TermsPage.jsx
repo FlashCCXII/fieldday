@@ -71,9 +71,12 @@ export default function TermsPage() {
 
       <Section title="Paid plans and refunds">
         <p>
-          {SITE} is free today. If we introduce a paid plan, its price, billing period, renewal and refund terms will be
-          shown before you buy and added here, and you'll be able to cancel at any time. Nothing will be charged
-          without your consent.
+          {SITE} is free to use. Field Pass is an optional subscription, $4.99 a month or $39.99 a year plus any
+          sales tax, paid through Stripe. It renews automatically at the end of each period until you cancel. You can
+          cancel any time in Settings &gt; Plan &gt; Manage billing; you keep Field Pass until the end of the period you
+          paid for, and it then stops without further charge. Payments aren't refunded for partial periods, except where
+          the law requires. If we change the price, we'll tell you before it applies to your next renewal. Field Pass
+          buys more analytics on {SITE}; it is not a wager, entry fee or deposit, and it never pays out anything.
         </p>
       </Section>
 

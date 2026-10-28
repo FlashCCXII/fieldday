@@ -7,14 +7,16 @@ own dependencies.
     POST /admin/grants                     give Field Pass (admins)
     POST /admin/grants/{id}/revoke         take it away (admins)
     GET  /admin/audit                      recent admin actions (admins)
+    POST /billing/checkout | /billing/sync | /billing/portal | /billing/webhook
+                                           Stripe (billing/stripe_billing.py)
 """
 from datetime import datetime
 from typing import Optional
 
-from fastapi import Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 
-from billing import entitlements, grants
+from billing import entitlements, grants, stripe_billing
 from billing.models import AuditLog
 
 
@@ -30,12 +32,59 @@ class _RevokeIn(BaseModel):
     reason: Optional[str] = None
 
 
+class _CheckoutIn(BaseModel):
+    interval: str = Field("month", pattern="^(month|year)$")
+
+
+class _SyncIn(BaseModel):
+    session_id: str = Field(..., min_length=8, max_length=255)
+
+
+def _billing(fn):
+    """Run a Stripe action; its own errors become clean HTTP errors."""
+    try:
+        return fn()
+    except stripe_billing.BillingError as exc:
+        raise HTTPException(exc.status, exc.message)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - Stripe/network: never leak details
+        print(f"⚠️  billing: {type(exc).__name__}: {exc}")
+        raise HTTPException(502, "Couldn't reach the payment provider. Try again in a minute.")
+
+
 def register(app, get_db, get_current_user):
     admin = entitlements.require_admin_dependency(get_current_user)
 
     @app.get("/me/entitlements")
     def my_entitlements(db=Depends(get_db), user=Depends(get_current_user)):
+        out = entitlements.get_entitlements(db, user)
+        sub = entitlements.active_subscription(db, user)
+        return {**out, "billing_enabled": stripe_billing.configured(),
+                "billing_test_mode": stripe_billing.is_test_mode(),
+                "interval": sub.interval if sub is not None else None}
+
+    @app.post("/billing/checkout")
+    def billing_checkout(body: _CheckoutIn, db=Depends(get_db), user=Depends(get_current_user)):
+        return {"url": _billing(lambda: stripe_billing.checkout_url(db, user, body.interval))}
+
+    @app.post("/billing/sync")
+    def billing_sync(body: _SyncIn, db=Depends(get_db), user=Depends(get_current_user)):
+        _billing(lambda: stripe_billing.sync_checkout(db, user, body.session_id))
         return entitlements.get_entitlements(db, user)
+
+    @app.post("/billing/portal")
+    def billing_portal(db=Depends(get_db), user=Depends(get_current_user)):
+        return {"url": _billing(lambda: stripe_billing.portal_url(db, user))}
+
+    @app.post("/billing/webhook")
+    async def billing_webhook(request: Request, db=Depends(get_db)):
+        payload = await request.body()
+        sig = request.headers.get("stripe-signature", "")
+        try:
+            return stripe_billing.handle_webhook(db, payload, sig)
+        except stripe_billing.BillingError as exc:
+            raise HTTPException(exc.status, exc.message)
 
     @app.get("/admin/grants")
     def admin_list_grants(email: Optional[str] = None, db=Depends(get_db), actor=Depends(admin)):

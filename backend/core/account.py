@@ -55,6 +55,10 @@ def export(db, user) -> dict:
 
 
 def delete(db, user) -> dict:
+    # Stop Stripe billing FIRST: if that fails, the account stays and the
+    # caller gets an error, rather than a deleted user still being charged.
+    from billing import stripe_billing
+    stripe_billing.cancel_all(db, user)
     n_bets = db.query(Bet).filter(Bet.user_id == user.id).delete(synchronize_session=False)
     n_follows = (db.query(Follow)
                  .filter((Follow.follower_id == user.id) | (Follow.followee_id == user.id))

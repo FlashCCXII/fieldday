@@ -8,6 +8,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { ChevronDown, Lock, LockOpen, Minus, Plus, RefreshCw, Shuffle, WandSparkles, X } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
@@ -304,7 +305,9 @@ export default function PlaybookPage() {
       </Card>
 
       {gen.isError ? (
-        <Card><EmptyState icon={WandSparkles} tone="negative" title="Couldn't build a slip" description={gen.error?.message} /></Card>
+        <Card><EmptyState icon={WandSparkles} tone="negative" title="Couldn't build a slip" description={gen.error?.message}
+                            action={/Field Pass/.test(gen.error?.message ?? "")
+                              ? <Link to="/settings" className="text-sm font-semibold text-accent-text hover:underline">See Field Pass</Link> : null} /></Card>
       ) : result ? (
         result.legs.length ? (
           <Card className="overflow-hidden">
