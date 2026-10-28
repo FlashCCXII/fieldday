@@ -52,6 +52,8 @@ class Filters:
     exclude_games: List[str] = field(default_factory=list)
     must_players: List[str] = field(default_factory=list)    # "league:player_id"
     never_players: List[str] = field(default_factory=list)
+    include_teams: List[str] = field(default_factory=list)    # "league:ABBR" - only these, per sport
+    exclude_teams: List[str] = field(default_factory=list)
     include_markets: List[str] = field(default_factory=list)
     exclude_markets: List[str] = field(default_factory=list)
     side: str = ""                                            # "", OVER, UNDER
@@ -119,6 +121,19 @@ def _experienced(p, f: Filters) -> bool:
     return not f.min_games or gp is None or gp >= f.min_games
 
 
+def _team_ok(p, f: Filters) -> bool:
+    """
+    Teams, like markets, narrow per sport: "only DAL (NBA)" keeps NBA legs to
+    the Mavericks and leaves NFL/NHL legs alone. Excluded teams are out.
+    """
+    t = _team(p).lower()
+    if t in {x.lower() for x in f.exclude_teams}:
+        return False
+    lg = p["league"].lower() + ":"
+    only = {x.lower() for x in f.include_teams if x.lower().startswith(lg)}
+    return not only or t in only
+
+
 def _passes(p, f: Filters, today: date, min_chance: int, check_games: bool = True) -> bool:
     if check_games and not _experienced(p, f):
         return False
@@ -129,6 +144,8 @@ def _passes(p, f: Filters, today: date, min_chance: int, check_games: bool = Tru
     if _game(p) in f.exclude_games or _player(p) in f.never_players or key_of(p) in f.exclude_keys:
         return False
     if not _market_ok(p, f):
+        return False
+    if not _team_ok(p, f):
         return False
     if f.side and p["direction"] != f.side:
         return False
@@ -207,7 +224,7 @@ def generate(pool: List[dict], f: Filters, today: date) -> dict:
             loosen.append("allow more than one pick per game")
         if f.min_chance is not None or style == "safer":
             loosen.append("lower the minimum chance or pick a bigger-swing style")
-        if f.sports or f.include_games:
+        if f.sports or f.include_games or f.include_teams:
             loosen.append("add more sports or games")
         if skipped_new:
             loosen.append("allow players with fewer games")

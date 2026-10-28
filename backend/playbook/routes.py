@@ -38,6 +38,8 @@ class GenerateIn(BaseModel):
     exclude_games: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     must_players: List[str] = Field(default_factory=list, max_length=8)
     never_players: List[str] = Field(default_factory=list, max_length=MAX_LIST)
+    include_teams: List[str] = Field(default_factory=list, max_length=MAX_LIST)
+    exclude_teams: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     include_markets: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     exclude_markets: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     side: str = Field("", pattern="^(|OVER|UNDER)$")

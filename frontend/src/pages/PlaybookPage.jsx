@@ -16,6 +16,7 @@ import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import SportIcon from "../components/brand/SportIcon.jsx";
+import PlayerTeamPicker from "../components/playbook/PlayerTeamPicker.jsx";
 import { api } from "../services/api.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
@@ -29,7 +30,7 @@ const STYLES = [["safer", "Safer"], ["balanced", "Balanced"], ["bigger", "Bigger
 const DEFAULTS = {
   sports: [], legs: 3, style: "balanced", window: "week", side: "", min_chance: null, max_per_game: 1, min_games: 5,
   one_per_team: false, posted_only: false, include_games: [], exclude_games: [], must_players: [],
-  never_players: [], include_markets: [], exclude_markets: [],
+  never_players: [], include_teams: [], exclude_teams: [], include_markets: [], exclude_markets: [],
 };
 const PRESETS = [
   ["Safest 3", { legs: 3, style: "safer" }],
@@ -87,66 +88,6 @@ function Row({ label, hint, children }) {
     <div className="space-y-1.5">
       <p className="text-xs font-semibold text-content">{label} {hint ? <span className="font-normal text-subtle">· {hint}</span> : null}</p>
       {children}
-    </div>
-  );
-}
-
-// Include / exclude specific players. Only players with a pick in the
-// current pool can be found - anyone else couldn't be a leg anyway.
-function PlayerFilter({ f, set, pool, leagues }) {
-  const leagueName = (id) => leagues.find((l) => l.id === id)?.short_name ?? id.toUpperCase();
-  const players = useMemo(() => {
-    const m = new Map();
-    for (const p of pool) {
-      if (f.sports.length && !f.sports.includes(p.league)) continue;
-      m.set(`${p.league}:${p.player_id}`, { name: p.player_name, team: p.team_abbr, league: p.league });
-    }
-    return [...m.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name));
-  }, [pool, f.sports]);
-  const known = useMemo(() => {
-    const m = {};
-    for (const p of pool) m[`${p.league}:${p.player_id}`] = p.player_name;
-    return m;
-  }, [pool]);
-  const [q, setQ] = useState("");
-  const term = q.trim().toLowerCase();
-  const found = term ? players.filter(([, p]) => p.name.toLowerCase().includes(term)).slice(0, 8) : [];
-  const include = (k) => { set({ must_players: toggle(f.must_players, k), never_players: f.never_players.filter((x) => x !== k) }); setQ(""); };
-  const exclude = (k) => { set({ never_players: toggle(f.never_players, k), must_players: f.must_players.filter((x) => x !== k) }); setQ(""); };
-  return (
-    <div className="space-y-2 border-t border-line pt-3">
-      <p className="text-xs font-semibold text-content">Players <span className="font-normal text-subtle">· include someone, or keep someone out</span></p>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a player" aria-label="Search a player"
-             className="w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-sm text-content sm:max-w-xs" />
-      {term ? (
-        found.length ? (
-          <ul className="divide-y divide-line rounded-md border border-line sm:max-w-md">
-            {found.map(([k, p]) => (
-              <li key={k} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
-                <span className="flex min-w-0 items-center gap-1.5 text-content">
-                  <SportIcon league={p.league} size={12} title="" className="shrink-0 text-subtle" />
-                  <span className="truncate">{p.name}</span>
-                  <span className="shrink-0 text-xs text-subtle">{p.team} · {leagueName(p.league)}</span>
-                </span>
-                <span className="flex shrink-0 gap-1">
-                  <button type="button" aria-pressed={f.must_players.includes(k)} className={chip(f.must_players.includes(k))} onClick={() => include(k)}>Include</button>
-                  <button type="button" aria-pressed={f.never_players.includes(k)} className={chip(f.never_players.includes(k))} onClick={() => exclude(k)}>Exclude</button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="text-xs text-subtle">No one matching "{q.trim()}" has a pick right now. Players show up here once they do.</p>
-      ) : null}
-      {f.must_players.length || f.never_players.length ? (
-        <div className="flex flex-wrap gap-1">
-          {f.must_players.map((k) => (
-            <button key={k} type="button" className={chip(true)} onClick={() => set({ must_players: toggle(f.must_players, k) })}
-                    aria-label={`Stop including ${known[k] ?? k}`}>Include: {known[k] ?? k.split(":")[1]} <X className="h-3 w-3" /></button>))}
-          {f.never_players.map((k) => (
-            <button key={k} type="button" className={cn(chip(false), "line-through decoration-1")} onClick={() => set({ never_players: toggle(f.never_players, k) })}
-                    aria-label={`Stop excluding ${known[k] ?? k}`}>{known[k] ?? k.split(":")[1]} <X className="h-3 w-3" /></button>))}
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -338,10 +279,10 @@ export default function PlaybookPage() {
             Advanced filters{nAdv ? ` (${nAdv})` : ""}
             <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", adv && "rotate-180")} aria-hidden="true" />
           </button>
-          {nAdv ? <button type="button" onClick={() => setF({ ...DEFAULTS, sports: f.sports, legs: f.legs, style: f.style, must_players: f.must_players, never_players: f.never_players })}
+          {nAdv ? <button type="button" onClick={() => setF({ ...DEFAULTS, sports: f.sports, legs: f.legs, style: f.style, must_players: f.must_players, never_players: f.never_players, include_teams: f.include_teams, exclude_teams: f.exclude_teams })}
                           className="text-xs font-semibold text-accent-text hover:underline">Reset</button> : null}
         </div>
-        <PlayerFilter f={f} set={set} pool={pool.data?.picks ?? []} leagues={leagues} />
+        <PlayerTeamPicker f={f} set={set} pool={pool.data?.picks ?? []} leagues={leagues} />
         {adv ? <Advanced f={f} set={set} pool={pool.data?.picks ?? []} leagues={leagues} /> : null}
       </Card>
 
@@ -365,7 +306,7 @@ export default function PlaybookPage() {
               {result.notes?.map((n) => <p key={n} className="text-xs text-muted">{n}</p>)}
               {result.skipped_new ? (
                 <p className="text-xs text-muted">
-                  Skipped {result.skipped_new} {result.skipped_new === 1 ? "player" : "players"} with fewer than {result.min_games} games - change it under Advanced filters, or include one by name under Players.
+                  Skipped {result.skipped_new} {result.skipped_new === 1 ? "player" : "players"} with fewer than {result.min_games} games - change it under Advanced filters, or include one by name under Players & teams.
                 </p>
               ) : null}
             </div>

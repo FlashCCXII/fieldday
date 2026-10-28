@@ -81,6 +81,14 @@ check("min_games=0 lets everyone in", 21 in ids(generate(GP, Filters(legs=4, sty
 check("a must-include rookie is exempt",
       21 in ids(generate(GP, Filters(legs=2, style="safer", must_players=["nba:21"]), TODAY)), True)
 
+# Teams: "only" narrows its own sport; exclude removes.
+TM = [p(31, 40, 70, team="DAL"), p(32, 41, 69, team="BOS"), p(33, 42, 68, league="nhl", team="DAL", prop="SHOTS_ON_GOAL")]
+check("only DAL (NBA): NBA legs are Mavericks, NHL untouched",
+      sorted(ids(generate(TM, Filters(legs=3, style="safer", include_teams=["nba:DAL"]), TODAY))), [31, 33])
+check("exclude BOS (NBA)", 32 in ids(generate(TM, Filters(legs=3, style="safer", exclude_teams=["nba:BOS"]), TODAY)), False)
+check("exclude is per sport (NHL DAL stays when NBA DAL is out)",
+      sorted(ids(generate(TM, Filters(legs=3, style="safer", exclude_teams=["nba:DAL"]), TODAY))), [32, 33])
+
 check("a bare market name still works (older clients)",
       ids(generate(MK, Filters(legs=4, style="safer", include_markets=["PTS"]), TODAY)), [13])
 
