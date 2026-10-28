@@ -9,7 +9,7 @@ for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 
 import json
 import uuid
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import sys
 from fastapi import FastAPI, Depends, HTTPException, status, Query, Header, Request
 from sqlalchemy.orm import Session
@@ -118,6 +118,11 @@ app.add_middleware(
 # The old onrender.com address 301s to the custom domain once CANONICAL_HOST is set.
 from core import canonical_host  # noqa: E402
 canonical_host.install(app)
+
+# Body-size cap, per-IP rate limits and browser security headers (CSP, HSTS,
+# nosniff, no framing). Added last, so it runs first. See core/security.py.
+from core import security  # noqa: E402
+security.install(app, os.path.join(FRONTEND_DIST, "index.html") if FRONTEND_DIST else None)
 
 # --- League-generic game lines (CFB; later EPL/UCL, MLB game lines) ---------
 # Routes under /leagues/{league}/..., served only for live (or previewed)
@@ -663,7 +668,7 @@ def delete_slip(
 
 
 class _RestoreRequest(BaseModel):
-    ids: List[int]
+    ids: List[int] = Field(..., max_length=200)
 
 
 @app.post("/bets/restore")
@@ -1440,8 +1445,8 @@ def get_matchup_roster(
 # --- Social: profiles, follows, boards, copy (definitions: core/social.py) ---
 
 class _ProfileUpdate(BaseModel):
-    username: Optional[str] = None
-    visibility: Optional[str] = None
+    username: Optional[str] = Field(None, max_length=40)
+    visibility: Optional[str] = Field(None, max_length=20)
 
 
 class _AgeConfirmation(BaseModel):
@@ -1449,11 +1454,12 @@ class _AgeConfirmation(BaseModel):
 
 
 class _CopyCheck(BaseModel):
-    bet_ids: List[int]
+    bet_ids: List[int] = Field(..., max_length=200)
 
 
 class _AvatarUpload(BaseModel):
-    data: str          # data URL: "data:image/jpeg;base64,..."
+    # Ceiling only: the handler gives the friendly "too large" (300 KB image).
+    data: str = Field(..., max_length=600_000)
 
 
 AVATAR_MAX_BYTES = 300_000

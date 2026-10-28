@@ -14,8 +14,8 @@ from .models import BetDirection, BetStatus, Sport
 
 class BetCreate(BaseModel):
     sport: Sport
-    prop_type: str
-    line: float
+    prop_type: str = Field(..., min_length=1, max_length=40)
+    line: float = Field(..., ge=-10000, le=100000)
     direction: BetDirection
     is_home: bool
     opponent_team_id: int
@@ -23,7 +23,7 @@ class BetCreate(BaseModel):
     # Sport-specific IDs are optional
     basketball_player_id: Optional[int] = Field(None)
     basketball_team_id: Optional[int] = Field(None)
-    nfl_player_id: Optional[str] = Field(None)
+    nfl_player_id: Optional[str] = Field(None, max_length=40)
     nfl_team_id: Optional[int] = Field(None)
 
     # The game this bet is on. Optional so the older single-prop flow keeps
@@ -34,10 +34,12 @@ class BetCreate(BaseModel):
     # The league (core/leagues.py). Optional for NFL/NBA, where it's derived
     # from `sport`; required for any league added after them, whose bets
     # carry only the generic refs below.
-    league: Optional[str] = Field(None)
-    game_ref: Optional[str] = Field(None)
-    subject_kind: Optional[str] = Field(None)
-    subject_ref: Optional[str] = Field(None)
+    # Lengths capped (Oct 2026 security pass): every client string has a
+    # ceiling, so nobody can store megabytes in a pick.
+    league: Optional[str] = Field(None, max_length=20)
+    game_ref: Optional[str] = Field(None, max_length=80)
+    subject_kind: Optional[str] = Field(None, max_length=20)
+    subject_ref: Optional[str] = Field(None, max_length=80)
     # Where the user placed it (PrizePicks, DraftKings, ...). Their label,
     # shown in history; nothing settles or prices off it.
     placed_book: Optional[str] = Field(None, max_length=40)

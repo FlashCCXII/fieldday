@@ -33,7 +33,7 @@ class PlaybookRun(Base):
 class GenerateIn(BaseModel):
     sports: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     legs: int = Field(3, ge=2, le=8)
-    style: str = "balanced"
+    style: str = Field("balanced", pattern="^(safer|balanced|bigger)$")
     include_games: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     exclude_games: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     must_players: List[str] = Field(default_factory=list, max_length=8)

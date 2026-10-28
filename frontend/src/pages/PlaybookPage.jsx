@@ -41,7 +41,7 @@ const chip = (on) => cn("inline-flex shrink-0 items-center gap-1 rounded-full bo
 const sel = "rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content";
 const toggle = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const activeCount = (f) => ["window", "side", "min_chance", "max_per_game", "min_games", "one_per_team", "posted_only",
-  "include_games", "exclude_games", "must_players", "never_players", "include_markets", "exclude_markets"]
+  "include_games", "exclude_games", "include_markets", "exclude_markets"]
   .filter((k) => JSON.stringify(f[k]) !== JSON.stringify(DEFAULTS[k])).length;
 
 const shortDay = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : "");
@@ -80,20 +80,79 @@ function SportGroup({ id, name, children }) {
   );
 }
 
-function Advanced({ f, set, pool, leagues }) {
-  const groups = useMemo(() => bySport(pool, f.sports, leagues), [pool, f.sports, leagues]);
-  const leagueName = (id) => leagues.find((l) => l.id === id)?.short_name ?? id.toUpperCase();
-  const players = useMemo(() => [...new Map(pool.map((p) => [`${p.league}:${p.player_id}`, `${p.player_name} · ${p.team_abbr} ${leagueName(p.league)}`])).entries()]
-    .sort((a, b) => a[1].localeCompare(b[1])), [pool, leagues]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [q, setQ] = useState("");
-  const found = q.length >= 2 ? players.filter(([, n]) => n.toLowerCase().includes(q.toLowerCase())).slice(0, 6) : [];
-  const name = Object.fromEntries(players);
-  const Row = ({ label, hint, children }) => (
+// Defined at module level: declared inside a component it would remount on
+// every render, and an <input> inside it loses focus after each keystroke.
+function Row({ label, hint, children }) {
+  return (
     <div className="space-y-1.5">
       <p className="text-xs font-semibold text-content">{label} {hint ? <span className="font-normal text-subtle">· {hint}</span> : null}</p>
       {children}
     </div>
   );
+}
+
+// Include / exclude specific players. Only players with a pick in the
+// current pool can be found - anyone else couldn't be a leg anyway.
+function PlayerFilter({ f, set, pool, leagues }) {
+  const leagueName = (id) => leagues.find((l) => l.id === id)?.short_name ?? id.toUpperCase();
+  const players = useMemo(() => {
+    const m = new Map();
+    for (const p of pool) {
+      if (f.sports.length && !f.sports.includes(p.league)) continue;
+      m.set(`${p.league}:${p.player_id}`, { name: p.player_name, team: p.team_abbr, league: p.league });
+    }
+    return [...m.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name));
+  }, [pool, f.sports]);
+  const known = useMemo(() => {
+    const m = {};
+    for (const p of pool) m[`${p.league}:${p.player_id}`] = p.player_name;
+    return m;
+  }, [pool]);
+  const [q, setQ] = useState("");
+  const term = q.trim().toLowerCase();
+  const found = term ? players.filter(([, p]) => p.name.toLowerCase().includes(term)).slice(0, 8) : [];
+  const include = (k) => { set({ must_players: toggle(f.must_players, k), never_players: f.never_players.filter((x) => x !== k) }); setQ(""); };
+  const exclude = (k) => { set({ never_players: toggle(f.never_players, k), must_players: f.must_players.filter((x) => x !== k) }); setQ(""); };
+  return (
+    <div className="space-y-2 border-t border-line pt-3">
+      <p className="text-xs font-semibold text-content">Players <span className="font-normal text-subtle">· include someone, or keep someone out</span></p>
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a player" aria-label="Search a player"
+             className="w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-sm text-content sm:max-w-xs" />
+      {term ? (
+        found.length ? (
+          <ul className="divide-y divide-line rounded-md border border-line sm:max-w-md">
+            {found.map(([k, p]) => (
+              <li key={k} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+                <span className="flex min-w-0 items-center gap-1.5 text-content">
+                  <SportIcon league={p.league} size={12} title="" className="shrink-0 text-subtle" />
+                  <span className="truncate">{p.name}</span>
+                  <span className="shrink-0 text-xs text-subtle">{p.team} · {leagueName(p.league)}</span>
+                </span>
+                <span className="flex shrink-0 gap-1">
+                  <button type="button" aria-pressed={f.must_players.includes(k)} className={chip(f.must_players.includes(k))} onClick={() => include(k)}>Include</button>
+                  <button type="button" aria-pressed={f.never_players.includes(k)} className={chip(f.never_players.includes(k))} onClick={() => exclude(k)}>Exclude</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-xs text-subtle">No one matching "{q.trim()}" has a pick right now. Players show up here once they do.</p>
+      ) : null}
+      {f.must_players.length || f.never_players.length ? (
+        <div className="flex flex-wrap gap-1">
+          {f.must_players.map((k) => (
+            <button key={k} type="button" className={chip(true)} onClick={() => set({ must_players: toggle(f.must_players, k) })}
+                    aria-label={`Stop including ${known[k] ?? k}`}>Include: {known[k] ?? k.split(":")[1]} <X className="h-3 w-3" /></button>))}
+          {f.never_players.map((k) => (
+            <button key={k} type="button" className={cn(chip(false), "line-through decoration-1")} onClick={() => set({ never_players: toggle(f.never_players, k) })}
+                    aria-label={`Stop excluding ${known[k] ?? k}`}>{known[k] ?? k.split(":")[1]} <X className="h-3 w-3" /></button>))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Advanced({ f, set, pool, leagues }) {
+  const groups = useMemo(() => bySport(pool, f.sports, leagues), [pool, f.sports, leagues]);
   return (
     <div className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
       <Row label="When" hint="games in this window">
@@ -127,25 +186,6 @@ function Advanced({ f, set, pool, leagues }) {
           onChange={(e) => set({ one_per_team: e.target.checked })} className="accent-accent" /> One pick per team</label>
         <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={f.posted_only}
           onChange={(e) => set({ posted_only: e.target.checked })} className="accent-accent" /> Only lines a DFS app or book has posted</label>
-      </Row>
-      <Row label="Players" hint="must include or never include">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a player" aria-label="Search a player"
-               className="w-full rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content" />
-        {found.map(([k, n]) => (
-          <div key={k} className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-content">{n}</span>
-            <span className="flex gap-1">
-              <button type="button" className={chip(f.must_players.includes(k))}
-                      onClick={() => { set({ must_players: toggle(f.must_players, k), never_players: f.never_players.filter((x) => x !== k) }); setQ(""); }}>Must</button>
-              <button type="button" className={chip(f.never_players.includes(k))}
-                      onClick={() => { set({ never_players: toggle(f.never_players, k), must_players: f.must_players.filter((x) => x !== k) }); setQ(""); }}>Never</button>
-            </span>
-          </div>
-        ))}
-        <div className="flex flex-wrap gap-1">
-          {f.must_players.map((k) => <button key={k} type="button" className={chip(true)} onClick={() => set({ must_players: toggle(f.must_players, k) })}>Must: {name[k] ?? k} <X className="h-3 w-3" /></button>)}
-          {f.never_players.map((k) => <button key={k} type="button" className={chip(false)} onClick={() => set({ never_players: toggle(f.never_players, k) })}>Never: {name[k] ?? k} <X className="h-3 w-3" /></button>)}
-        </div>
       </Row>
       <Row label="Markets" hint="per sport - picking some narrows only that sport">
         <div className="space-y-2">{groups.map((g) => (
@@ -298,9 +338,10 @@ export default function PlaybookPage() {
             Advanced filters{nAdv ? ` (${nAdv})` : ""}
             <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", adv && "rotate-180")} aria-hidden="true" />
           </button>
-          {nAdv ? <button type="button" onClick={() => setF({ ...DEFAULTS, sports: f.sports, legs: f.legs, style: f.style })}
+          {nAdv ? <button type="button" onClick={() => setF({ ...DEFAULTS, sports: f.sports, legs: f.legs, style: f.style, must_players: f.must_players, never_players: f.never_players })}
                           className="text-xs font-semibold text-accent-text hover:underline">Reset</button> : null}
         </div>
+        <PlayerFilter f={f} set={set} pool={pool.data?.picks ?? []} leagues={leagues} />
         {adv ? <Advanced f={f} set={set} pool={pool.data?.picks ?? []} leagues={leagues} /> : null}
       </Card>
 
@@ -324,7 +365,7 @@ export default function PlaybookPage() {
               {result.notes?.map((n) => <p key={n} className="text-xs text-muted">{n}</p>)}
               {result.skipped_new ? (
                 <p className="text-xs text-muted">
-                  Skipped {result.skipped_new} {result.skipped_new === 1 ? "player" : "players"} with fewer than {result.min_games} games - change it under Advanced filters, or add one under Must include.
+                  Skipped {result.skipped_new} {result.skipped_new === 1 ? "player" : "players"} with fewer than {result.min_games} games - change it under Advanced filters, or include one by name under Players.
                 </p>
               ) : null}
             </div>

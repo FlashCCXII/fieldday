@@ -166,7 +166,8 @@ def generate(pool: List[dict], f: Filters, today: date) -> dict:
         if theirs:
             chosen.append(theirs[0])
         else:
-            notes.append(f"No qualifying pick for {player.split(':', 1)[1]} under these filters.")
+            who = next((p.get("player_name") for p in pool if _player(p) == player), None) or player.split(":", 1)[1]
+            notes.append(f"No pick for {who} fits these filters (sport, window, side or minimum chance).")
 
     ranked = sorted(eligible, key=lambda p: (-_score(p, style), key_of(p)))
     if f.seed is not None:

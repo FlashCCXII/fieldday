@@ -21,15 +21,15 @@ from billing.models import AuditLog
 
 
 class _GrantIn(BaseModel):
-    email: Optional[str] = None
-    username: Optional[str] = None
-    source: str = "comp"
-    months: Optional[int] = None
-    reason: Optional[str] = None
+    email: Optional[str] = Field(None, max_length=254)
+    username: Optional[str] = Field(None, max_length=40)
+    source: str = Field("comp", max_length=20)
+    months: Optional[int] = None          # range checked in grants.grant (clear 400)
+    reason: Optional[str] = Field(None, max_length=500)
 
 
 class _RevokeIn(BaseModel):
-    reason: Optional[str] = None
+    reason: Optional[str] = Field(None, max_length=500)
 
 
 class _CheckoutIn(BaseModel):
