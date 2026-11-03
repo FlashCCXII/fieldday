@@ -33,7 +33,7 @@ class PlaybookRun(Base):
 class GenerateIn(BaseModel):
     sports: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     legs: int = Field(3, ge=2, le=8)
-    style: str = Field("balanced", pattern="^(safer|balanced|bigger)$")
+    style: Optional[str] = Field(None, max_length=20)        # pre-24g clients; ignored
     include_games: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     exclude_games: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     must_players: List[str] = Field(default_factory=list, max_length=8)
@@ -43,7 +43,7 @@ class GenerateIn(BaseModel):
     include_markets: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     exclude_markets: List[str] = Field(default_factory=list, max_length=MAX_LIST)
     side: str = Field("", pattern="^(|OVER|UNDER)$")
-    min_chance: Optional[int] = Field(None, ge=50, le=85)
+    min_chance: Optional[int] = Field(70, ge=50, le=85)
     max_per_game: int = Field(1, ge=1, le=4)
     one_per_team: bool = False
     window: str = Field("week", pattern="^(today|tomorrow|week)$")
@@ -51,6 +51,7 @@ class GenerateIn(BaseModel):
     min_games: int = Field(5, ge=0, le=82)
     locked: List[str] = Field(default_factory=list, max_length=8)
     exclude_keys: List[str] = Field(default_factory=list, max_length=MAX_LIST)
+    recent_keys: List[str] = Field(default_factory=list, max_length=64)
     seed: Optional[int] = None
 
 
@@ -72,9 +73,9 @@ def register(app, get_db, get_current_user):
             raise HTTPException(429, f"Free accounts get {FREE_DAILY} Playbook slips a day. Field Pass makes it unlimited.")
         pool = cache.get_or_compute(db, "picks", "all", lambda: home.top_picks(db)).get("picks", [])
         pool = annotate(db, pool)
-        out = generate(pool, Filters(**body.model_dump()), clock.sports_today())
+        out = generate(pool, Filters(**body.model_dump(exclude={"style"})), clock.sports_today())
         db.add(PlaybookRun(user_id=user.id, counted=not refine, legs=len(out["legs"]),
-                           filters=body.model_dump(exclude={"seed"})))
+                           filters=body.model_dump(exclude={"seed", "recent_keys", "style"})))
         db.commit()
         out["remaining_today"] = None if unlimited else max(0, FREE_DAILY - used - (0 if refine else 1))
         return out

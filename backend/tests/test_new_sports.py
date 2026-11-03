@@ -192,7 +192,8 @@ fm = FakeMLB()
 mlb_seeder.refresh_rosters(db, fm, T, log=lambda *_: None)
 check("MLB rosters refreshed from the club rosters (active in season)",
       (fm.roster_kind, db.query(LeaguePlayer).filter_by(league="mlb", ext_id="777").one().name),
-      ("active" if 3 <= T.month <= 10 else "40Man", "Phillies Guy"))
+      # Same window as refresh_rosters (postseason runs into early November).
+      ("active" if date(T.year, 3, 15) <= T <= date(T.year, 11, 10) else "40Man", "Phillies Guy"))
 nxt = db.query(LeagueGame).filter_by(league="mlb", ext_id="999").one()
 check("MLB postseason game stored with probable pitcher", (nxt.season_type, nxt.extra["probable_home"]), ("postseason", 555))
 ro = client.get(f"/matchups/{nxt.id}/roster?league=mlb").json()

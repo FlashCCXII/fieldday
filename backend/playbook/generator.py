@@ -1,41 +1,43 @@
 """
-Playbook (item 24): build a slip from the highest-likelihood picks under the
-user's filters. Same numbers as everywhere else - the pool IS the Top Picks
-list (hub/home.top_picks: every sport, calibrated chances, games not started,
-healthy players in bookable roles), never a second model.
+Playbook (items 24, 24g): build a slip from strong picks under the user's
+filters. Same numbers as everywhere else - the pool IS the Top Picks list
+(hub/home.top_picks: every sport, calibrated chances, games not started,
+healthy players in bookable roles, 5+ games), never a second model.
 
-WHAT "BEST" MEANS (shown in the UI, not a black box)
-  Primary   the CALIBRATED chance each leg hits on its side
-            (core/top_picks.calibrated - the model's measured over-confidence
-            corrected, so the generator doesn't systematically pick the legs
-            the model is most wrong about)
-  Style     safer     - chance only, min 60%
-            balanced  - chance, plus a little for how far the projection
-                        sits from the line, min 56%
-            bigger    - leans on that gap more, min 52% (longer shots)
-  Never     "best bet", guarantees, or value-vs-market claims (no odds model)
+HOW A SLIP IS PICKED (24g)
+  Floor     only picks with at least the user's chance (60 / 70 / 80, default
+            70). Variety never goes below it.
+  Pool      the top M qualifying picks, M ~ 3.5x the picks wanted.
+  Sample    weighted by chance with a "temperature": a 78% pick is likelier
+            than a 71% pick, but not certain. That is what makes Regenerate
+            give a different slip instead of the same top of the ranking.
+  Rules     one pick per game (unless allowed more), one per player, and
+            optional one per team - as before.
+  Recent    the client sends the picks from the last few slips it showed; a
+            new slip keeps at most half of them (locked picks excepted).
+  Seed      every result carries its seed: same seed + same filters + same
+            pool = the same slip, so a slip can be reproduced or shared.
+  Too few   when the pool can't give variety, the result says so in plain
+            words instead of silently repeating.
 
-COMBINED ESTIMATE
-  Product of the legs' chances. That assumes independence, which holds
-  roughly when legs come from different games - the default (one per game).
-  When same-game legs are allowed and chosen, the figure is labelled an
-  estimate that ignores how those legs move together.
-
-DETERMINISTIC: same filters + same pool = same slip. "Regenerate" passes a
-seed that shuffles only among near-equal candidates.
+WHAT WE SHOW (24g, 25)
+  Average chance per pick, and the expected number of hits (the sum of the
+  chances - valid even when picks are related). The all-picks-hit chance is
+  only in Details, with a note when picks share a game.
 """
+import math
 import random
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import List, Optional
 
-STYLES = {
-    "safer": {"min": 60, "gap_weight": 0.0, "label": "Safer"},
-    "balanced": {"min": 56, "gap_weight": 2.0, "label": "Balanced"},
-    "bigger": {"min": 52, "gap_weight": 6.0, "label": "Bigger swing"},
-}
+CHANCE_CHOICES = (60, 70, 80)
+DEFAULT_MIN_CHANCE = 70
 MIN_LEGS, MAX_LEGS = 2, 8
-NEAR_EQUAL = 1.0          # score points: candidates this close can swap on "Regenerate"
+POOL_FACTOR = 3.5         # sample from the top M = 3.5x picks wanted
+TEMPERATURE = 4.0         # chance points: weight = exp((chance - best) / T)
+RECENT_KEEP = 0.5         # a new slip keeps at most half of recently shown picks
+VARIETY_FACTOR = 3        # fewer qualifying picks than 3x wanted = say so
 WINDOWS = {"today": 0, "tomorrow": 1, "week": 7}
 # Skip players with fewer games than this in our data (all seasons): early in
 # a season the pool fills with rookies whose "recent form" is a game or two.
@@ -47,7 +49,6 @@ MIN_GAMES_DEFAULT = 5
 class Filters:
     sports: List[str] = field(default_factory=list)      # empty = all
     legs: int = 3
-    style: str = "balanced"
     include_games: List[str] = field(default_factory=list)   # "league:game_id"
     exclude_games: List[str] = field(default_factory=list)
     must_players: List[str] = field(default_factory=list)    # "league:player_id"
@@ -65,6 +66,7 @@ class Filters:
     min_games: int = MIN_GAMES_DEFAULT                        # 0 = anyone
     locked: List[str] = field(default_factory=list)           # leg keys to keep
     exclude_keys: List[str] = field(default_factory=list)     # legs swapped out / removed
+    recent_keys: List[str] = field(default_factory=list)      # picks from the last few slips shown
     seed: Optional[int] = None
 
 
@@ -157,19 +159,37 @@ def _passes(p, f: Filters, today: date, min_chance: int, check_games: bool = Tru
     return (p.get("probability") or 0) >= min_chance
 
 
-def _score(p, style) -> float:
-    return (p.get("probability") or 0) + STYLES[style]["gap_weight"] * abs(p.get("gap_sds") or 0)
+def _rank_key(p):
+    return (-(p.get("probability") or 0), -abs(p.get("gap_sds") or 0), key_of(p))
+
+
+def _player_of_key(k: str) -> str:
+    lg, _game_id, pid, *_ = (k.split(":") + ["", "", ""])[:4]
+    return f"{lg}:{pid}"
+
+
+def summary_line(chosen) -> str:
+    """'4 picks from 4 different NHL games.' (item 25c)"""
+    n, games = len(chosen), len({_game(c) for c in chosen})
+    if not n:
+        return ""
+    sports = sorted({c["league"].upper() for c in chosen})
+    picks = "1 pick" if n == 1 else f"{n} picks"
+    where = "1 game" if games == 1 else f"{games} different games" if games == n else f"{games} games"
+    if len(sports) == 1:
+        where = where.replace("game", f"{sports[0]} game")
+        return f"{picks} from {where}."
+    return f"{picks} from {where} ({', '.join(sports)})."
 
 
 def generate(pool: List[dict], f: Filters, today: date) -> dict:
-    from hub.play_of_day import market_label, reason_for
-    style = f.style if f.style in STYLES else "balanced"
     legs_wanted = max(MIN_LEGS, min(MAX_LEGS, int(f.legs)))
-    min_chance = f.min_chance if f.min_chance is not None else STYLES[style]["min"]
+    min_chance = f.min_chance if f.min_chance is not None else DEFAULT_MIN_CHANCE
+    seed = f.seed if f.seed is not None else random.SystemRandom().randrange(1, 2**31)
+    rng = random.Random(seed)
     by_key = {key_of(p): p for p in pool}
 
-    eligible = [p for p in pool if _passes(p, f, today, min_chance)]
-    # Must-include players: their strongest eligible leg goes in first.
+    eligible = sorted((p for p in pool if _passes(p, f, today, min_chance)), key=_rank_key)
     chosen, notes = [], []
     for k in f.locked:
         if k in by_key and k not in f.exclude_keys:
@@ -179,26 +199,12 @@ def generate(pool: List[dict], f: Filters, today: date) -> dict:
             continue
         # Exempt from the minimum-games rule: they asked for this player.
         theirs = sorted((p for p in pool if _player(p) == player and _passes(p, f, today, min_chance, False)),
-                        key=lambda p: -_score(p, style))
+                        key=_rank_key)
         if theirs:
             chosen.append(theirs[0])
         else:
             who = next((p.get("player_name") for p in pool if _player(p) == player), None) or player.split(":", 1)[1]
-            notes.append(f"No pick for {who} fits these filters (sport, window, side or minimum chance).")
-
-    ranked = sorted(eligible, key=lambda p: (-_score(p, style), key_of(p)))
-    if f.seed is not None:
-        # Shuffle within bands of near-equal scores only.
-        rng = random.Random(f.seed)
-        bands, cur = [], []
-        for p in ranked:
-            if cur and _score(cur[0], style) - _score(p, style) > NEAR_EQUAL:
-                bands.append(cur)
-                cur = []
-            cur.append(p)
-        if cur:
-            bands.append(cur)
-        ranked = [p for b in bands for p in rng.sample(b, len(b))]
+            notes.append(f"No pick for {who} matches these filters.")
 
     def fits(p) -> bool:
         if any(key_of(c) == key_of(p) or _player(c) == _player(p) for c in chosen):
@@ -209,21 +215,56 @@ def generate(pool: List[dict], f: Filters, today: date) -> dict:
             return False
         return True
 
-    for p in ranked:
-        if len(chosen) >= legs_wanted:
-            break
-        if fits(p):
-            chosen.append(p)
+    # Recent picks (by player): at most half of the open spots may repeat them.
+    locked_players = {_player(c) for c in chosen}
+    recent = {_player_of_key(k) for k in f.recent_keys} - locked_players
+    open_spots = max(0, legs_wanted - len(chosen))
+    budget = int(open_spots * RECENT_KEEP)
+    repeated = False
+
+    def draw(cands, allow_recent_over_budget=False):
+        nonlocal budget, repeated
+        cands = list(cands)
+        while len(chosen) < legs_wanted:
+            ok = [p for p in cands if fits(p) and (_player(p) not in recent or budget > 0 or allow_recent_over_budget)]
+            if not ok:
+                return
+            best = max(p.get("probability") or 0 for p in ok)
+            weights = [math.exp(((p.get("probability") or 0) - best) / TEMPERATURE) for p in ok]
+            r, acc, pick = rng.random() * sum(weights), 0.0, ok[-1]
+            for p, w in zip(ok, weights):
+                acc += w
+                if r <= acc:
+                    pick = p
+                    break
+            chosen.append(pick)
+            cands.remove(pick)
+            if _player(pick) in recent:
+                if budget > 0:
+                    budget -= 1
+                else:
+                    repeated = True
+
+    m = max(legs_wanted, math.ceil(POOL_FACTOR * legs_wanted))
+    draw(eligible[:m])
+    if len(chosen) < legs_wanted:           # one-per-game etc. used up the top M
+        draw(eligible[m:])
+    if len(chosen) < legs_wanted:           # only repeats left: fill, and say so
+        draw(eligible, allow_recent_over_budget=True)
 
     # Distinct players held back only by the minimum-games rule.
     skipped_new = len({_player(p) for p in pool
                        if not _experienced(p, f) and _passes(p, f, today, min_chance, False)})
+    if len(eligible) < VARIETY_FACTOR * legs_wanted:
+        notes.append(f"Only {len(eligible)} picks match. Add more sports or lower the minimum chance.")
+    elif repeated:
+        notes.append("Not enough new picks, so some repeat. Add more sports or lower the minimum chance.")
     loosen = []
     if len(chosen) < legs_wanted:
         if f.max_per_game <= 1:
             loosen.append("allow more than one pick per game")
-        if f.min_chance is not None or style == "safer":
-            loosen.append("lower the minimum chance or pick a bigger-swing style")
+        if min_chance > CHANCE_CHOICES[0]:
+            loosen.append("lower the minimum chance")
         if f.sports or f.include_games or f.include_teams:
             loosen.append("add more sports or games")
         if skipped_new:
@@ -231,30 +272,24 @@ def generate(pool: List[dict], f: Filters, today: date) -> dict:
         if f.window == "today":
             loosen.append("look beyond today")
         if f.include_markets or f.exclude_markets or f.side or f.posted_only:
-            loosen.append("allow more markets or both sides")
+            loosen.append("allow more stats or both sides")
 
-    combined = 1.0
-    for c in chosen:
-        combined *= (c.get("probability") or 0) / 100
+    chances = [(c.get("probability") or 0) / 100 for c in chosen]
+    all_hit = math.prod(chances) if chances else None
     same_game = len({_game(c) for c in chosen}) < len(chosen)
-    legs = [{**c, "key": key_of(c), "locked": key_of(c) in f.locked,
-             "reason": reason_for(c, market_label(c["prop"]))} for c in chosen]
-    sports = sorted({c["league"].upper() for c in chosen})
-    why = (f"Highest-likelihood legs ({STYLES[style]['label'].lower()} style) among "
-           f"{', '.join(sports) if sports else 'available'} games, "
-           f"{'one per game' if f.max_per_game <= 1 else f'up to {f.max_per_game} per game'}.")
+    legs = [{**c, "key": key_of(c), "locked": key_of(c) in f.locked} for c in chosen]
     return {
         "legs": legs,
         "wanted": legs_wanted,
-        "combined": round(100 * combined, 1) if chosen else None,
-        "combined_note": ("Estimate - it treats the legs as independent, but legs from the same game "
-                          "tend to move together." if same_game else
-                          "Estimate - legs from different games, treated as independent."),
-        "why": why,
+        "summary": summary_line(chosen),
+        "avg_chance": round(100 * sum(chances) / len(chances)) if chances else None,
+        "expected_hits": round(sum(chances), 1) if chances else None,
+        "all_hit": round(100 * all_hit, 1) if all_hit is not None else None,
+        "same_game": same_game,
+        "seed": seed,
         "pool": len(eligible),
         "too_few": None if len(chosen) >= legs_wanted else {"have": len(chosen), "loosen": loosen},
         "notes": notes,
-        "style": style,
         "min_chance": min_chance,
         "min_games": f.min_games,
         "skipped_new": skipped_new,

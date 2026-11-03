@@ -92,6 +92,49 @@ export const COPY = {
     cancelled: "Checkout cancelled. Nothing was charged.",
     testMode: "Test mode: use card 4242 4242 4242 4242, any future date, any CVC.",
   },
+  // Playbook (items 24, 24g). Plain words only (item 25).
+  playbook: {
+    title: "Playbook",
+    subtitle: "Builds a slip from strong picks.",
+    signIn: "Sign in to use Playbook",
+    signInHint: "It builds a slip from today's strong picks.",
+    picks: "Picks",
+    chanceLabel: "Only picks with at least this chance",
+    generate: "Build a slip",
+    regenerate: "New slip",
+    regenerateRest: "New picks for the rest",
+    addAll: "Add all to my slip",
+    added: "Added to your slip",
+    intro: "Choose sports and how many picks. Then build a slip.",
+    games: (sel, all) => (sel === all ? `Games: All ${all}` : `Games: ${sel} of ${all}`),
+    stats: (off) => (off ? `Stats: ${off} off` : "Stats: All"),
+    more: (n) => (n ? `More filters (${n})` : "More filters"),
+    avgChance: (pct) => `Average chance per pick: ${pct}%`,
+    expected: (hits, n) => `We expect about ${Math.round(hits)} of ${n} to hit`,
+    details: "Details",
+    allHit: (pct, n) => `Chance all ${n} hit: ${pct}%`,
+    sameGame: "Some picks share a game. They can win or lose together.",
+    slipCode: (seed) => `Slip code: ${seed}`,
+    tooFew: (have, want, loosen) => `Only ${have} of ${want} picks fit. To get more: ${loosen}.`,
+    noneFit: "No picks fit these filters",
+    noneFitHint: "Lines may be updating. Try again soon.",
+    skippedNew: (n, games) => `Left out ${n} ${n === 1 ? "player" : "players"} with under ${games} games.`,
+    failed: "Couldn't build a slip",
+    left: (n) => `${n} free ${n === 1 ? "slip" : "slips"} left today`,
+    footer: "Picks are not advice. 18+ only.",
+    lock: "Keep this pick",
+    unlock: "Unlock",
+    swap: "Swap this pick",
+    remove: "Remove",
+  },
+  // The stat strip (item 25b): labelled numbers, not sentences.
+  strip: {
+    averaging: "Averaging",
+    expected: "Expected",
+    line: "Line",
+    chance: (p) => `${p}% chance`,
+    side: (d) => (d === "OVER" ? "Over" : "Under"),
+  },
   misc: {
     pickSide: "Pick side",
     yourLine: (l) => ` Your line is ${l}.`,
@@ -113,4 +156,17 @@ export const GLOSSARY = {
   actual: { label: "He had" },
   push: { label: "Tie with the line", help: "Landed exactly on the line - neither won nor lost." },
   dnp: { label: "Didn't play" },
+  line: { label: "Line", help: "The number to beat." },
+  averaging: { label: "Averaging", help: "His average over his last 10 games." },
+  averagingNba: { label: "Averaging", help: "His average over his last 15 games." },
+  expected: { label: "Expected", help: "What we expect from him in this game." },
 };
+
+/** "Averaging" means a different window per sport (backend recent_games). */
+export const averagingTerm = (league) => (league === "nba" ? "averagingNba" : "averaging");
+
+/** "Anthony Black · Under 4 assists · 79% chance" (item 25c). */
+export function pickTitle({ player_name, direction, line, statLabel, probability }) {
+  return [player_name, `${COPY.strip.side(direction)} ${line} ${statLabel.toLowerCase()}`,
+          probability != null ? COPY.strip.chance(probability) : null].filter(Boolean).join(" · ");
+}

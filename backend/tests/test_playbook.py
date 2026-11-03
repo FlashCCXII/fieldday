@@ -34,63 +34,94 @@ POOL = [p(1, 100, 72), p(2, 100, 70, team="BOS"), p(3, 200, 68), p(4, 300, 64, g
         p(5, 400, 58, gap=2.2, side="OVER"), p(6, 500, 54), p(7, 600, 66, league="nhl", prop="SHOTS_ON_GOAL", day=3),
         p(8, 700, 61, book=None)]
 ids = lambda out: [l["player_id"] for l in out["legs"]]  # noqa: E731
+F = lambda **kw: Filters(**{"min_chance": 50, **kw})  # noqa: E731  (fixtures sit in the 50s-70s)
 
-out = generate(POOL, Filters(legs=3, style="safer"), TODAY)
-check("safer: top chances, one per game", ids(out), [1, 3, 7])
-check("combined is the product, labelled an estimate", (out["combined"], "Estimate" in out["combined_note"]),
-      (round(72 * 68 * 66 / 10000, 1), True))
-check("each leg has a plain reason", all(l["reason"].startswith("Averaging") for l in out["legs"]), True)
-big = ids(generate(POOL, Filters(legs=3, style="bigger"), TODAY))
-check("bigger swing brings in the long-gap legs safer leaves out", (4 in big, 5 in big), (True, True))
-check("sports filter", set(l["league"] for l in generate(POOL, Filters(legs=3, sports=["nhl"]), TODAY)["legs"]), {"nhl"})
-check("today only drops the later NHL game", 7 in ids(generate(POOL, Filters(legs=4, window="today", style="safer"), TODAY)), False)
-check("same-game allowed: both game-100 legs, combined flagged",
-      (ids(generate(POOL, Filters(legs=2, style="safer", max_per_game=2), TODAY)),
-       "same game" in generate(POOL, Filters(legs=2, style="safer", max_per_game=2), TODAY)["combined_note"]),
-      ([1, 2], True))
-check("posted lines only", 8 in ids(generate(POOL, Filters(legs=6, style="bigger", posted_only=True), TODAY)), False)
-check("never-include a player", 1 in ids(generate(POOL, Filters(legs=3, style="safer", never_players=["nba:1"]), TODAY)), False)
-check("must-include a player", 6 in ids(generate(POOL, Filters(legs=3, style="bigger", must_players=["nba:6"]), TODAY)), True)
-locked = generate(POOL, Filters(legs=3, style="safer"), TODAY)["legs"][1]["key"]
-swap = generate(POOL, Filters(legs=3, style="safer", locked=[locked],
-                              exclude_keys=[generate(POOL, Filters(legs=3, style="safer"), TODAY)["legs"][0]["key"]]), TODAY)
-check("lock one, swap another: locked stays, swapped leg replaced", (3 in ids(swap), 1 in ids(swap)), (True, False))
-few = generate(POOL, Filters(legs=8, style="safer"), TODAY)
+# --- the floor, the rules, the seed ---------------------------------------------------------------
+runs = [generate(POOL, F(legs=3, min_chance=60, seed=s), TODAY) for s in range(1, 60)]
+check("floor holds on every sample (variety never drops below the chance setting)",
+      all(l["probability"] >= 60 for r in runs for l in r["legs"]), True)
+check("one pick per game on every sample", all(len({l["game_id"] for l in r["legs"]}) == len(r["legs"]) for r in runs), True)
+check("sampling, not always the top: more than one distinct slip", len({tuple(sorted(ids(r))) for r in runs}) > 1, True)
+check("same seed, same slip", ids(generate(POOL, F(legs=3, seed=7), TODAY)), ids(generate(POOL, F(legs=3, seed=7), TODAY)))
+check("every result carries its seed", isinstance(generate(POOL, F(legs=3), TODAY)["seed"], int), True)
+check("default floor is 70%", generate(POOL, Filters(legs=2, seed=1), TODAY)["min_chance"], 70)
+
+out = generate(POOL, F(legs=2, min_chance=70, max_per_game=2, seed=3), TODAY)
+check("what we show: average chance, expected hits, all-hit only as a detail",
+      (out["avg_chance"], out["expected_hits"], out["all_hit"], out["same_game"]),
+      (71, 1.4, round(72 * 70 / 100, 1), True))
+check("no estimate/independent/style wording anywhere in the result",
+      any(w in str(out).lower() for w in ("estimate", "independent", "highest-likelihood", "balanced")), False)
+
+check("summary: one sport", generate(POOL, F(legs=2, sports=["nba"], seed=1), TODAY)["summary"], "2 picks from 2 different NBA games.")
+mixed = [p(51, 1, 75), p(52, 2, 74, league="nhl", prop="SHOTS_ON_GOAL")]
+check("summary: two sports", generate(mixed, F(legs=2, seed=1), TODAY)["summary"], "2 picks from 2 different games (NBA, NHL).")
+
+# --- filters (pools sized so the result is fully determined) -----------------------------------------
+check("sports filter", set(l["league"] for l in generate(POOL, F(legs=3, sports=["nhl"]), TODAY)["legs"]), {"nhl"})
+check("today only drops the later NHL game",
+      any(7 in ids(generate(POOL, F(legs=4, window="today", seed=s), TODAY)) for s in range(20)), False)
+check("posted lines only", any(8 in ids(generate(POOL, F(legs=6, posted_only=True, seed=s), TODAY)) for s in range(20)), False)
+check("never-include a player", any(1 in ids(generate(POOL, F(legs=3, never_players=["nba:1"], seed=s), TODAY)) for s in range(20)), False)
+check("must-include a player", all(6 in ids(generate(POOL, F(legs=3, must_players=["nba:6"], seed=s), TODAY)) for s in range(10)), True)
+first = generate(POOL, F(legs=3, seed=5), TODAY)
+lk, dk = first["legs"][1]["key"], first["legs"][0]["key"]
+swap = generate(POOL, F(legs=3, locked=[lk], exclude_keys=[dk], seed=9), TODAY)
+check("lock one, swap another: locked stays, swapped leg gone",
+      (lk in [l["key"] for l in swap["legs"]], dk in [l["key"] for l in swap["legs"]]), (True, False))
+few = generate(POOL, F(legs=8, min_chance=60), TODAY)
 check("too few: says so and what to loosen - never fills with weak picks",
       (few["too_few"]["have"] < 8, bool(few["too_few"]["loosen"]), all(l["probability"] >= 60 for l in few["legs"])),
       (True, True, True))
-check("deterministic for the same input", ids(generate(POOL, Filters(legs=3), TODAY)), ids(generate(POOL, Filters(legs=3), TODAY)))
+check("small pool: plain message instead of silent repeats",
+      any(n.startswith("Only 6 picks match.") for n in generate(POOL, F(legs=3, min_chance=60), TODAY)["notes"]), True)
 
 # Markets are per sport: NHL assists aren't NBA assists, and narrowing one
 # sport's markets leaves the other sports alone.
 MK = [p(11, 10, 70, prop="AST"), p(12, 11, 69, league="nhl", prop="ASSISTS"), p(13, 12, 68, prop="PTS"),
       p(14, 13, 67, league="nhl", prop="SHOTS_ON_GOAL")]
 check("nba:AST narrows NBA only; NHL untouched",
-      sorted(ids(generate(MK, Filters(legs=4, style="safer", include_markets=["nba:AST"]), TODAY))), [11, 12, 14])
+      sorted(ids(generate(MK, F(legs=4, include_markets=["nba:AST"]), TODAY))), [11, 12, 14])
 check("exclude is per sport too",
-      sorted(ids(generate(MK, Filters(legs=4, style="safer", exclude_markets=["nhl:ASSISTS"]), TODAY))), [11, 13, 14])
+      sorted(ids(generate(MK, F(legs=4, exclude_markets=["nhl:ASSISTS"]), TODAY))), [11, 13, 14])
+check("a bare market name still works (older clients)",
+      ids(generate(MK, F(legs=4, include_markets=["PTS"]), TODAY)), [13])
 
 # Minimum games (default 5): rookies with a game or two of data are skipped
 # unless the user names them; unknown counts (None) are never held back.
 GP = [{**p(21, 30, 80), "games_played": 2}, {**p(22, 31, 70), "games_played": 300},
       {**p(23, 32, 69), "games_played": None}, {**p(24, 33, 68), "games_played": 5}]
-gp = generate(GP, Filters(legs=4, style="safer"), TODAY)
+gp = generate(GP, F(legs=4), TODAY)
 check("rookie (2 games) skipped by default; 5+ and unknown kept", sorted(ids(gp)), [22, 23, 24])
 check("says how many were held back", gp["skipped_new"], 1)
-check("min_games=0 lets everyone in", 21 in ids(generate(GP, Filters(legs=4, style="safer", min_games=0), TODAY)), True)
-check("a must-include rookie is exempt",
-      21 in ids(generate(GP, Filters(legs=2, style="safer", must_players=["nba:21"]), TODAY)), True)
+check("min_games=0 lets everyone in", 21 in ids(generate(GP, F(legs=4, min_games=0), TODAY)), True)
+check("a must-include rookie is exempt", 21 in ids(generate(GP, F(legs=2, must_players=["nba:21"]), TODAY)), True)
 
 # Teams: "only" narrows its own sport; exclude removes.
 TM = [p(31, 40, 70, team="DAL"), p(32, 41, 69, team="BOS"), p(33, 42, 68, league="nhl", team="DAL", prop="SHOTS_ON_GOAL")]
 check("only DAL (NBA): NBA legs are Mavericks, NHL untouched",
-      sorted(ids(generate(TM, Filters(legs=3, style="safer", include_teams=["nba:DAL"]), TODAY))), [31, 33])
-check("exclude BOS (NBA)", 32 in ids(generate(TM, Filters(legs=3, style="safer", exclude_teams=["nba:BOS"]), TODAY)), False)
+      sorted(ids(generate(TM, F(legs=3, include_teams=["nba:DAL"]), TODAY))), [31, 33])
+check("exclude BOS (NBA)", 32 in ids(generate(TM, F(legs=3, exclude_teams=["nba:BOS"]), TODAY)), False)
 check("exclude is per sport (NHL DAL stays when NBA DAL is out)",
-      sorted(ids(generate(TM, Filters(legs=3, style="safer", exclude_teams=["nba:DAL"]), TODAY))), [32, 33])
+      sorted(ids(generate(TM, F(legs=3, exclude_teams=["nba:DAL"]), TODAY))), [32, 33])
 
-check("a bare market name still works (older clients)",
-      ids(generate(MK, Filters(legs=4, style="safer", include_markets=["PTS"]), TODAY)), [13])
+# --- 24g acceptance: regenerate gives different slips ---------------------------------------------
+BIG = [p(100 + i, 1000 + i, 70 + (i % 15), team=f"T{i}") for i in range(30)]   # 30 picks, 30 games, 70-84%
+recent, slips, probs = [], [], []
+for n in range(10):
+    r = generate(BIG, Filters(legs=6, min_chance=70, recent_keys=[k for s in recent[-3:] for k in s]), TODAY)
+    keys = [l["key"] for l in r["legs"]]
+    slips.append(set(keys))
+    probs += [l["probability"] for l in r["legs"]]
+    recent.append(keys)
+overlaps = [len(a & b) / 6 for a, b in zip(slips, slips[1:])]
+check("10 regenerations: at least 8 different slips", len({frozenset(s) for s in slips}) >= 8, True)
+check("average overlap between consecutive slips is half or less", sum(overlaps) / len(overlaps) <= 0.5, True)
+check("each regenerate keeps at most half of the previous slip", max(overlaps) <= 0.5, True)
+check("and every pick still clears 70%", min(probs) >= 70, True)
+locked_key = recent[-1][0]
+r = generate(BIG, Filters(legs=6, min_chance=70, locked=[locked_key], recent_keys=recent[-1]), TODAY)
+check("locked picks don't count against the repeat cap", locked_key in [l["key"] for l in r["legs"]], True)
 
 # --- endpoint: free daily limit, refinements free, Field Pass unlimited ------------------------------
 import main  # noqa: E402
