@@ -1,5 +1,5 @@
 // src/pages/DiscoverPage.jsx - the discovery boards in full (item 20):
-// hot & cold trends, popular picks, and public bettors' recent plays.
+// Hot & Cold (26a), popular picks, and public bettors' recent plays.
 
 import React, { useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -8,14 +8,14 @@ import { Sparkles } from "lucide-react";
 import Card from "../components/ui/Card.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
-import { PopularItem, PublicUserCard, TrendItem } from "../components/discover/Boards.jsx";
-import { usePopular, usePublicUsers, useTrends } from "../hooks/useHub.js";
+import { PopularItem, PublicUserCard } from "../components/discover/Boards.jsx";
+import HotCold from "../components/discover/HotCold.jsx";
+import { usePopular, usePublicUsers } from "../hooks/useHub.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
-import { marketLabel } from "../design/icons.js";
 import { cn } from "../utils/cn.js";
 import { COPY } from "../copy/index.js";
 
-const TABS = [["trends", "Hot & cold"], ["popular", "Popular picks"], ["users", COPY.discover.users]];
+const TABS = [["trends", "Hot & Cold"], ["popular", "Popular picks"], ["users", COPY.discover.users]];
 
 function Chips({ value, onChange, options, label }) {
   return (
@@ -27,49 +27,6 @@ function Chips({ value, onChange, options, label }) {
           {l}
         </button>
       ))}
-    </div>
-  );
-}
-
-function Trends() {
-  const q = useTrends("all");
-  const [league, setLeague] = useState("");
-  const [side, setSide] = useState("");
-  const [stat, setStat] = useState("");
-  const [minGames, setMinGames] = useState(8);
-  const items = q.data?.items ?? [];
-  const stats = [...new Set(items.filter((t) => !league || t.league === league).map((t) => t.market))];
-  const shown = items.filter((t) => (!league || t.league === league) && (!side || t.side === side)
-    && (!stat || t.market === stat) && t.games >= minGames);
-  const leaguesWith = q.data?.leagues ?? [];
-  if (q.isLoading) return <div className="skeleton h-72 rounded-card" />;
-  return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted">{q.data?.definition} These are trends, not picks: lines are set near 50/50,
-        so extreme records are partly luck and tend to even out. A 9/10 is not a lock.</p>
-      <div className="flex flex-wrap items-center gap-3">
-        {leaguesWith.length > 1 ? (
-          <Chips label="Sport" value={league} onChange={(v) => { setLeague(v); setStat(""); }}
-                 options={[["", "All sports"], ...leaguesWith.map((l) => [l, l.toUpperCase()])]} />
-        ) : null}
-        <Chips label="Side" value={side} onChange={setSide} options={[["", "Hot & cold"], ["OVER", "Overs"], ["UNDER", "Unders"]]} />
-        <select aria-label="Stat" value={stat} onChange={(e) => setStat(e.target.value)}
-                className="rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content">
-          <option value="">All stats</option>
-          {stats.map((s) => <option key={s} value={s}>{marketLabel(s)}</option>)}
-        </select>
-        <label className="flex items-center gap-1 text-xs text-muted">Min games
-          <select value={minGames} onChange={(e) => setMinGames(Number(e.target.value))}
-                  className="rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content">
-            {[6, 8, 10].map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-        </label>
-      </div>
-      {shown.length ? (
-        <Card className="overflow-hidden">
-          <ul className="divide-y divide-line">{shown.map((t) => <TrendItem key={`${t.player_id}-${t.market}`} t={t} />)}</ul>
-        </Card>
-      ) : <Card><EmptyState icon={Sparkles} title="No trends right now" description={q.data?.note || "Nothing extreme against today's lines."} /></Card>}
     </div>
   );
 }
@@ -125,7 +82,7 @@ export default function DiscoverPage() {
           </button>
         ))}
       </div>
-      {tab === "trends" ? <Trends /> : tab === "popular" ? <Popular /> : <Bettors />}
+      {tab === "trends" ? <HotCold /> : tab === "popular" ? <Popular /> : <Bettors />}
     </div>
   );
 }

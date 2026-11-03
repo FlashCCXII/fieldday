@@ -86,6 +86,35 @@ def _record(vals, line):
     return overs, unders, side, streak, extreme
 
 
+SHORT_WINDOW = 5
+HOT_SHARE = 0.8           # 8 of 10, 4 of 5
+
+
+def windows(vals, line) -> dict:
+    """
+    Hot & Cold by window (item 26a): last 10 and last 5. Hot = at least 80%
+    of the games OVER today's line; cold = at least 80% UNDER. A window only
+    counts when the player has every game in it (the last 10 needs at least
+    MIN_TREND_GAMES), so the sample size is always what's shown.
+    """
+    out = {}
+    for key, n in (("last10", TREND_WINDOW), ("last5", SHORT_WINDOW)):
+        part = vals[:n]
+        need = MIN_TREND_GAMES if n == TREND_WINDOW else SHORT_WINDOW
+        overs = sum(v > line for v in part)
+        unders = sum(v < line for v in part)
+        enough = len(part) >= need
+        out[key] = {"games": len(part), "overs": overs, "unders": unders,
+                    "hot": enough and overs >= HOT_SHARE * len(part),
+                    "cold": enough and unders >= HOT_SHARE * len(part)}
+    return out
+
+
+def qualifies(vals, line) -> bool:
+    w = windows(vals, line)
+    return any(w[k]["hot"] or w[k]["cold"] for k in w)
+
+
 DEFINITION = (f"Last {TREND_WINDOW} games played against today's posted line - not the line at the "
               "time of each game. A game he didn't play is skipped; a push ends a streak.")
 
@@ -172,7 +201,7 @@ def _trend_item(league, pid, name, position, team_abbr, team_color, market, info
     if len(vals) < MIN_TREND_GAMES:
         return None
     overs, unders, side, streak, extreme = _record(vals, line)
-    if not (extreme or streak >= MIN_STREAK):
+    if not (extreme or streak >= MIN_STREAK or qualifies(vals, line)):
         return None
     trend_side = "OVER" if overs >= unders else "UNDER"
     model, p_side = None, None
@@ -190,6 +219,7 @@ def _trend_item(league, pid, name, position, team_abbr, team_color, market, info
             "team_abbr": team_abbr, "team_color": team_color, "market": market, "line": line,
             "book": info.get("book_name"), "games": len(vals), "overs": overs, "unders": unders,
             "side": trend_side, "streak": {"side": side, "length": streak}, "values": vals,
+            "windows": windows(vals, line),
             # No role model outside the NFL: say so rather than claim "clean".
             "context": {"current_team_games": None, "current_role_games": None, "clean": None, "role": None},
             "projection": model, "p_side": p_side,
@@ -254,7 +284,7 @@ def trends(db, league: str = "nfl") -> dict:
         n = len(vals)
         extreme = overs >= EXTREME_HIGH or overs <= EXTREME_LOW or (n < TREND_WINDOW and overs / n >= 0.8) \
             or (n < TREND_WINDOW and overs / n <= 0.2)
-        if not (extreme or streak >= MIN_STREAK):
+        if not (extreme or streak >= MIN_STREAK or qualifies(vals, line)):
             continue
         trend_side = "OVER" if overs >= unders else "UNDER"
         position = roles.position_of(db, pid)
@@ -284,7 +314,7 @@ def trends(db, league: str = "nfl") -> dict:
             "market": market, "line": line, "book": line_info.get("book_name"),
             "games": n, "overs": overs, "unders": unders, "side": trend_side,
             "streak": {"side": side, "length": streak},
-            "values": vals,
+            "values": vals, "windows": windows(vals, line),
             "context": {"current_team_games": same_team, "current_role_games": same_role,
                         "clean": same_team == n and same_role == n, "role": current_role},
             "projection": model, "p_side": p_side,

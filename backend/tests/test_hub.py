@@ -138,6 +138,13 @@ check("10 of 10 over today's line, streak 10, clean context",
 check("projection and probability beside the trend", (wr["projection"] is not None, wr["p_side"] is not None,
                                                       wr["agrees"]), (True, True, True))
 check("the definition is stated", "today's posted line" in tr["definition"], True)
+check("windows carried for Last 5 / Last 10 (26a)",
+      (wr["windows"]["last10"]["hot"], wr["windows"]["last5"]["games"], wr["windows"]["last5"]["hot"]), (True, 5, True))
+w = discovery.windows([30, 30, 30, 30, 30, 10, 10, 10, 10, 10], 20)
+check("hot over the last 5 only: qualifies though 5/10 overall",
+      (w["last5"]["hot"], w["last10"]["hot"], w["last10"]["cold"], discovery.qualifies([30] * 5 + [10] * 5, 20)),
+      (True, False, False, True))
+check("too few games: no window qualifies", discovery.qualifies([30, 30, 30], 20), False)
 check("a player near his line isn't a trend", any(t["player_id"] == "qb1" for t in tr["items"]), False)
 check("no lines, no trends (other leagues)", client.get("/hub/trends?league=nba").json()["items"], [])
 

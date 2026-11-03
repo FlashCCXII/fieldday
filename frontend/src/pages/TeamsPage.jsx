@@ -1,6 +1,6 @@
 // src/pages/TeamsPage.jsx - the Teams tab (/teams) and one team (/teams/:league/:id).
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertCircle, ArrowRight, Shield } from "lucide-react";
 
@@ -16,33 +16,36 @@ import { useLeagues } from "../hooks/useLeagues.js";
 import { useTeamDetail, useTeams } from "../hooks/useHub.js";
 import { cn } from "../utils/cn.js";
 import { useEnsureBackTarget } from "../utils/navigation.js";
+import SeeAll from "../components/filters/SeeAll.jsx";
+import { SportChips } from "../components/filters/FilterBar.jsx";
+import { useUrlFilters } from "../hooks/useUrlFilters.js";
 
 export function TeamsPage({ league: current }) {
   const { leagues } = useLeagues();
-  const [league, setLeague] = useState(current);
+  // Shared sport chips (26d), in the URL; a dozen teams, then "See all" with search (26e).
+  const defaults = useMemo(() => ({ sport: current }), [current]);
+  const [f, set] = useUrlFilters(defaults);
+  const league = leagues.some((l) => l.id === f.sport) ? f.sport : current;
   const q = useTeams(league);
+  const teams = q.data ?? [];
+  const card = (t) => (
+    <Link to={`/teams/${t.league}/${t.id}`}
+          className="flex items-center gap-3 rounded-card border border-line bg-surface px-3 py-2.5 hover:border-line-strong">
+      <TeamBadge brand={t.brand} abbr={t.abbr} size="md" />
+      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-content">{t.name}</span>
+      <TeamRecord record={t.record} />
+    </Link>
+  );
   return (
     <div className="space-y-4">
-      <PageHeader title="Teams" subtitle="Schedules, results, rosters and how each defence plays."
-                  actions={
-                    <select aria-label="Sport" value={league} onChange={(e) => setLeague(e.target.value)}
-                            className="rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content">
-                      {leagues.map((l) => <option key={l.id} value={l.id}>{l.short_name}</option>)}
-                    </select>
-                  } />
-      {q.isLoading ? <div className="skeleton h-72 rounded-card" /> : !(q.data ?? []).length ? (
+      <PageHeader title="Teams" subtitle="Schedules, results, rosters and how each defence plays." />
+      <SportChips leagues={leagues} value={league} onChange={(v) => set({ sport: v })} allowAll={false} />
+      {q.isLoading ? <div className="skeleton h-72 rounded-card" /> : !teams.length ? (
         <Card><EmptyState icon={Shield} title="No teams yet" description="This league's data hasn't loaded." /></Card>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {q.data.map((t) => (
-            <Link key={t.id} to={`/teams/${t.league}/${t.id}`}
-                  className="flex items-center gap-3 rounded-card border border-line bg-surface px-3 py-2.5 hover:border-line-strong">
-              <TeamBadge brand={t.brand} abbr={t.abbr} size="md" />
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-content">{t.name}</span>
-              <TeamRecord record={t.record} />
-            </Link>
-          ))}
-        </div>
+        <SeeAll items={teams} limit={12} title="Teams" keyOf={(t) => t.id} render={card}
+                searchText={(t) => `${t.name} ${t.abbr}`}
+                listClassName="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" sheetListClassName="grid gap-2 sm:grid-cols-2" />
       )}
     </div>
   );
@@ -105,11 +108,10 @@ export function TeamPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="overflow-hidden">
           <h2 className="border-b border-line px-4 py-2.5 type-title">Schedule & results</h2>
-          <ul className="max-h-[32rem] divide-y divide-line overflow-y-auto">
-            {[...upcoming, ...played].map((g) => (
-              <li key={g.game_id}><GameRow game={g} league={league} withDate /></li>
-            ))}
-          </ul>
+          {/* 26e: the next 3 and the last 3; the whole season behind "See all". */}
+          <SeeAll items={[...upcoming.slice(0, 3), ...played.slice(0, 3), ...upcoming.slice(3), ...played.slice(3)]} limit={6} title="Schedule & results" keyOf={(g) => g.game_id}
+                  listClassName="divide-y divide-line" className="pb-3 [&>div]:px-4"
+                  render={(g) => <li><GameRow game={g} league={league} withDate /></li>} />
         </Card>
         {roster.length ? (
           <Card className="overflow-hidden">

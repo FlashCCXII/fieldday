@@ -15,7 +15,8 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, ChevronUp, LogOut, MoreHorizontal, Settings, UserRound } from "lucide-react";
 
 import Logo, { LogoMark, Wordmark } from "../brand/Logo.jsx";
-import LeagueSwitch from "./LeagueSwitch.jsx";
+import { SportChips } from "../filters/FilterBar.jsx";
+import { useLeagues } from "../../hooks/useLeagues.js";
 import AuthModal from "../AuthModal.jsx";
 import AgeGate from "../AgeGate.jsx";
 import SiteFooter from "./SiteFooter.jsx";
@@ -171,6 +172,7 @@ function TabBar() {
  */
 function SportTabs({ league, setLeague }) {
   const { pathname } = useLocation();
+  const { leagues } = useLeagues();
   const [params, setParams] = useSearchParams();
   if (!SPORT_SCREENS.some((p) => pathname.startsWith(p)) || pathname.startsWith("/matchups/")) return null;
   const picks = pathname.startsWith("/picks");
@@ -183,16 +185,10 @@ function SportTabs({ league, setLeague }) {
     if (id === "all") next.delete("sport"); else next.set("sport", id);
     setParams(next, { replace: true });
   };
+  // The shared sport chips (26d): one look and behaviour on every screen.
   return (
-    <div className="-mx-1 mb-4 flex items-center gap-1 overflow-x-auto px-1">
-      {picks ? (
-        <button type="button" role="radio" aria-checked={current === "all"} onClick={() => choose("all")}
-                className={cn("shrink-0 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold transition-colors",
-                              current === "all" ? "bg-accent text-accent-fg" : "bg-surface text-muted hover:text-content")}>
-          All
-        </button>
-      ) : null}
-      <LeagueSwitch league={current === "all" ? null : current} setLeague={choose} compact inline className="w-max" />
+    <div className="mb-4">
+      <SportChips leagues={leagues} value={current} onChange={choose} allowAll={picks} />
     </div>
   );
 }

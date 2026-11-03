@@ -22,55 +22,6 @@ import { cn } from "../../utils/cn.js";
 
 const pct = (v) => (v == null ? "—" : `${Math.round(v)}%`);
 
-/** Dots for the last 10: filled = over today's line. Newest on the left. */
-function Strip({ values, line }) {
-  return (
-    <span className="flex gap-0.5" aria-hidden="true">
-      {values.map((v, i) => (
-        <span key={i} title={`${v}`}
-              className={cn("h-2 w-2 rounded-full", v > line ? "bg-positive" : v < line ? "bg-negative/70" : "bg-subtle")} />
-      ))}
-    </span>
-  );
-}
-
-export function TrendItem({ t }) {
-  const hits = t.side === "OVER" ? t.overs : t.unders;
-  return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3">
-      <Link to={`/players/${t.league}/${encodeURIComponent(t.player_id)}`} className="flex min-w-0 flex-1 items-center gap-2.5">
-        <PlayerAvatar name={t.player_name} teamColor={t.team_color} size="sm" />
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold text-content">{t.player_name}</span>
-          <span className="block truncate text-2xs text-subtle">
-            {t.position} · {t.team_abbr} · {marketLabel(t.market)} · {t.matchup}
-          </span>
-        </span>
-      </Link>
-      <div className="flex items-center gap-2">
-        <DirectionTag direction={t.side} line={t.line} />
-        <span className="tnum text-sm font-semibold text-content">{hits}/{t.games}</span>
-        <Strip values={t.values} line={t.line} />
-      </div>
-      <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 pl-10 text-2xs text-muted">
-        {t.streak?.length >= 3 ? <span>{t.streak.length} straight {t.streak.side === "OVER" ? "overs" : "unders"}</span> : null}
-        <span>
-          Model: {t.projection == null ? "—" : t.projection} · {pct(t.p_side)} {t.side === "OVER" ? "over" : "under"}
-          {t.agrees === false ? <span className="ml-1 font-semibold text-warning">disagrees</span> : null}
-          {t.agrees === true ? <span className="ml-1 text-positive">agrees</span> : null}
-        </span>
-        {t.context?.clean === false ? (
-          <span className="rounded bg-elevated px-1 text-subtle"
-                title="Games with his current team / in his current role">
-            {Math.min(t.context.current_team_games, t.context.current_role_games)}/{t.games} in current team & role
-          </span>
-        ) : null}
-        {t.book ? <span className="text-subtle">line: {t.book}</span> : null}
-      </div>
-    </li>
-  );
-}
-
 export function PopularItem({ p }) {
   return (
     <li className="flex items-center gap-3 px-4 py-3">

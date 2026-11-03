@@ -25,3 +25,28 @@ fails if user-visible "bet" wording returns.
 Usability check still to do (23k): ask 3-5 non-technical people to find
 "how did last week go?" and "add a pick to my slip" without help, and note
 where they hesitate.
+
+## Screen checklist additions (items 25, 26)
+
+Check every screen against these before it ships:
+
+1. **Plain words (25).** A 10-year-old can read it. Sentences of about 10
+   words, one idea per line, no semicolons or " - " joining clauses. Facts as
+   labelled numbers (the stat strip: "Averaging 4.3 · Expected 3.8 · Line 6.5"),
+   not generated sentences. Enforced for the copy module and banned phrases by
+   `frontend/src/__tests__/copyLint.test.js`.
+2. **No giant lists (26e).** Anywhere a list would run past about 6 items,
+   show a button labelled with the current choice that opens a window, or a
+   short row of cards with "See all". Building blocks:
+   `components/filters/FilterBar.jsx` (SportChips, StatChips, Segmented,
+   FilterSheet) and `components/filters/SeeAll.jsx`.
+3. **One filter bar (26d).** Sport chips, stat chips and "More filters" come
+   from the shared components, and the selection lives in the URL
+   (`hooks/useUrlFilters.js`) so Back and shared links work.
+
+Where 26e has been applied: Playbook (Games, Stats, More filters, Players &
+teams windows), Hot & Cold (4 cards per section + See all), Top Picks (stat
+chips + More, games window, 12 cards at a time), Players (12 at a time,
+filters in a window), Teams (12 + See all with search; team schedule shows the
+next 3 and last 3), matchup screen (6 game picks + See all). Still long by
+design: the player page's stat chips (one scrolling row).

@@ -26,7 +26,9 @@ import StatusBadge from "../components/data/StatusBadge.jsx";
 import { useLeagues } from "../hooks/useLeagues.js";
 import { useAllTopPicks, usePopular, usePublicUsers, useTrends, useUpcomingAll } from "../hooks/useHub.js";
 import SportIcon from "../components/brand/SportIcon.jsx";
-import { PopularItem, PublicUserCard, TrendItem } from "../components/discover/Boards.jsx";
+import { PopularItem, PublicUserCard } from "../components/discover/Boards.jsx";
+import { HotColdCard } from "../components/discover/HotCold.jsx";
+import { windowOf } from "../utils/trends.js";
 import { useBets } from "../hooks/useBets.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { marketLabel } from "../design/icons.js";
@@ -167,15 +169,18 @@ function Section({ title, to, linkLabel, children }) {
 
 function TrendsPreview() {
   const q = useTrends("all");
-  if (q.isLoading) return <Section title="Hot & cold"><div className="skeleton h-40 rounded-card" /></Section>;
-  const items = q.data?.items ?? [];
+  if (q.isLoading) return <Section title={COPY.hotCold.title}><div className="skeleton h-40 rounded-card" /></Section>;
+  // A short row of cards (rule 26e); the full board and its filters live on Discover.
+  const items = (q.data?.items ?? []).filter((t) => windowOf(t, 10).hot || windowOf(t, 10).cold).slice(0, 4);
   if (!items.length) return null;
   return (
-    <Section title="Hot & cold" to="/discover" linkLabel="All trends">
-      <Card className="overflow-hidden">
-        <ul className="divide-y divide-line">{items.slice(0, 4).map((t) => <TrendItem key={`${t.player_id}-${t.market}`} t={t} />)}</ul>
-        <p className="border-t border-line px-4 py-2 text-2xs text-subtle">Last 10 vs today's line. Trends, not picks. Streaks don't last.</p>
-      </Card>
+    <Section title={COPY.hotCold.title} to="/discover" linkLabel="See all">
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {items.map((t) => (
+          <li key={`${t.league}-${t.player_id}-${t.market}`}><HotColdCard t={t} n={10} hot={windowOf(t, 10).hot} /></li>
+        ))}
+      </ul>
+      <p className="mt-2 text-2xs text-subtle">{COPY.hotCold.rule(10)} {COPY.hotCold.notPicks}</p>
     </Section>
   );
 }

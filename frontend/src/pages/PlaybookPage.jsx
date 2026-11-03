@@ -12,7 +12,7 @@
 // all-picks-hit chance is only under Details.
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ChevronDown, Lock, LockOpen, Minus, Plus, RefreshCw, Shuffle, WandSparkles, X } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
@@ -20,6 +20,7 @@ import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import SportIcon from "../components/brand/SportIcon.jsx";
+import { SportChips } from "../components/filters/FilterBar.jsx";
 import StatStrip from "../components/picks/StatStrip.jsx";
 import PlayerTeamPicker from "../components/playbook/PlayerTeamPicker.jsx";
 import { GamesButton, MoreButton, StatsButton } from "../components/playbook/FilterWindows.jsx";
@@ -69,6 +70,25 @@ function saveSettings(f) {
   } catch {
     /* private mode etc. - settings just won't stick */
   }
+}
+
+function fromUrl(f, params) {
+  const out = { ...f };
+  if (params.has("sports")) out.sports = params.get("sports").split(",").filter(Boolean);
+  const legs = Number(params.get("picks"));
+  if (legs >= 2 && legs <= 8) out.legs = legs;
+  const chance = Number(params.get("chance"));
+  if (CHANCES.includes(chance)) out.min_chance = chance;
+  return out;
+}
+
+function toUrl(cur, f) {
+  const next = new URLSearchParams(cur);
+  const put = (k, v, def) => (v === def ? next.delete(k) : next.set(k, v));
+  put("sports", f.sports.join(","), "");
+  put("picks", String(f.legs), String(DEFAULTS.legs));
+  put("chance", String(f.min_chance), String(DEFAULTS.min_chance));
+  return next;
 }
 
 function Leg({ leg, locked, tips, onLock, onSwap, onRemove }) {
@@ -147,9 +167,15 @@ export default function PlaybookPage() {
   // right now (between slates, no lines yet) is shown disabled, not hidden.
   const sports = leagues.filter((l) => (l.markets ?? ["player"]).includes("player"));
   const hasPicks = (id) => !pool.data || (pool.data.leagues ?? []).includes(id);
-  const [f, setF] = useState(loadSettings);
+  // Sports, picks and chance are also in the URL (26d), so a link shares them;
+  // the URL wins over remembered settings when present.
+  const [params, setParams] = useSearchParams();
+  const [f, setF] = useState(() => fromUrl(loadSettings(), params));
   const set = (patch) => setF((cur) => ({ ...cur, ...patch }));
-  useEffect(() => { saveSettings(f); }, [f]);
+  useEffect(() => {
+    saveSettings(f);
+    setParams((cur) => toUrl(cur, f), { replace: true });
+  }, [f, setParams]);
   const groups = useSportGroups(picks, f.sports, leagues);
 
   const [locked, setLocked] = useState([]);
@@ -193,17 +219,7 @@ export default function PlaybookPage() {
     <div className="space-y-4">
       {header}
       <Card className="space-y-4 p-4">
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1" role="group" aria-label="Sports">
-          <button type="button" aria-pressed={!f.sports.length} onClick={() => set({ sports: [] })} className={chip(!f.sports.length)}>All sports</button>
-          {sports.map((l) => (
-            <button key={l.id} type="button" aria-pressed={f.sports.includes(l.id)} onClick={() => set({ sports: toggle(f.sports, l.id) })}
-                    disabled={!hasPicks(l.id) && !f.sports.includes(l.id)}
-                    title={hasPicks(l.id) ? undefined : `No ${l.short_name} picks right now`}
-                    className={`${chip(f.sports.includes(l.id))} disabled:cursor-not-allowed disabled:opacity-40`}>
-              <SportIcon league={l.id} size={12} title="" /> {l.short_name}
-            </button>
-          ))}
-        </div>
+        <SportChips leagues={sports} value={f.sports} onChange={(v) => set({ sports: v })} multi empty={(id) => !hasPicks(id)} />
 
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
           <div className="space-y-1.5">

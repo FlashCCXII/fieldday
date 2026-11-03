@@ -7,7 +7,7 @@
 // the full projection overlay for every market.
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowRight } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
@@ -163,10 +163,12 @@ export default function PlayerPage() {
   const { league, id } = useParams();
   useEnsureBackTarget("/players");
   const q = usePlayerDetail(league, id);
-  const [market, setMarket] = useState(null);
+  // ?market= opens a stat directly (Hot & Cold cards link here with one).
+  const [params] = useSearchParams();
+  const [market, setMarket] = useState(params.get("market"));
   const d = q.data;
-  useEffect(() => { setMarket(null); }, [league, id]);
-  const chosen = market ?? d?.default_market;
+  useEffect(() => { setMarket(params.get("market")); }, [league, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = (market && (!d?.props || d.props.includes(market)) ? market : null) ?? d?.default_market;
 
   if (q.isLoading) return <div className="space-y-4"><div className="skeleton h-28 rounded-card" /><div className="skeleton h-64 rounded-card" /></div>;
   if (q.isError || !d) {

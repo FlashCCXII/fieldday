@@ -126,6 +126,25 @@ export const COPY = {
     swap: "Swap this pick",
     remove: "Remove",
   },
+  // Hot & Cold (item 26a). A trend, never a pick.
+  hotCold: {
+    title: "Hot & Cold",
+    hot: "Hot",
+    cold: "Cold",
+    both: "Both",
+    last5: "Last 5",
+    last10: "Last 10",
+    record: (hits, n, side) => `${side === "OVER" ? "Over" : "Under"} in ${hits} of his last ${n}`,
+    ourPick: (side, pct) => `Our pick: ${side === "OVER" ? "Over" : "Under"}${pct != null ? ` ${pct}%` : ""}`,
+    agree: "We agree",
+    disagree: "We disagree",
+    role: (n, games) => `Only ${n} of ${games} in his current role`,
+    rule: (n) => `Hot: over today's line in at least ${n === 5 ? "4 of his last 5" : "8 of his last 10"} games. Cold: under.`,
+    notPicks: "Trends, not picks. Streaks don't last.",
+    seeAll: (n) => `See all (${n})`,
+    empty: "No hot or cold players right now",
+    emptyHint: "This fills in once today's lines are posted.",
+  },
   // The stat strip (item 25b): labelled numbers, not sentences.
   strip: {
     averaging: "Averaging",

@@ -11,9 +11,9 @@
 // Only props a book would plausibly list make it (core/top_picks.py): starters
 // and main rotation, real line sizes, one pick per player.
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertCircle, Info, TrendingUp } from "lucide-react";
+import { AlertCircle, CalendarDays, Info, TrendingUp } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
 import Button from "../components/ui/Button.jsx";
@@ -26,28 +26,41 @@ import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { useAllTopPicks } from "../hooks/useHub.js";
 import { marketLabel } from "../design/icons.js";
 import SlateBoard from "../components/data/SlateBoard.jsx";
+import Modal from "../components/ui/Modal.jsx";
+import { FilterField, FilterSheet, Segmented, StatChips } from "../components/filters/FilterBar.jsx";
+import { chipClass } from "../components/filters/chip.js";
 import { cn } from "../utils/cn.js";
 
 // Player leagues get both views: the model's player picks, and the slate
 // board every league has. ?view=board deep-links the second (Home uses it).
-// One chip per upcoming game; "All games" clears it. ?game=<id> in the URL so a
-// game page can link straight here.
+// The game filter is a button that opens a window of game cards (26e: no
+// long chip rows). ?game=<id> in the URL so a game page can link straight here.
 function GameFilter({ games, value, onChange }) {
+  const [open, setOpen] = useState(false);
   if (!games.length) return null;
-  const chip = (active) => cn("shrink-0 rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-    active ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:border-line-strong hover:text-content");
+  const current = games.find((g) => g.game_id === value);
+  const label = (g) => `${g.away_team_abbr ?? g.away_team_name} @ ${g.home_team_abbr ?? g.home_team_name}`;
   return (
-    <div className="-mx-1 mb-4 flex gap-1 overflow-x-auto px-1 pb-1" role="group" aria-label="Filter by game">
-      <button type="button" aria-pressed={value == null} onClick={() => onChange(null)} className={chip(value == null)}>
-        All games
-      </button>
-      {games.map((g) => (
-        <button key={g.game_id} type="button" aria-pressed={value === g.game_id}
-                onClick={() => onChange(g.game_id)} className={chip(value === g.game_id)}>
-          {g.away_team_abbr ?? g.away_team_name} @ {g.home_team_abbr ?? g.home_team_name}
-        </button>
-      ))}
-    </div>
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" /> {current ? `Game: ${label(current)}` : `Games: All ${games.length}`}
+      </Button>
+      <Modal open={open} onClose={() => setOpen(false)} title="Games" bodyClassName="p-0">
+        <div className="grid max-h-[60vh] gap-2 overflow-y-auto p-4 sm:grid-cols-2">
+          <button type="button" aria-pressed={value == null} onClick={() => { onChange(null); setOpen(false); }}
+                  className={cn("rounded-lg border px-3 py-2 text-left text-sm font-semibold", value == null ? "border-accent bg-accent/10 text-accent-text" : "border-line text-content hover:border-line-strong")}>
+            All games
+          </button>
+          {games.map((g) => (
+            <button key={g.game_id} type="button" aria-pressed={value === g.game_id} onClick={() => { onChange(g.game_id); setOpen(false); }}
+                    className={cn("rounded-lg border px-3 py-2 text-left", value === g.game_id ? "border-accent bg-accent/10" : "border-line hover:border-line-strong")}>
+              <span className="block text-sm font-semibold text-content">{label(g)}</span>
+              <span className="block text-xs text-subtle">{formatDay(g.game_date, true)}</span>
+            </button>
+          ))}
+        </div>
+      </Modal>
+    </>
   );
 }
 
@@ -55,6 +68,7 @@ function GameFilter({ games, value, onChange }) {
 // strongest picks on tonight's slate belong at the top.
 const SORTS = [["kickoff", "Soonest game"], ["probability", "Highest %"], ["gap", "Biggest edge"]];
 const DEFAULT_SORT = "kickoff";
+const PAGE = 12;
 
 const isoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -67,83 +81,63 @@ function dayLabel(iso) {
   return formatDay(iso, true);
 }
 
-/** One chip per game day on the list, plus "Posted lines only". */
-function DayFilter({ picks, f, setF }) {
-  const days = [...new Set(picks.map((p) => p.game_date).filter(Boolean))].sort();
-  const chip = (active) => cn("shrink-0 rounded-full border px-3 py-1 text-xs font-semibold",
-    active ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content");
-  if (days.length < 2 && !picks.some((p) => p.line_book)) return null;
-  return (
-    <div className="-mx-1 mb-3 flex items-center gap-1 overflow-x-auto px-1" role="group" aria-label="Game day">
-      {days.length > 1 ? (
-        <>
-          <button type="button" aria-pressed={!f.day} onClick={() => setF({ day: "" })} className={chip(!f.day)}>All days</button>
-          {days.map((d) => (
-            <button key={d} type="button" aria-pressed={f.day === d} onClick={() => setF({ day: d })} className={chip(f.day === d)}>
-              {dayLabel(d)}
-            </button>
-          ))}
-        </>
-      ) : null}
-      <button type="button" aria-pressed={f.posted === "1"} onClick={() => setF({ posted: f.posted === "1" ? "" : "1" })}
-              className={cn(chip(f.posted === "1"), days.length > 1 && "ml-2")}
-              title="Only picks against a line a book or DFS app has actually posted">
-        Posted lines only
-      </button>
-    </div>
-  );
-}
-
-/** Side and sort up front; position and market under "More filters" (23k). */
-function PickFilters({ picks, f, setF }) {
+/**
+ * The shared filter bar (26d): stat chips (common first, "More" for the
+ * rest), Over/Under, and a "More filters" window for day, position, posted
+ * lines and sort.
+ */
+function PickFilters({ picks, f, setF, allSports, gameFilter }) {
   const uniq = (key) => [...new Set(picks.map((p) => p[key]).filter(Boolean))].sort();
-  const extra = [f.position, f.prop].filter(Boolean).length;
-  const [more, setMore] = useState(extra > 0);
-  const sel = "rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content";
-  const chip = (active) => cn("rounded-full border px-3 py-1 text-xs font-semibold",
-    active ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content");
+  const statKey = (p) => (allSports ? `${p.league}:${p.prop}` : p.prop);
+  const counts = picks.reduce((m, p) => m.set(statKey(p), (m.get(statKey(p)) ?? 0) + 1), new Map());
+  const stats = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  const statLabel = (k) => (k.includes(":") ? `${marketLabel(k.split(":")[1])} (${k.split(":")[0].toUpperCase()})` : marketLabel(k));
+  const days = uniq("game_date");
+  const extra = [f.position, f.day, f.posted, f.sort !== DEFAULT_SORT ? f.sort : ""].filter(Boolean).length;
+  const sel = "rounded-md border border-line bg-canvas px-2 py-1.5 text-sm text-content";
   return (
     <div className="mb-4 space-y-2">
+      <StatChips stats={stats} value={f.prop} onChange={(v) => setF({ prop: v })} label={statLabel} />
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-1" role="group" aria-label="Over or under">
-          {[["", "Both"], ["OVER", "Overs"], ["UNDER", "Unders"]].map(([v, l]) => (
-            <button key={v || "both"} type="button" aria-pressed={f.side === v} onClick={() => setF({ side: v })}
-                    className={chip(f.side === v)}>{l}</button>
-          ))}
-        </div>
-        <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more}
-                className="text-xs font-semibold text-muted hover:text-content">
-          More filters{extra ? ` (${extra})` : ""}
-        </button>
-        <label className="ml-auto flex items-center gap-1 text-xs text-muted">Sort
-          <select aria-label="Sort" value={f.sort} onChange={(e) => setF({ sort: e.target.value })} className={sel}>
-            {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
-      </div>
-      {more ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Position" value={f.position} onChange={(e) => setF({ position: e.target.value })} className={sel}>
-            <option value="">All positions</option>
-            {uniq("position").map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-          <select aria-label="Market" value={f.prop} onChange={(e) => setF({ prop: e.target.value })} className={sel}>
-            <option value="">All markets</option>
-            {uniq("prop").map((m) => <option key={m} value={m}>{marketLabel(m)}</option>)}
-          </select>
-          {extra ? (
-            <button type="button" onClick={() => setF({ position: "", prop: "" })}
-                    className="text-xs font-semibold text-accent-text hover:underline">Reset</button>
+        <Segmented label="Over or under" value={f.side || "both"} onChange={(v) => setF({ side: v === "both" ? "" : v })}
+                   options={[["both", "Both"], ["OVER", "Overs"], ["UNDER", "Unders"]]} />
+        {gameFilter}
+        <FilterSheet count={extra} onReset={() => setF({ position: "", day: "", posted: "", sort: DEFAULT_SORT })}>
+          {days.length > 1 ? (
+            <FilterField label="Game day">
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" aria-pressed={!f.day} onClick={() => setF({ day: "" })} className={chipClass(!f.day)}>All days</button>
+                {days.map((d) => (
+                  <button key={d} type="button" aria-pressed={f.day === d} onClick={() => setF({ day: d })} className={chipClass(f.day === d)}>{dayLabel(d)}</button>
+                ))}
+              </div>
+            </FilterField>
           ) : null}
-        </div>
-      ) : null}
+          <FilterField label="Position">
+            <select aria-label="Position" value={f.position} onChange={(e) => setF({ position: e.target.value })} className={sel}>
+              <option value="">All positions</option>
+              {uniq("position").map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </FilterField>
+          <FilterField label="Sort">
+            <select aria-label="Sort" value={f.sort} onChange={(e) => setF({ sort: e.target.value })} className={sel}>
+              {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </FilterField>
+          <label className="flex items-center gap-2 text-sm text-content">
+            <input type="checkbox" checked={f.posted === "1"} onChange={(e) => setF({ posted: e.target.checked ? "1" : "" })} className="h-4 w-4 accent-accent" />
+            Only lines an app has posted
+          </label>
+        </FilterSheet>
+      </div>
     </div>
   );
 }
 
 function applyFilters(picks, f) {
+  const statOk = (p) => !f.prop || (f.prop.includes(":") ? `${p.league}:${p.prop}` === f.prop : p.prop === f.prop);
   const out = picks.filter((p) => (!f.side || p.direction === f.side)
-    && (!f.position || p.position === f.position) && (!f.prop || p.prop === f.prop)
+    && (!f.position || p.position === f.position) && statOk(p)
     && (!f.day || p.game_date === f.day) && (f.posted !== "1" || p.line_book));
   const by = {
     probability: (a, b) => (b.probability ?? 0) - (a.probability ?? 0),
@@ -190,6 +184,10 @@ export default function TopPicksPage() {
     setParams(next, { replace: true });
   };
   const all = useAllTopPicks();
+  // 26e: a dozen cards at a time, not 150.
+  const [shown, setShown] = useState(PAGE);
+  const filterKey = params.toString();
+  useEffect(() => { setShown(PAGE); }, [filterKey]);
   const gameParam = params.get("game");
   const gameId = gameParam != null && gameParam !== "" && !Number.isNaN(Number(gameParam)) ? Number(gameParam) : null;
   const { data, isLoading, isError, error, refetch, isFetching } =
@@ -247,14 +245,9 @@ export default function TopPicksPage() {
         actions={isFetching && !isLoading ? <span className="type-meta">Updating…</span> : null}
       />
 
-      {scope === "sport" ? (
-        <>
-          <ViewTabs view={view} onChange={setView} />
-          <GameFilter games={filterGames} value={gameId} onChange={setGame} />
-        </>
-      ) : null}
-      <DayFilter picks={source} f={f} setF={setF} />
-      <PickFilters picks={source} f={f} setF={setF} />
+      {scope === "sport" ? <ViewTabs view={view} onChange={setView} /> : null}
+      <PickFilters picks={source} f={f} setF={setF} allSports={scope === "all"}
+                   gameFilter={scope === "sport" ? <GameFilter games={filterGames} value={gameId} onChange={setGame} /> : null} />
 
       <p className="mb-4 flex items-center gap-1.5 text-xs text-muted">
         <Info className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden="true" />
@@ -279,13 +272,22 @@ export default function TopPicksPage() {
                         : "Check back closer to game time."} />
         </Card>
       ) : (
-        <ol className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-          {picks.map((pick) => (
-            <li key={`${pick.game_id}-${pick.player_id}-${pick.prop}`} className="flex">
-              <PickCard pick={pick} className="w-full" />
-            </li>
-          ))}
-        </ol>
+        <>
+          <ol className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+            {picks.slice(0, shown).map((pick) => (
+              <li key={`${pick.game_id}-${pick.player_id}-${pick.prop}`} className="flex">
+                <PickCard pick={pick} className="w-full" />
+              </li>
+            ))}
+          </ol>
+          {picks.length > shown ? (
+            <div className="mt-4 flex justify-center">
+              <Button variant="secondary" size="sm" onClick={() => setShown((n) => n + PAGE)}>
+                Show more ({picks.length - shown} left)
+              </Button>
+            </div>
+          ) : null}
+        </>
       )}
     </>
   );
