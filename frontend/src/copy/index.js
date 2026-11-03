@@ -145,6 +145,16 @@ export const COPY = {
     empty: "No hot or cold players right now",
     emptyHint: "This fills in once today's lines are posted.",
   },
+  // Injury news (item 27d).
+  availability: {
+    waiting: "Waiting on news",
+    sectionTitle: "Waiting on news",
+    sectionHint: "Strong picks on hold. We'll know soon if these players are in.",
+    potdWaiting: "His status isn't settled yet. Waiting on news.",
+    potdOut: "He's been ruled out. If he doesn't play, this pick won't count.",
+    slipOut: "He's out. If he doesn't play, this pick won't count.",
+    slipWaiting: "His status isn't settled yet.",
+  },
   // The stat strip (item 25b): labelled numbers, not sentences.
   strip: {
     averaging: "Averaging",

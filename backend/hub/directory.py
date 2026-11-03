@@ -80,12 +80,27 @@ def search_players(db, league: Optional[str] = None, q: str = "", team: Optional
             out += _search_nba(db, q, team)
         elif lg in leagues.LEAGUES and leagues.get(lg).storage == "gamelines":
             out += _search_generic(db, lg, q, team, position)
+    _with_statuses(db, out)
     if injury:
         want = injury.lower()
         out = [p for p in out if (p.get("injury_status") or "healthy").lower().startswith(want)
                or (want == "out" and p.get("injury_status") in ("Out", "Out last week"))]
     out.sort(key=lambda p: (0 if q and p["name"].lower().startswith(q.lower()) else 1, p["name"]))
     return out[:limit]
+
+
+def _with_statuses(db, rows):
+    """Injury statuses from the live feed (item 27); NFL keeps nflverse's unless the feed is worse."""
+    from availability import status as avail
+    by_league = {}
+    for r in rows:
+        by_league.setdefault(r["league"], []).append(r)
+    for lg, items in by_league.items():
+        found = avail.current(db, lg, [r["id"] for r in items])
+        for r in items:
+            st = found.get(str(r["id"]))
+            if st:
+                r["injury_status"] = avail.worse(r.get("injury_status"), st["label"])
 
 
 def _search_nfl(db, q, team, position):

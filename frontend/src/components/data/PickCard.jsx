@@ -12,6 +12,8 @@ import ProbabilityBar from "./ProbabilityBar.jsx";
 import QuickAdd from "./QuickAdd.jsx";
 import SportIcon from "../brand/SportIcon.jsx";
 import StatStrip from "../picks/StatStrip.jsx";
+import AvailabilityTag from "./AvailabilityTag.jsx";
+import { tone } from "../../utils/availability.js";
 import { selectionFromPick } from "../../utils/quickAdd.js";
 import { bookName } from "../../utils/books.js";
 import { DIRECTION, DIRECTION_CLASSES, marketLabel, statIcon } from "../../design/icons.js";
@@ -41,6 +43,7 @@ export default function PickCard({ pick, className }) {
           <p className="type-meta">
             {[role, pick.matchup].filter(Boolean).join(" · ")}
           </p>
+          {pick.status ? <AvailabilityTag status={pick.status} waiting={tone(pick.status) === "uncertain"} className="mt-1" /> : null}
         </div>
         <QuickAdd selection={selectionFromPick(pick)} label={`${pick.player_name} ${marketLabel(pick.prop)}`} className="ml-auto" />
       </div>

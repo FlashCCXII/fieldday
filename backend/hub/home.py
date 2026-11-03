@@ -19,21 +19,28 @@ def top_picks(db, limit: int = PICKS_LIMIT) -> dict:
     The Picks page is where they're filtered by sport.
     """
     import main
-    out, sports = [], []
+    out, sports, waiting = [], [], []
     for lg in leagues.live():
         if not lg.has_player_markets:
             continue
         try:
-            picks = main.get_top_picks(league=lg.id, days=8, limit=25, game_id=None, db=db)
+            res = main.get_top_picks(league=lg.id, days=8, limit=25, game_id=None, db=db, with_waiting=True)
         except Exception as exc:  # noqa: BLE001
             db.rollback()
             print(f"⚠️  home picks {lg.id}: {type(exc).__name__}: {exc}")
             continue
+        picks = res["picks"]
         if picks:
             sports.append(lg.id)
         out += [p.model_dump(mode="json") for p in picks]
-    out.sort(key=lambda p: (-(p.get("probability") or 0), -abs(p.get("gap_sds") or 0)))
-    return {"picks": out[:limit], "leagues": sports}
+        waiting += [p.model_dump(mode="json") for p in res["waiting"]]
+    order = lambda p: (-(p.get("probability") or 0), -abs(p.get("gap_sds") or 0))  # noqa: E731
+    out.sort(key=order)
+    waiting.sort(key=order)
+    # "waiting": strong picks held back because the player's status isn't
+    # settled (item 27d) - shown as "Waiting on news", never in `picks`, so
+    # Playbook and Play of the Day (which read `picks`) can't use them.
+    return {"picks": out[:limit], "leagues": sports, "waiting": waiting[:40]}
 
 
 # A game this long past kickoff with no score has finished; it's waiting on

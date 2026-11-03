@@ -16,21 +16,14 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import PlayerAvatar from "../components/data/PlayerAvatar.jsx";
 import SportIcon from "../components/brand/SportIcon.jsx";
+import AvailabilityTag from "../components/data/AvailabilityTag.jsx";
 import { useLeagues } from "../hooks/useLeagues.js";
 import { usePlayerSearch } from "../hooks/useHub.js";
-import { cn } from "../utils/cn.js";
 
 const INJURY = [["", "Any status"], ["healthy", "Healthy"], ["questionable", "Questionable"], ["doubtful", "Doubtful"], ["out", "Out"]];
 
 export function InjuryTag({ status }) {
-  if (!status) return null;
-  const down = ["Out", "Doubtful", "Out last week"].includes(status);
-  return (
-    <span className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-2xs font-bold uppercase",
-                        down ? "bg-negative/15 text-negative" : "bg-warning/15 text-warning")}>
-      {status === "Out last week" ? "Out" : status}
-    </span>
-  );
+  return <AvailabilityTag status={status} />;
 }
 
 const DEFAULTS = { sport: "all", q: "", team: "", pos: "", injury: "" };

@@ -42,7 +42,15 @@ def register(app, get_db, get_current_user):
         # Read-only: written by hub.warm after the morning odds run (10am ET)
         # - picking scans every sport's Top Picks, too heavy for a page view.
         row = play_of_day.today(db)
-        return {"play": play_of_day.out(row) if row else None, "record": play_of_day.record(db),
+        play = play_of_day.out(row) if row else None
+        if play and not play.get("outcome"):
+            # The pick is frozen once shown, but news isn't (item 27d): if the
+            # player's status changes after, the card says so.
+            from availability import status as avail
+            st = avail.current(db, play["league"], [play["player_id"]]).get(str(play["player_id"]))
+            play["status"] = st["label"] if st else None
+            play["availability"] = avail.classify(play["status"])
+        return {"play": play, "record": play_of_day.record(db),
                 "generates_at": f"{play_of_day.GENERATE_HOUR}am ET"}
 
     @app.get("/hub/play-of-the-day/history")

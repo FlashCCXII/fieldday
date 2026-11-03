@@ -13,6 +13,8 @@ import Card from "../ui/Card.jsx";
 import Button from "../ui/Button.jsx";
 import Modal from "../ui/Modal.jsx";
 import StatStrip from "../picks/StatStrip.jsx";
+import AvailabilityTag from "../data/AvailabilityTag.jsx";
+import { COPY } from "../../copy/index.js";
 import { usePlayOfDay } from "../../hooks/useHub.js";
 import { useBetSlip } from "../../contexts/BetSlipContext.jsx";
 import { marketLabel } from "../../design/icons.js";
@@ -56,6 +58,12 @@ export default function PlayOfDayCard() {
             <p className="tnum mt-0.5 text-lg font-semibold text-content">
               {side} {p.line} {marketLabel(p.market).toLowerCase()} <span className="text-accent-text">· {p.chance}% chance</span>
             </p>
+            {p.status ? (
+              <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                <AvailabilityTag status={p.status} />
+                {p.availability === "out" ? COPY.availability.potdOut : p.availability === "uncertain" ? COPY.availability.potdWaiting : null}
+              </p>
+            ) : null}
             <StatStrip className="mt-1.5"
                        pick={{ league: p.league, recent_avg: p.recent_avg, projected: p.projected, line: p.line, direction: p.side }}
                        showChance={false} />

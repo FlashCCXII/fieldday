@@ -13,7 +13,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertCircle, CalendarDays, Info, TrendingUp } from "lucide-react";
+import { AlertCircle, CalendarDays, Hourglass, Info, TrendingUp } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
 import Button from "../components/ui/Button.jsx";
@@ -27,6 +27,8 @@ import { useAllTopPicks } from "../hooks/useHub.js";
 import { marketLabel } from "../design/icons.js";
 import SlateBoard from "../components/data/SlateBoard.jsx";
 import Modal from "../components/ui/Modal.jsx";
+import SeeAll from "../components/filters/SeeAll.jsx";
+import { COPY } from "../copy/index.js";
 import { FilterField, FilterSheet, Segmented, StatChips } from "../components/filters/FilterBar.jsx";
 import { chipClass } from "../components/filters/chip.js";
 import { cn } from "../utils/cn.js";
@@ -131,6 +133,27 @@ function PickFilters({ picks, f, setF, allSports, gameFilter }) {
         </FilterSheet>
       </div>
     </div>
+  );
+}
+
+/**
+ * Item 27d: strong picks held back because the player's status isn't settled.
+ * Shown under the list, never in it - they come back once the news is in.
+ */
+function WaitingOnNews({ picks }) {
+  if (!picks.length) return null;
+  return (
+    <section className="mt-6 space-y-2">
+      <h2 className="flex items-center gap-1.5 type-title">
+        <Hourglass className="h-4 w-4 text-warning" aria-hidden="true" /> {COPY.availability.sectionTitle}
+        <span className="text-xs font-normal text-subtle">({picks.length})</span>
+      </h2>
+      <p className="text-xs text-muted">{COPY.availability.sectionHint}</p>
+      <SeeAll items={picks} limit={3} title={COPY.availability.sectionTitle}
+              keyOf={(p) => `${p.league}-${p.game_id}-${p.player_id}-${p.prop}`}
+              listClassName="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3" sheetListClassName="grid gap-3 sm:grid-cols-2"
+              render={(p) => <PickCard pick={p} className="h-full w-full" />} />
+    </section>
   );
 }
 
@@ -289,6 +312,8 @@ export default function TopPicksPage() {
           ) : null}
         </>
       )}
+      <WaitingOnNews picks={(all.data?.waiting ?? []).filter((p) => (scope === "all" || p.league === league)
+                                                             && (gameId == null || p.game_id === gameId))} />
     </>
   );
 }

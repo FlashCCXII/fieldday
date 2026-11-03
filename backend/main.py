@@ -61,6 +61,7 @@ from core.bet_resolution import (
 )
 from core.projection_math import hit_probability
 from core import account, age, branding, experience, user_settings, leagues, sport_registry, top_picks
+from availability import status as avail_status
 from core.model_version import model_version
 from core.bet_linking import link_after_the_fact, link_at_placement
 
@@ -157,6 +158,11 @@ async def startup_event():
     # create_all() only creates missing TABLES - it never alters an existing
     # one, so new columns on an existing model need explicit DDL.
     run_migrations(engine)
+
+    # Injury statuses every few minutes on game days (item 27a). On by default
+    # on Render; AVAILABILITY_POLL=0 turns it off.
+    from availability import poller
+    poller.start()
 
 # --- Dependencies ---
 def get_db():
@@ -297,6 +303,11 @@ def serialize_bet(db: Session, bet: Bet) -> BetOut:
 
     out.auto_resolvable = auto_resolvable(bet, has_game=game_id is not None)
     _attach_imagery(db, bet, out)
+    # Slip health (item 27d): a saved pick whose player is now out or uncertain
+    # says so right away. Pending picks only - a settled one is history.
+    if bet.status == BetStatus.PENDING and player_id is not None:
+        st = avail_status.current(db, league_id, [player_id]).get(str(player_id))
+        out.player_status = st["label"] if st else None
     return out
 
 
@@ -1288,6 +1299,7 @@ def _gamelines_roster(db: Session, league: str, game_id: int) -> MatchupRoster:
         for r in gl_props.roster(db, league, g, team_id, is_home):
             out.append(RosterPlayer(**{k: v for k, v in r.items() if k in RosterPlayer.model_fields},
                                     team_abbr=getattr(t, "abbr", None), team_color=getattr(t, "color", None)))
+        avail_status.attach(db, league, out)        # injury statuses (item 27)
         return out
     return MatchupRoster(
         matchup=MatchupOut(**{k: v for k, v in m.items() if k in MatchupOut.model_fields}),
@@ -1372,6 +1384,7 @@ def get_matchup_roster(
             # explicitly so the client reads one field across both leagues.
             for p in ranked_nba:
                 p.props = nba_props
+            avail_status.attach(db, "nba", ranked_nba)      # injury statuses (item 27)
             return ranked_nba
 
         return MatchupRoster(
@@ -1426,6 +1439,8 @@ def get_matchup_roster(
         ranked = _apply_depth_overrides(db, ranked, abbr)
         if game.season is not None and game.week is not None and ranked:
             ranked = _apply_nfl_injuries(db, ranked, game.season, game.week)
+        # ESPN's live report on top of nflverse's weekly one: the worse wins.
+        avail_status.attach(db, "nfl", ranked)
         for p in ranked:
             p.props = nfl_props_for_position(p.position)
         # Read like a depth chart: QBs first, then backs, receivers, tight ends.
@@ -1967,6 +1982,7 @@ def get_top_picks(
     limit: int = Query(25, ge=1, le=100),
     game_id: Optional[int] = None,
     db: Session = Depends(get_db),
+    with_waiting: bool = False,
 ):
     """
     The model's strongest disagreements with recent form, across every
@@ -1993,7 +2009,7 @@ def get_top_picks(
     if lg_id in leagues.LEAGUES and leagues.get(lg_id).storage == "gamelines":
         if not (leagues.is_live(lg_id) and leagues.get(lg_id).has_player_markets):
             raise HTTPException(400, f"No player picks for '{league}'.")
-        return _gamelines_top_picks(db, lg_id, days, limit, game_id)
+        return _gamelines_top_picks(db, lg_id, days, limit, game_id, with_waiting)
     sport = _league_or_400(league)
     matchups = get_schedule(league=league, days=days, db=db)
     if game_id is not None:
@@ -2135,6 +2151,7 @@ def get_top_picks(
                     gap_sds=round(gap_sds, 2),
                     probability=probability,
                     line_book=line_book,
+                    status=getattr(player, "injury_status", None),
                 )
                 candidates.append(top_picks.Candidate(
                     player_id=player.id, game_id=matchup.game_id,
@@ -2149,10 +2166,7 @@ def get_top_picks(
     # before select() so the list fills with players we can read. Play of the
     # Day and Playbook use this list, so they inherit it (core/experience.py).
     candidates = experience.drop_new_players(db, league, candidates)
-    if game_id is not None:
-        return top_picks.select(candidates, min(limit, GAME_PICKS_LIMIT) if limit else GAME_PICKS_LIMIT,
-                                per_player=GAME_PICKS_PER_PLAYER, per_game=GAME_PICKS_LIMIT)
-    return top_picks.select(candidates, limit)
+    return _finish_picks(candidates, limit, game_id, with_waiting)
 
 
 # Markets ranked for NHL/MLB picks: the ones books post for nearly everyone
@@ -2164,7 +2178,29 @@ GAMELINES_PICK_MARKETS = {
 }
 
 
-def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_id: Optional[int]):
+def _finish_picks(candidates, limit, game_id, with_waiting=False):
+    """
+    The last step for every sport. Item 27d: a player ruled Out never makes
+    the list; one with an uncertain status (Questionable, Doubtful, Day-to-day)
+    is held back as "Waiting on news" until it settles - this list feeds Top
+    Picks, Playbook and Play of the Day, so all three are gated here at once.
+    """
+    ok, waiting = avail_status.split(candidates)
+    if game_id is not None:
+        n = min(limit, GAME_PICKS_LIMIT) if limit else GAME_PICKS_LIMIT
+        picks = top_picks.select(ok, n, per_player=GAME_PICKS_PER_PLAYER, per_game=GAME_PICKS_LIMIT)
+    else:
+        picks = top_picks.select(ok, limit)
+    if not with_waiting:
+        return picks
+    return {"picks": picks, "waiting": top_picks.select(waiting, WAITING_LIMIT)}
+
+
+WAITING_LIMIT = 10
+
+
+def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_id: Optional[int],
+                         with_waiting: bool = False):
     """Top Picks for leagues in the generic tables (gamelines/props.py): same
     rules as NFL/NBA - recent form (or a posted line) as the line, ranked by
     the gap in standard deviations, probability capped."""
@@ -2230,14 +2266,12 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
                     is_home=player.is_home, opponent_team_id=opponent_id, prop=prop, line=line,
                     direction=direction, projected=round(mean, 1), recent_avg=round(recent_avg or 0, 1),
                     gap_sds=round(gap, 2), probability=probability, line_book=line_book,
+                    status=getattr(player, "injury_status", None),
                 )
                 candidates.append(top_picks.Candidate(player_id=player.id, game_id=matchup.game_id,
                                                       score=abs(gap), probability=probability, pick=pick))
     candidates = experience.drop_new_players(db, league, candidates)   # see get_top_picks
-    if game_id is not None:
-        return top_picks.select(candidates, min(limit, GAME_PICKS_LIMIT) if limit else GAME_PICKS_LIMIT,
-                                per_player=GAME_PICKS_PER_PLAYER, per_game=GAME_PICKS_LIMIT)
-    return top_picks.select(candidates, limit)
+    return _finish_picks(candidates, limit, game_id, with_waiting)
 
 
 @app.get("/nfl/data-status")

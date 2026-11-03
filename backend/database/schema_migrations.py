@@ -293,8 +293,9 @@ def _create_new_tables(engine) -> None:
         from billing.models import AuditLog, EntitlementGrant, Subscription
         from hub.play_of_day import PlayOfDay
         from playbook.routes import PlaybookRun
+        from availability.models import PlayerAvailability
         Base.metadata.create_all(bind=engine, tables=[
-            PlayOfDay.__table__, PlaybookRun.__table__,
+            PlayerAvailability.__table__, PlayOfDay.__table__, PlaybookRun.__table__,
             Subscription.__table__, EntitlementGrant.__table__, AuditLog.__table__,
             ProjectionSnapshot.__table__, HubCache.__table__,
             NFLDepthOverride.__table__, Follow.__table__, PropLine.__table__,
@@ -303,3 +304,8 @@ def _create_new_tables(engine) -> None:
         ])
     except Exception as exc:  # noqa: BLE001 - never stop a boot or a run over this
         print(f"  (could not create new tables: {type(exc).__name__}: {exc})")
+
+
+def create_new_tables(engine) -> None:
+    """Public name for jobs that run outside the web app (availability.refresh)."""
+    _create_new_tables(engine)

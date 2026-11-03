@@ -12,6 +12,8 @@ import TeamBadge from "../data/TeamBadge.jsx";
 import StatusBadge from "../data/StatusBadge.jsx";
 import DirectionTag from "../data/DirectionTag.jsx";
 import SportIcon from "../brand/SportIcon.jsx";
+import AvailabilityTag from "../data/AvailabilityTag.jsx";
+import { tone } from "../../utils/availability.js";
 import { bookFromMargin, directionLabels, formatBookSpread, isMoneyline, isSpread, isYesNo } from "../../utils/spread.js";
 import { marketLabel, statIcon } from "../../design/icons.js";
 import { formatDay } from "../../utils/games.js";
@@ -62,6 +64,12 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
                 and they were being resolved from the wrong league. */}
             <SportIcon league={bet.league ?? bet.sport} size={14} className="shrink-0 text-subtle" />
           </div>
+          {bet.status === "PENDING" && bet.player_status ? (
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+              <AvailabilityTag status={bet.player_status} />
+              {tone(bet.player_status) === "out" ? COPY.availability.slipOut : COPY.availability.slipWaiting}
+            </p>
+          ) : null}
           <p className="mt-0.5 flex items-center gap-1 text-sm text-muted">
             <StatIcon className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden="true" />
             <span className="truncate">{marketLabel(bet.prop_type)}</span>

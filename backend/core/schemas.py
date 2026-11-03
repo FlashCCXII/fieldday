@@ -84,6 +84,8 @@ class BetOut(BaseModel):
     user_id: int
     sport: Sport
     league: Optional[str] = None
+    # Pending picks only: the player's injury status now ("Out", "Questionable").
+    player_status: Optional[str] = None
     prop_type: str
     line: float
     direction: BetDirection
@@ -344,3 +346,7 @@ class TopPick(BaseModel):
     # Whose posted line `line` is (odds/ book key), or None when it's the
     # player's recent average because nothing is posted.
     line_book: Optional[str] = None
+    # Injury status label when he's on a report ("Questionable"), else None.
+    # Featured lists only ever carry None/Probable (item 27d); the "waiting"
+    # list carries the uncertain ones.
+    status: Optional[str] = None
