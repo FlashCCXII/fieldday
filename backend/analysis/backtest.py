@@ -795,6 +795,18 @@ NFL_REDISTRIBUTION_SWEEP = [
     ("off (live)", NFLProjectionConfig(track_teammates=True)),
     ("redistribute x0.5", NFLProjectionConfig(w_redistribution=0.5, track_teammates=True)),
     ("redistribute x1.0", NFLProjectionConfig(w_redistribution=1.0, track_teammates=True)),
+    # v2 (item 27b): the pooled fit in core/absence_coeffs.json. Identical to
+    # "off" until analysis/absence_fit.py --write has saved coefficients.
+    ("learned x0.5", NFLProjectionConfig(w_redistribution=0.5, redistribution_mode="learned", track_teammates=True)),
+    ("learned x1.0", NFLProjectionConfig(w_redistribution=1.0, redistribution_mode="learned", track_teammates=True)),
+]
+
+# NBA teammates out (item 27b: basketball/absence.py). Judge on
+# --only-teammate-out. Absences come from the box score here (best case).
+NBA_ABSENCE_SWEEP = [
+    ("off (live)", ProjectionConfig(track_absence=True)),
+    ("absence x0.5", ProjectionConfig(w_absence=0.5, track_absence=True)),
+    ("absence x1.0", ProjectionConfig(w_absence=1.0, track_absence=True)),
 ]
 
 NFL_ENVIRONMENT_SWEEP = [
@@ -862,6 +874,7 @@ NFL_DVP_SWEEP = [
 LEAGUES = {
     "nba": dict(stats=VALID_STATS, sweep=SWEEP, role_sweep=ROLE_SWEEP_NBA,
                 defense_sweep=DEFENSE_SWEEP_NBA, default=ProjectionConfig(),
+                redistribution_sweep=NBA_ABSENCE_SWEEP,
                 project=project_player_stat, default_stat="pts"),
     "nfl": dict(stats=NFL_VALID_PLAYER_STATS, sweep=NFL_SWEEP, role_sweep=ROLE_SWEEP_NFL,
                 defense_sweep=DEFENSE_SWEEP_NFL, cv_sweep=NFL_CV_SWEEP,
@@ -901,7 +914,8 @@ def main():
                              "total, wind) against the CURRENT default. Needs a "
                              "reseed first - the columns arrive empty.")
     parser.add_argument("--redistribution-sweep", action="store_true", dest="redistribution_sweep",
-                        help="Hand absent teammates' targets/carries to the rest (proportional v1).")
+                        help="Teammates out: NFL v1 proportional + v2 learned; NBA minutes (item 27b). "
+                             "Use with --only-teammate-out.")
     parser.add_argument("--only-teammate-out", action="store_true", dest="only_teammate_out",
                         help="Score only player-games where a teammate in his pool was Out/Doubtful.")
     parser.add_argument("--role-window-sweep", action="store_true", dest="role_window_sweep",

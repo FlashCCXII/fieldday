@@ -193,6 +193,16 @@ class ProjectionConfig:
     defense_clip_low: float = 0.80
     defense_clip_high: float = 1.25
 
+    # --- Teammates out (item 27b; basketball/absence.py, core/absence.py) --
+    # 0 = off. 1 = the fitted pooled redistribution of absent teammates'
+    # minutes (coefficients in core/absence_coeffs.json, identity until
+    # fitted). Stays 0 until analysis/absence_fit.py and the backtest's
+    # --redistribution-sweep --only-teammate-out show it helps on held-out games.
+    w_absence: float = 0.0
+    # Look up absences even when not applying them, so the backtest can score
+    # every config on the same teammate-out games. Off live.
+    track_absence: bool = False
+
 
 DEFAULT_CONFIG = ProjectionConfig()
 
@@ -367,7 +377,23 @@ def project_player_stat(
     projected = wf.to("defense", f"{opponent_abbr} defence", max(0.0, projected * defense_multiplier),
                       factor=defense_multiplier)
 
-    sd = dispersion(raw_values, fallback_mean=projected) * config.sd_inflation
+    # --- Teammates out (item 27b) ------------------------------------------
+    # More minutes for whoever's left; per-minute production assumed steady
+    # (v1 of the rate side is "no change"). Off unless w_absence > 0.
+    absence_factor, absent, sd_mult = 1.0, [], 1.0
+    if config.w_absence or config.track_absence:
+        from basketball import absence as nba_absence
+        from core import clock
+        raw_factor, absent, raw_sd = nba_absence.boost(
+            db, player_id, latest_team, as_of or clock.sports_today(), as_of)
+        absence_factor = 1 + config.w_absence * (raw_factor - 1)
+        sd_mult = 1 + config.w_absence * (raw_sd - 1)
+    if absent and absence_factor != 1.0:
+        who = ", ".join(a["name"] for a in absent[:3])
+        projected = wf.to("teammates", "Teammate out: more minutes expected", projected * absence_factor,
+                          factor=absence_factor, note=f"{who} out")
+
+    sd = dispersion(raw_values, fallback_mean=projected) * config.sd_inflation * sd_mult
 
     return {
         "projected": projected,
@@ -390,6 +416,10 @@ def project_player_stat(
         "games_with_current_team": sum(1 for f in same_team_flags if f is not False),
         "defense_multiplier": round(defense_multiplier, 3),
         "defense_samples": defense_samples,
+        # Absent teammates (always present when tracked, so the backtest can
+        # slice on "a rotation teammate was out"); applied only with w_absence.
+        "teammates_out": absent,
+        "absence_factor": round(absence_factor, 3),
     }
 
 

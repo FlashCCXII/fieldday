@@ -570,6 +570,9 @@ class NFLProjectionConfig:
     # plan, a worse offence). A v2 would need with/without splits per team -
     # samples this small say to leave it.
     w_redistribution: float = 0.0
+    # "proportional" = v1 above; "learned" = v2, the pooled fit in
+    # core/absence.py (item 27b). Either way w_redistribution scales it.
+    redistribution_mode: str = "proportional"
     # Look up absent teammates even when not applying them - the backtest's
     # --only-teammate-out slice needs every config scored on the same games.
     # Off live: three queries per projection for nothing.
@@ -1150,22 +1153,26 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
                       factor=availability_multiplier)
 
     # Teammates out: their share of targets/carries goes to whoever's left.
-    raw_boost, absent = 1.0, []
+    raw_boost, absent, raw_sd = 1.0, [], 1.0
     if config.w_redistribution or config.track_teammates:
-        raw_boost, absent = redistribution.boost(
-            db, player_id, team_for(recent[0]), stat_col,
-            _fixture(db, opponent_team_id, team_for(recent[0]), as_of), as_of)
+        fixture = _fixture(db, opponent_team_id, team_for(recent[0]), as_of)
+        if config.redistribution_mode == "learned":
+            raw_boost, absent, raw_sd = redistribution.learned_boost(
+                db, player_id, team_for(recent[0]), stat_col, fixture, as_of)
+        else:
+            raw_boost, absent = redistribution.boost(db, player_id, team_for(recent[0]), stat_col, fixture, as_of)
     redistribution_factor = 1 + config.w_redistribution * (raw_boost - 1)
+    redistribution_sd = 1 + config.w_redistribution * (raw_sd - 1)
     if absent and config.w_redistribution:
         who = ", ".join(f"{a['name']} ({a['status']})" for a in absent[:3])
-        projected = wf.to("teammates", "Teammates out", projected * redistribution_factor,
-                          factor=redistribution_factor, note=f"{who} - more volume to go round")
+        projected = wf.to("teammates", "Teammate out: more targets expected", projected * redistribution_factor,
+                          factor=redistribution_factor, note=f"{who} out")
 
     # A partial game says nothing about how widely his FULL games vary.
     full_values = [v for v, cut, r in zip(recent_values, early_exits, game_roles)
                    if not cut and (role_prior is None or r == current_role)] or recent_values
     sd = dispersion(full_values, fallback_mean=projected) * config.sd_inflation
-    sd = cv_corrected_sd(sd, projected, config)
+    sd = cv_corrected_sd(sd, projected, config) * redistribution_sd
 
     home_values = [get(s) for s in recent if s.game and s.game.home_team_abbr == team_for(s)]
     away_values = [get(s) for s in recent if s.game and s.game.away_team_abbr == team_for(s)]

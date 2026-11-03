@@ -1,0 +1,85 @@
+name: Model checks
+
+# Manual only. Runs the item 27b/27f checks against the real database and
+# writes the results to the run's summary page:
+#
+#   absence-fit       fit "teammates out" on past seasons, score it on the
+#                     last one (analysis/absence_fit.py). ~5 minutes.
+#   absence-backtest  the projection-level check on games where a teammate was
+#                     out: NBA minutes and NFL learned targets, off vs x0.5 vs
+#                     x1.0 (analysis/backtest.py --redistribution-sweep
+#                     --only-teammate-out). ~30-45 minutes of Actions time.
+#
+# Pick "both" to backtest with the fit from the same run - "absence-backtest"
+# alone uses whatever coefficients are committed (none yet = no change).
+#
+# Nothing here changes the live site. The fitted coefficients are attached to
+# the run as an artifact (absence-coeffs); they only take effect once they're
+# committed to backend/core/absence_coeffs.json AND an engine weight is
+# turned on - both only after the backtest says so.
+
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "Which check"
+        type: choice
+        default: absence-fit
+        options: [absence-fit, absence-backtest, both]
+
+concurrency:
+  group: model-checks
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Check secrets
+        run: test -n "$DATABASE_URL" || { echo "DATABASE_URL secret is missing"; exit 1; }
+
+      - name: Fit teammates-out (train on past seasons, score the last)
+        if: inputs.check == 'absence-fit' || inputs.check == 'both'
+        run: python analysis/absence_fit.py --sport nba --sport nfl --write
+
+      - name: Attach fitted coefficients
+        if: inputs.check == 'absence-fit' || inputs.check == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: absence-coeffs
+          path: backend/core/absence_coeffs.json
+
+      - name: Backtest - NBA, games with a teammate out
+        if: inputs.check == 'absence-backtest' || inputs.check == 'both'
+        run: |
+          {
+            echo '## NBA projections, teammate out (best case: absences from box scores)'
+            echo '```'
+            python analysis/backtest.py --league nba --stat pts --stat reb --stat ast \
+              --games 1500 --redistribution-sweep --only-teammate-out
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Backtest - NFL, games with a teammate out
+        if: inputs.check == 'absence-backtest' || inputs.check == 'both'
+        run: |
+          {
+            echo '## NFL projections, teammate out (pre-game designations)'
+            echo '```'
+            python analysis/backtest.py --league nfl --stat RECEIVING_YARDS --stat RECEPTIONS \
+              --sample spread --games 3000 --redistribution-sweep --only-teammate-out
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
