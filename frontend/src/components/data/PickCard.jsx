@@ -11,6 +11,7 @@ import PlayerAvatar from "./PlayerAvatar.jsx";
 import ProbabilityBar from "./ProbabilityBar.jsx";
 import QuickAdd from "./QuickAdd.jsx";
 import SportIcon from "../brand/SportIcon.jsx";
+import StatStrip from "../picks/StatStrip.jsx";
 import { selectionFromPick } from "../../utils/quickAdd.js";
 import { bookName } from "../../utils/books.js";
 import { DIRECTION, DIRECTION_CLASSES, marketLabel, statIcon } from "../../design/icons.js";
@@ -66,10 +67,9 @@ export default function PickCard({ pick, className }) {
       </div>
 
       <ProbabilityBar value={pick.probability} direction={pick.direction} className="mt-2.5" />
-      <p className="tnum mt-2 text-2xs text-subtle">
-        {pick.line_book ? `${bookName(pick.line_book)} line · ` : "Projected line · "}
-        Projected {pick.projected} · avg {pick.recent_avg}
-      </p>
+      {/* Item 25b: the same labelled strip everywhere. No "?" tips inside a link card. */}
+      <StatStrip pick={pick} tips={false} showSide={false} showChance={false} className="mt-2" />
+      <p className="mt-0.5 text-2xs text-subtle">{pick.line_book ? `${bookName(pick.line_book)} line` : "Our line"}</p>
     </Link>
   );
 }

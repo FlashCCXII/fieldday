@@ -21,6 +21,7 @@ import DevPastWeek from "../components/history/DevPastWeek.jsx";
 import { api } from "../services/api.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { useUserSettings } from "../hooks/useUserSettings.js";
+import { SidePill } from "../components/picks/StatStrip.jsx";
 import { marketLabel } from "../design/icons.js";
 import { GLOSSARY } from "../copy/index.js";
 import { cn } from "../utils/cn.js";
@@ -48,15 +49,20 @@ function Chip({ c }) {
   );
 }
 
-/** "3-pointers made: we expected about 3, he made 1 (line 2.5, we gave Over 50%)." */
+/** Item 25b strip: "Points · Expected 22 · Had 18 · Line 20.5 [OVER] 64%". */
 function Detail({ c }) {
-  const side = c.side ? `${c.side === "OVER" ? "Over" : "Under"} ${c.chance}%` : null;
-  const had = c.outcome === "dnp" ? "he didn't play" : c.actual == null ? "not played yet" : `he had ${round(c.actual)}`;
+  const had = c.outcome === "dnp" ? "Didn't play" : c.actual == null ? "Not played yet" : null;
+  const bits = [["Expected", round(c.expected)], had ? null : ["Had", round(c.actual)], c.line != null ? ["Line", c.line] : null]
+    .filter(Boolean);
   return (
-    <li className="text-sm text-muted">
-      <span className="font-semibold text-content">{marketLabel(c.market)}:</span>{" "}
-      we expected about {round(c.expected)}, {had}
-      {c.line != null ? ` (line ${c.line}${side ? `, we gave ${side}` : ""})` : ""}.
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted">
+      <span className="font-semibold text-content">{marketLabel(c.market)}</span>
+      {bits.map(([label, value]) => (
+        <span key={label}><span aria-hidden="true" className="mr-2 text-subtle">·</span>{label} <span className="tnum font-semibold text-content">{value}</span></span>
+      ))}
+      {had ? <span><span aria-hidden="true" className="mr-2 text-subtle">·</span>{had}</span> : null}
+      {c.side ? <SidePill direction={c.side} /> : null}
+      {c.side && c.chance != null ? <span className="tnum text-xs font-semibold text-accent-text">{c.chance}%</span> : null}
     </li>
   );
 }

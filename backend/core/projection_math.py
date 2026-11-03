@@ -337,12 +337,13 @@ def hit_probability(mean: float, sd: float, line: float, direction: str,
 
 
 def describe_likelihood(percentage: int) -> str:
+    # Plain words (item 25). Never "guarantee": an 80% pick misses 1 in 5.
     if percentage >= 80:
-        return "Near Guarantee"
+        return "Very likely"
     if percentage >= 60:
         return "Likely"
     if percentage >= 40:
-        return "Possible"
+        return "Toss-up"
     return "Unlikely"
 
 

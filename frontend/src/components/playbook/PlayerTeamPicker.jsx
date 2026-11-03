@@ -159,7 +159,7 @@ export default function PlayerTeamPicker({ f, set, pool, leagues }) {
 
         <div className="flex items-center justify-between gap-3 border-t border-line p-4">
           <p className="text-xs text-subtle">
-            {isPlayers ? "Include puts their best qualifying pick in the slip." : "Only keeps that sport's legs to the teams you tick."}
+            {isPlayers ? "Include puts their best qualifying pick in the slip." : "Only keeps that sport's picks to the teams you tick."}
           </p>
           <div className="flex shrink-0 gap-2">
             {count ? <Button size="sm" variant="ghost" onClick={clearAll}>Clear all</Button> : null}

@@ -174,7 +174,7 @@ function TrendsPreview() {
     <Section title="Hot & cold" to="/discover" linkLabel="All trends">
       <Card className="overflow-hidden">
         <ul className="divide-y divide-line">{items.slice(0, 4).map((t) => <TrendItem key={`${t.player_id}-${t.market}`} t={t} />)}</ul>
-        <p className="border-t border-line px-4 py-2 text-2xs text-subtle">Last 10 vs today's line. Trends, not picks - streaks regress.</p>
+        <p className="border-t border-line px-4 py-2 text-2xs text-subtle">Last 10 vs today's line. Trends, not picks. Streaks don't last.</p>
       </Card>
     </Section>
   );

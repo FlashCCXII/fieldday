@@ -184,8 +184,8 @@ export default function SettingsPage({ league, setLeague }) {
 
       <CardBody className="px-1 py-0">
         <p className="text-xs text-subtle">
-          Projections are statistical estimates from historical box scores, not predictions or
-          betting advice. <Link to="/terms" className="hover:underline">Terms</Link> ·{" "}
+          Projections come from past box scores. They are not predictions or betting advice.{" "}
+          <Link to="/terms" className="hover:underline">Terms</Link> ·{" "}
           <Link to="/privacy" className="hover:underline">Privacy</Link>
         </p>
       </CardBody>

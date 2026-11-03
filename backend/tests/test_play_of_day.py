@@ -46,7 +46,7 @@ home.top_picks = lambda db: {"picks": PICKS}
 check("before 10am ET nothing is written", potd.ensure_today(db, now=MORNING.replace(hour=8)), None)
 row = potd.ensure_today(db, now=MORNING)
 check("rule: posted line, sane gap, today/tomorrow, highest calibrated chance", row.player_id, "5")
-check("plain reason sentence", row.reason, "Averaging 10.4 points lately; we expect about 11.2 against a line of 14.5 - we lean under.")
+check("reason is the stat strip (item 25c)", row.reason, "Averaging 10.4 · Expected 11.2 · Line 14.5 (UNDER)")
 PICKS.insert(0, pick(6, 85))
 check("frozen: a better pick later doesn't replace it", potd.ensure_today(db, now=MORNING + timedelta(hours=3)).player_id, "5")
 saved = list(PICKS)

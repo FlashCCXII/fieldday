@@ -142,7 +142,7 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
             onClick={removeBet}
             className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-2xs text-negative hover:bg-negative/10 disabled:opacity-50"
           >
-            <Trash2 className="h-3 w-3" aria-hidden="true" /> {nested ? "Delete leg" : "Delete"}
+            <Trash2 className="h-3 w-3" aria-hidden="true" /> {nested ? "Delete pick" : "Delete"}
           </button>
           {bet.status !== "PENDING" ? (
             <button
@@ -168,14 +168,14 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
 // One line saying how the slip result was reached - the rule lives in
 // backend core/slips.py; this only describes the counts it returns.
 function slipSummary(slip) {
-  const parts = [`${slip.legs} legs`];
+  const parts = [`${slip.legs} picks`];
   if (slip.won) parts.push(`${slip.won} won`);
   if (slip.lost) parts.push(`${slip.lost} lost`);
   if (slip.push) parts.push(`${slip.push} push`);
   if (slip.void) parts.push(`${slip.void} void`);
   if (slip.pending) parts.push(`${slip.pending} pending`);
   if (slip.result === "WON" && slip.legs_counted < slip.legs) {
-    parts.push(`graded on ${slip.legs_counted} (pushes/voids drop out)`);
+    parts.push(`counted ${slip.legs_counted} (ties and voids don't count)`);
   }
   return parts.join(" · ");
 }
@@ -185,7 +185,7 @@ export function SlipGroup({ slip, readOnly = false, onDeleted, actions }) {
   const [open, setOpen] = useState(slip.result === "PENDING");
   const deletingSlip = useDeleteSlip();
   const removeSlip = async () => {
-    if (!window.confirm(`Delete this ${slip.legs}-leg slip from your history?`)) return;
+    if (!window.confirm(`Delete this ${slip.legs}-pick slip from your history?`)) return;
     const res = await deletingSlip.mutateAsync(slip.slip_id);
     onDeleted?.(res?.deleted ?? slip.bets.map((b) => b.id));
   };

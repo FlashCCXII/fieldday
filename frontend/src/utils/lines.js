@@ -52,8 +52,8 @@ export function ladderLookup(ladder, line) {
 /** Same bands as core/projection_math.describe_likelihood. A label, not maths. */
 export function describeLikelihood(pct) {
   if (pct == null) return null;
-  if (pct >= 80) return "Near Guarantee";
+  if (pct >= 80) return "Very likely";
   if (pct >= 60) return "Likely";
-  if (pct >= 40) return "Possible";
+  if (pct >= 40) return "Toss-up";
   return "Unlikely";
 }

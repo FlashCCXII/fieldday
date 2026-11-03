@@ -378,9 +378,9 @@ def get_nfl_team_projection(db: Session, team_id: int, opponent_team_id: int, pr
             
             percentage = round((hit_count / total_games) * 100)
             
-            if percentage >= 80: text = "Near Guarantee"
+            if percentage >= 80: text = "Very likely"
             elif percentage >= 60: text = "Likely"
-            elif percentage >= 40: text = "Possible"
+            elif percentage >= 40: text = "Toss-up"
             else: text = "Unlikely"
             
             likelihood = {"percentage": percentage, "text": text}

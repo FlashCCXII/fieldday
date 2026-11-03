@@ -166,11 +166,11 @@ def _stat_projection(db: Session, team_id: int, opponent_team_id: int, is_home: 
 
 def _describe(percentage: int) -> str:
     if percentage >= 80:
-        return "Near Guarantee"
+        return "Very likely"
     if percentage >= 60:
         return "Likely"
     if percentage >= 40:
-        return "Possible"
+        return "Toss-up"
     return "Unlikely"
 
 

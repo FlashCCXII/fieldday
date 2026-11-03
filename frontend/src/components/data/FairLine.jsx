@@ -26,7 +26,7 @@ export default function FairLine({ market, fairLine, mean, onUse, isCurrent, sou
         <p className="type-stat-xl text-content">{isSpread(market) ? formatBookSpread(fairLine) : fairLine}</p>
         <p className="tnum text-xs text-muted">
           {isMarket ? (
-            modelEstimate != null ? <>We project {fmt(modelEstimate)}</> : null
+            modelEstimate != null ? <>Expected {fmt(modelEstimate)}</> : null
           ) : source === "model" ? (
             marketLine != null ? <>Posted: {fmt(marketLine)}</> : <>No line posted yet</>
           ) : (

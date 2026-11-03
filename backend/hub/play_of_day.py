@@ -79,11 +79,10 @@ def market_label(market: str) -> str:
     return SHORT.get(m, m.replace("_", " ").lower())
 
 
-def reason_for(p: dict, label: str) -> str:
-    """One plain sentence: why this one."""
-    side = "over" if p["direction"] == "OVER" else "under"
-    return (f"Averaging {p['recent_avg']:g} {label.lower()} lately; we expect about {p['projected']:g} "
-            f"against a line of {p['line']:g} - we lean {side}.")
+def reason_for(p: dict, label: str = "") -> str:
+    """The stat strip as text (item 25c): 'Averaging 4.3 · Expected 3.8 · Line 6.5 (UNDER)'."""
+    return (f"Averaging {p['recent_avg']:g} · Expected {p['projected']:g} · Line {p['line']:g} "
+            f"({'OVER' if p['direction'] == 'OVER' else 'UNDER'})")
 
 
 def choose(db, now: Optional[datetime] = None) -> Optional[dict]:
@@ -172,7 +171,7 @@ def out(row: PlayOfDay) -> dict:
             "player_id": row.player_id, "player_name": row.player_name, "team_abbr": row.team_abbr,
             "position": row.position, "is_home": bool(row.is_home), "opponent_team_id": row.opponent_team_id,
             "market": row.market, "line": row.line, "line_book": row.line_book, "side": row.side,
-            "chance": round(row.chance), "projected": row.projected, "reason": row.reason,
+            "chance": round(row.chance), "projected": row.projected, "recent_avg": row.recent_avg, "reason": row.reason,
             "actual": row.actual, "outcome": row.outcome}
 
 

@@ -71,7 +71,7 @@ function saveSettings(f) {
   }
 }
 
-function Leg({ leg, locked, onLock, onSwap, onRemove }) {
+function Leg({ leg, locked, tips, onLock, onSwap, onRemove }) {
   return (
     <li className="flex items-start gap-3 border-t border-line px-4 py-3 first:border-t-0">
       <SportIcon league={leg.league} size={16} title="" className="mt-0.5 shrink-0 text-subtle" />
@@ -84,7 +84,7 @@ function Leg({ leg, locked, onLock, onSwap, onRemove }) {
           {COPY.strip.side(leg.direction)} {leg.line} {marketLabel(leg.prop).toLowerCase()}
           {!leg.line_book ? <span className="ml-1.5 rounded bg-elevated px-1 text-2xs text-subtle">our line</span> : null}
         </p>
-        <StatStrip pick={leg} />
+        <StatStrip pick={leg} tips={tips} />
       </div>
       <div className="flex shrink-0 gap-0.5">
         <button type="button" onClick={onLock} aria-pressed={locked} title={locked ? T.unlock : T.lock}
@@ -246,8 +246,8 @@ export default function PlaybookPage() {
           <Card className="overflow-hidden">
             <ResultHead result={result} />
             <ul>
-              {result.legs.map((l) => (
-                <Leg key={l.key} leg={l} locked={locked.includes(l.key)} onLock={() => setLocked((cur) => toggle(cur, l.key))}
+              {result.legs.map((l, i) => (
+                <Leg key={l.key} leg={l} tips={i === 0} locked={locked.includes(l.key)} onLock={() => setLocked((cur) => toggle(cur, l.key))}
                      onSwap={() => changeLeg(l.key, false)} onRemove={() => changeLeg(l.key, true)} />
               ))}
             </ul>
