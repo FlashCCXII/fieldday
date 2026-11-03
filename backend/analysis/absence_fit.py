@@ -51,11 +51,19 @@ SPORTS = {
 
 # --- rows ------------------------------------------------------------------------
 
-def build_rows(team_games, positions, cfg, rotation_by_share=False):
+FRESH_GAMES, FRESH_MIN = 3, 2      # "new" absence: he played 2 of the team's last 3
+
+
+def build_rows(team_games, positions, cfg, rotation_by_share=False, fresh_only=False):
     """
     team_games: {team: [(season, game_key, {player: amount})] in date order}
     -> rows [{season, team, game, player, base, y, x_same, x_other, absent}] for
     every player who played, measured against his own baseline in the window.
+
+    fresh_only: only NEW absences count - a teammate who also missed most of
+    the last few games is already in everyone's recent form, so he's left out
+    of the picture (not counted as vacating anything). This is the version
+    that can't double-count what the engine's recency weighting already sees.
     """
     rows = []
     w, need = cfg["window"], cfg["min_games"]
@@ -74,21 +82,30 @@ def build_rows(team_games, positions, cfg, rotation_by_share=False):
                 if len(acc[pid]) < need:
                     return False
                 return (base[pid] / team_total >= cfg["rotation"]) if rotation_by_share and team_total else base[pid] >= cfg["rotation"]
-            mates = [absence.Mate(ref=str(pid), base=base[pid], pos=positions.get(pid),
-                                  p_out=1.0 if (pid not in played and rotation(pid)) else 0.0)
-                     for pid in base]
+            recent3 = [p for _, _, p in prior[-FRESH_GAMES:]]
+            def fresh(pid):  # noqa: E306
+                return sum(pid in p for p in recent3) >= FRESH_MIN
+            mates = []
+            for pid in base:
+                out = pid not in played and rotation(pid)
+                if out and fresh_only and not fresh(pid):
+                    continue                        # long-term absence: already in recent form
+                mates.append(absence.Mate(ref=str(pid), base=base[pid], pos=positions.get(pid),
+                                          p_out=1.0 if out else 0.0))
             n_absent = sum(1 for m in mates if m.p_out)
             for pid, amt in played.items():
                 if pid not in base or base[pid] < cfg["min_base"]:
                     continue
-                me = next(m for m in mates if m.ref == str(pid))
+                me = next((m for m in mates if m.ref == str(pid)), None)
+                if me is None:
+                    continue
                 xs, xo, _ = absence.features(me, mates)
                 rows.append({"season": season, "team": team, "game": gkey, "player": pid, "base": base[pid],
                              "y": amt - base[pid], "actual": amt, "x_same": xs, "x_other": xo, "absent": n_absent})
     return rows
 
 
-def nba_rows(db):
+def nba_rows(db, fresh_only=False):
     from basketball.models import Game, Player, PlayerGameStats as S
     games = {gid: (d, h, a) for gid, d, h, a, st in db.query(Game.id, Game.game_date, Game.home_team_id,
                                                                Game.away_team_id, Game.season_type)
@@ -105,10 +122,10 @@ def nba_rows(db):
     for v in team_games.values():
         v.sort(key=lambda g: g[1])
     positions = dict(db.query(Player.id, Player.position))
-    return build_rows(team_games, positions, SPORTS["nba"])
+    return build_rows(team_games, positions, SPORTS["nba"], fresh_only=fresh_only)
 
 
-def nfl_rows(db):
+def nfl_rows(db, fresh_only=False):
     from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats as S
     games = {gid: (season, week) for gid, season, week in db.query(NFLGame.id, NFLGame.season, NFLGame.week)
              .filter(NFLGame.home_score.isnot(None))}
@@ -126,7 +143,7 @@ def nfl_rows(db):
         team_games[team].append((season, (season, week or 0, gid), p))
     for v in team_games.values():
         v.sort(key=lambda g: g[1])
-    return build_rows(team_games, pos, SPORTS["nfl"], rotation_by_share=True)
+    return build_rows(team_games, pos, SPORTS["nfl"], rotation_by_share=True, fresh_only=fresh_only)
 
 
 # --- fit and evaluate --------------------------------------------------------------
@@ -235,7 +252,7 @@ def _ci(v):
     return (v[int(0.025 * (len(v) - 1))], v[int(0.975 * (len(v) - 1))])
 
 
-def run(rows, sport, test_season=None):
+def run(rows, sport, test_season=None, variant="all absences"):
     seasons = sorted({r["season"] for r in rows})
     if len(seasons) < 2:
         return {"sport": sport, "error": f"need two seasons, have {seasons}"}
@@ -248,7 +265,7 @@ def run(rows, sport, test_season=None):
     verdict = ("improves the held-out absence slice - run the projection backtest next"
                if ev.get("n") and ev["dmae"] < 0 and ev["p_better"] >= 0.95 else
                "no reliable improvement on the held-out slice - leave it off")
-    return {"sport": sport, "unit": cfg["unit"], "train_seasons": sorted({r["season"] for r in train}),
+    return {"sport": sport, "variant": variant, "unit": cfg["unit"], "train_seasons": sorted({r["season"] for r in train}),
             "test_season": test, **coef, "heldout": ev, "verdict": verdict, "cap": cfg["cap"],
             "ceiling": cfg["ceiling"], "best_case_note": "absences from box scores (who actually played)"}
 
@@ -260,7 +277,7 @@ def report(res) -> str:
     f = lambda v: "-" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.3f}"  # noqa: E731
     ci = lambda t: f"[{f(t[0])}, {f(t[1])}]" if t and t[0] is not None else "-"  # noqa: E731
     lines = [
-        f"### {res['sport'].upper()} - teammates out ({res['unit']})",
+        f"### {res['sport'].upper()} - teammates out ({res['unit']}, {res.get('variant', 'all absences')})",
         f"Train {res['train_seasons']}, held out {res['test_season']}. {res['best_case_note']}.",
         "",
         "| | raw fit | 95% CI | shrunk (used) |", "|---|---|---|---|",
@@ -287,7 +304,8 @@ def write(results, path=absence.COEFFS_PATH):
     for r in results:
         if "error" in r:
             continue
-        data[r["sport"]] = {
+        key = r["sport"] + ("_fresh" if r.get("variant") == "new absences" else "")
+        data[key] = {
             "alpha_same": round(r["alpha_same"], 4), "alpha_other": round(r["alpha_other"], 4),
             "gamma_sd": round(r["gamma_sd"], 4), "cap": r["cap"], "ceiling": r["ceiling"],
             "n_train": r["n_absence_rows"], "fitted_at": datetime.now(timezone.utc).date().isoformat(),
@@ -311,8 +329,12 @@ def main(argv=None):
     results = []
     try:
         for sport in args.sport or ["nba", "nfl"]:
-            rows = nba_rows(db) if sport == "nba" else nfl_rows(db)
-            results.append(run(rows, sport, args.test_season))
+            load = nba_rows if sport == "nba" else nfl_rows
+            results.append(run(load(db), sport, args.test_season, "all absences"))
+            # Measured 3 Nov 2026: "all absences" fit well on minutes but made
+            # NBA projections worse - most absences are ongoing, so recent
+            # form already has them. The new-absences-only fit is the follow-up.
+            results.append(run(load(db, fresh_only=True), sport, args.test_season, "new absences"))
     finally:
         db.close()
     text = "## Teammates-out model (item 27b)\n\n" + "\n".join(report(r) for r in results)

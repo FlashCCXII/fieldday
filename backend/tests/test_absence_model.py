@@ -138,6 +138,20 @@ check("fit data from the DB: the backup's game without the star is an absence ro
       (len(last), last[0]["x_same"] > 0 if last else None, round(last[0]["y"], 1) if last else None), (1, True, 10.0))
 check("NFL rows on an empty table: none, no crash", af.nfl_rows(db), [])
 
+# --- new absences only (the 3 Nov 2026 follow-up) ----------------------------------------------------
+# Star sits games 9, 10 and 11: by game 11 his absence is old news.
+db.query(PlayerGameStats).filter(PlayerGameStats.player_id == 10, PlayerGameStats.game_id.in_([109, 110])).delete()
+db.commit()
+from core.request_cache import clear as _clear  # noqa: E402
+_clear(db)
+_, who_all, _ = nba_absence.boost(db, 11, 1, as_of, as_of, absence.Coeffs(alpha_same=0.6, cap=1.5), fresh_only=False)
+_, who_new, _ = nba_absence.boost(db, 11, 1, as_of, as_of, absence.Coeffs(alpha_same=0.6, cap=1.5), fresh_only=True)
+check("an absence already 3 games old isn't 'new' - recent form has it", ([w["name"] for w in who_all], who_new),
+      (["Star Guard"], []))
+rows_all = [r for r in af.nba_rows(db) if r["game"][1] == 111 and r["player"] == 11]
+rows_new = [r for r in af.nba_rows(db, fresh_only=True) if r["game"][1] == 111 and r["player"] == 11]
+check("the fit's new-absences rows leave him out too", (rows_all[0]["x_same"] > 0, rows_new[0]["x_same"]), (True, 0.0))
+
 db.close()
 print(f"\n{'=' * 60}")
 for n, g, w in FAIL:

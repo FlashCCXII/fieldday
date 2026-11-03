@@ -803,10 +803,15 @@ NFL_REDISTRIBUTION_SWEEP = [
 
 # NBA teammates out (item 27b: basketball/absence.py). Judge on
 # --only-teammate-out. Absences come from the box score here (best case).
+# The baseline tracks NEW absences only, so the slice (and the paired
+# comparison) is "games where a rotation teammate just went out". "new" rows
+# boost only those (coefficients "nba_fresh"); the all-absences row is the
+# 3 Nov 2026 version, kept for comparison.
 NBA_ABSENCE_SWEEP = [
     ("off (live)", ProjectionConfig(track_absence=True)),
-    ("absence x0.5", ProjectionConfig(w_absence=0.5, track_absence=True)),
-    ("absence x1.0", ProjectionConfig(w_absence=1.0, track_absence=True)),
+    ("all absences x0.5", ProjectionConfig(w_absence=0.5, track_absence=True, absence_fresh_only=False)),
+    ("new absences x0.5", ProjectionConfig(w_absence=0.5, track_absence=True)),
+    ("new absences x1.0", ProjectionConfig(w_absence=1.0, track_absence=True)),
 ]
 
 NFL_ENVIRONMENT_SWEEP = [

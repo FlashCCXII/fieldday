@@ -572,6 +572,11 @@ class NFLProjectionConfig:
     w_redistribution: float = 0.0
     # "proportional" = v1 above; "learned" = v2, the pooled fit in
     # core/absence.py (item 27b). Either way w_redistribution scales it.
+    #
+    # v2 MEASURED 3 Nov 2026 and NOT shipped: the target fit itself didn't
+    # beat "no change" on the held-out season (alpha same position 0.17,
+    # everyone -0.19 -> 0; MAE 1.762 -> 1.767, P=0.22), and the projection
+    # backtest was noise (receiving yds dMAE -0.06/-0.12, P=0.67, n=52).
     redistribution_mode: str = "proportional"
     # Look up absent teammates even when not applying them - the backtest's
     # --only-teammate-out slice needs every config scored on the same games.

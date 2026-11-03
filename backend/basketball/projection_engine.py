@@ -198,7 +198,17 @@ class ProjectionConfig:
     # minutes (coefficients in core/absence_coeffs.json, identity until
     # fitted). Stays 0 until analysis/absence_fit.py and the backtest's
     # --redistribution-sweep --only-teammate-out show it helps on held-out games.
+    #
+    # MEASURED 3 Nov 2026 (every absence counted; alpha same 0.064, everyone
+    # 0.186; 1,300 teammate-out player-games, absences from box scores):
+    #   PTS  x0.5 dMAE +0.13, x1.0 +0.33; bias +0.53 -> +1.19 / +1.84  P=0.00
+    #   REB  x0.5 +0.02,  x1.0 +0.06; AST x0.5 +0.03, x1.0 +0.08     P=0.00
+    #   calibration worse everywhere. NOT shipped. The engine was already
+    #   +0.5 high on this slice: ongoing absences are in recent form, so the
+    #   boost double-counts. absence_fresh_only (new absences only) is the
+    #   follow-up being measured.
     w_absence: float = 0.0
+    absence_fresh_only: bool = True
     # Look up absences even when not applying them, so the backtest can score
     # every config on the same teammate-out games. Off live.
     track_absence: bool = False
@@ -385,7 +395,8 @@ def project_player_stat(
         from basketball import absence as nba_absence
         from core import clock
         raw_factor, absent, raw_sd = nba_absence.boost(
-            db, player_id, latest_team, as_of or clock.sports_today(), as_of)
+            db, player_id, latest_team, as_of or clock.sports_today(), as_of,
+            fresh_only=config.absence_fresh_only)
         absence_factor = 1 + config.w_absence * (raw_factor - 1)
         sd_mult = 1 + config.w_absence * (raw_sd - 1)
     if absent and absence_factor != 1.0:
