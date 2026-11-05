@@ -232,3 +232,25 @@ the **complete** slice.
   reported as underpowered and continues into 2027 (next judgement at 240).
 - **NFL phase B** (player types, team layer) waits on this.
 - **NBA phase C** (rate side) is independent and can proceed.
+
+**How it's built (fixed 5 Nov 2026, before any shadow data exists):**
+- **Freeze:** the first NFL snapshot run after deploy fits the tiered model on
+  every game played so far and stores it (`frozen:nfl_tiered`, with the time
+  it was frozen and the last game date it saw). It is never refitted. Only
+  games that kick off after that time are scored.
+- **Both projections from one engine call each:** the shadow stores "off" and
+  "tiered" from `project_nfl_player_stat`, identical except the tiered step,
+  with their sds. The projection users see is unchanged. Test A's row format,
+  trimming, metric, bootstrap and rule are reused as-is.
+- **Which snapshot:** the last live snapshot before kickoff per player, game
+  and market. A player is in the slice only if that last snapshot carries a
+  shadow (so a WR1 upgraded to active before kickoff takes his teammates out).
+  DNPs and unsettled games are excluded.
+- **Blind until due:** `nfl_shadow_report.py` (Model checks → nfl-shadow) shows
+  counts and the smallest detectable effect only, never the errors.
+  `--judge` (nfl-shadow-judge) refuses until the end of the 2026 regular
+  season AND 120 slice team-games (counted on receptions), whichever is later,
+  plus 2 days to settle. Stage 1 uses only team-games up to that point.
+- **Underpowered at stage 1** (MDE > 0.04): only the MDE is printed, nothing
+  else, and the test runs on to the 240th team-game. Stage 2 reports whatever
+  it finds, noting if it's still underpowered.

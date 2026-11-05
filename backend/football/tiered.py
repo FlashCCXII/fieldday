@@ -28,12 +28,15 @@ from typing import List, Optional, Tuple
 
 from sqlalchemy import desc, or_
 
+from contextvars import ContextVar
+
 from core.request_cache import session_memo
 
 WINDOW, MIN_PRIOR = 6, 3
 SHARE_TIERS = ("WR1", "WR2", "TE1", "RB1")
 CLIP = (0.5, 1.5)
 P_OUT = {"Out": 1.0, "Doubtful": 0.75}
+_SHADOW_EFFECTS: ContextVar = ContextVar("tiered_shadow_effects", default=None)
 
 
 def active(a) -> bool:
@@ -107,7 +110,11 @@ def multiplier(s: float, T0: float, absent: List[dict], role: str, eff: dict) ->
 
 
 def effects_for(season: Optional[int], backtest: bool) -> Optional[dict]:
-    """The coefficient set trained only on seasons before `season` (backtest), or the latest (live)."""
+    """The coefficient set trained only on seasons before `season` (backtest), or the latest (live).
+    Inside shadow() only: the frozen set (a context variable, so it never leaks to other requests)."""
+    override = _SHADOW_EFFECTS.get()
+    if override is not None:
+        return override
     from core import absence
     raw = absence._file().get("nfl_tiered") or {}
     if not backtest:
@@ -154,7 +161,7 @@ def _designations(db, ids, game, backtest: bool) -> dict:
     return st
 
 
-def boost(db, player_id: str, team_abbr: Optional[str], game, as_of=None) -> Tuple[float, List[dict], float]:
+def boost(db, player_id: str, team_abbr: Optional[str], game, as_of=None, effects=None) -> Tuple[float, List[dict], float]:
     """(targets multiplier, [{name, tier, phase, status}] of absent tier players, sd factor)."""
     if not team_abbr or game is None or game.season is None or game.week is None:
         return 1.0, [], 1.0
@@ -189,5 +196,85 @@ def boost(db, player_id: str, team_abbr: Optional[str], game, as_of=None) -> Tup
     if not played or T0 <= 0:
         return 1.0, absent, 1.0
     s = (sum(played) / len(played)) / T0
-    eff = effects_for(game.season, backtest)
+    eff = effects if effects is not None else effects_for(game.season, backtest)
     return multiplier(s, T0, absent, roles.get(str(player_id), "other"), eff), absent, 1.0
+
+
+
+
+# --- prospective shadow test (docs/ABSENCE-ANALYSIS-PLAN.md, pre-registered 5 Nov 2026) ---
+# The coefficients are FROZEN once: fitted on every game played so far the
+# first time a snapshot run needs them, stored in the database, never refitted.
+# Every live NFL snapshot in the slice then also records what the tiered model
+# WOULD have projected. Users only ever see the normal projection. Scored by
+# analysis/nfl_shadow_report.py, on games that kick off after the freeze.
+FROZEN_KEY = "frozen:nfl_tiered"
+SHADOW_MARKETS = {"RECEPTIONS": "receptions", "RECEIVING_YARDS": "receiving_yards", "TARGETS": "targets"}
+
+
+def frozen_effects(db, fit=None) -> Optional[dict]:
+    """The frozen set, fitting and storing it on first use. None if there's nothing to fit on."""
+    import json
+    from datetime import datetime, timezone
+    from hub.cache import HubCache
+    row = db.get(HubCache, FROZEN_KEY)
+    if row is not None:
+        return json.loads(row.payload)
+    payload = (fit or _fit_frozen)(db)
+    if not payload or not (payload.get("share") or payload.get("vol")):
+        return None
+    payload["fitted_at"] = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    db.merge(HubCache(key=FROZEN_KEY, payload=json.dumps(payload), computed_at=datetime.now(timezone.utc)))
+    db.commit()
+    return payload
+
+
+def _fit_frozen(db) -> dict:
+    from sqlalchemy import func
+    from analysis import nfl_absence_study as study
+    from football.models import NFLGame
+    team_games, pos = study.load(db)
+    team_rows, rec_rows = study.frame(team_games, pos)
+    if not rec_rows:
+        return {}
+    through = db.query(func.max(NFLGame.game_date)).filter(NFLGame.home_score.isnot(None)).scalar()
+    return {**study.latest_effects(team_rows, rec_rows),
+            "seasons": sorted({r["season"] for r in rec_rows}),
+            "games_through": through.isoformat() if through else None}
+
+
+def shadow(db, player_id: str, team_abbr: Optional[str], game_id: int, market: str, opponent_id: int,
+           is_home: bool, effects: Optional[dict]) -> Optional[dict]:
+    """
+    Off and tiered projections for one live NFL player-market, from the same
+    engine call with only the tiered step switched, or None outside the slice
+    (no WR1/WR2/TE1/RB1 teammate Out/Doubtful on the live report).
+    """
+    from dataclasses import replace
+    from football.models import NFLGame
+    from football.projection_engine import DEFAULT_CONFIG, project_nfl_player_stat
+    if market not in SHADOW_MARKETS or not effects:
+        return None
+    game = db.get(NFLGame, game_id)
+    if game is None:
+        return None
+    _, absent, _ = boost(db, str(player_id), team_abbr, game, as_of=None, effects=effects)
+    if not absent:
+        return None
+    col = SHADOW_MARKETS[market]
+    off = project_nfl_player_stat(db, str(player_id), opponent_id, col, bool(is_home), config=DEFAULT_CONFIG)
+    token = _SHADOW_EFFECTS.set(effects)
+    try:
+        on = project_nfl_player_stat(db, str(player_id), opponent_id, col, bool(is_home),
+                                     config=replace(DEFAULT_CONFIG, redistribution_mode="tiered", w_redistribution=1.0))
+    finally:
+        _SHADOW_EFFECTS.reset(token)
+    if not off or not on:
+        return None
+    return {"off": [round(off["projected"], 4), round(off["sd"], 4)],
+            "on": [round(on["projected"], 4), round(on["sd"], 4)],
+            "factor": on.get("redistribution_factor"), "recent_avg": off.get("recent_avg"),
+            "fitted_at": effects.get("fitted_at"),
+            "phase": "new" if any(a["phase"] == "new" for a in absent) else "ongoing",
+            "absent": [{"tier": a["tier"], "phase": a["phase"], "status": a["status"], "name": a["name"]}
+                       for a in absent]}

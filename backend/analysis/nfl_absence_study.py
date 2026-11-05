@@ -413,16 +413,24 @@ def report(res) -> str:
     return "\n".join(L) + "\n"
 
 
+def _ser(eff):
+    from football.tiered import key_share, key_vol
+    return {"share": {key_share(*k): round(v, 5) for k, v in eff["share"].items()},
+            "vol": {key_vol(*k): round(v, 4) for k, v in eff["vol"].items()}}
+
+
+def latest_effects(team_rows, rec_rows) -> dict:
+    """One set trained on everything given (the shadow test's frozen set)."""
+    return _ser(learn(team_rows, rec_rows))
+
+
 def effects_json(team_rows, rec_rows) -> dict:
     """
     Coefficients for the engine's "tiered" mode (football/tiered.py): one set
     per season S trained only on seasons before S (for backtests), plus
     "latest" trained on everything (live).
     """
-    from football.tiered import key_share, key_vol
-    def ser(eff):  # noqa: E306
-        return {"share": {key_share(*k): round(v, 5) for k, v in eff["share"].items()},
-                "vol": {key_vol(*k): round(v, 4) for k, v in eff["vol"].items()}}
+    ser = _ser
     seasons = sorted({r["season"] for r in rec_rows})
     by_season = {}
     for S in seasons[2:] + [seasons[-1] + 1] if seasons else []:

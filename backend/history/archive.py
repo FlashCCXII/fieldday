@@ -130,7 +130,7 @@ def _week_of(league, season, game_date):
 
 
 def _snapshot_row(db, *, game_meta, player, market, line_for, as_of=None, kind="live", run=None,
-                  model_version=None, now=None, league="nfl"):
+                  model_version=None, now=None, league="nfl", shadow_effects=None):
     proj = _project(db, league, player, market, as_of=as_of)
     if proj is None or (isinstance(proj, dict) and proj.get("error")):
         return None
@@ -144,6 +144,22 @@ def _snapshot_row(db, *, game_meta, player, market, line_for, as_of=None, kind="
     if p_over is None:
         priced = _project(db, league, player, market, line, "OVER", as_of=as_of)
         p_over = _field(priced, "likelihood", "percentage")
+    adjustments = _adjustments(proj)
+    if shadow_effects and league == "nfl" and as_of is None:
+        # Prospective shadow test (docs/ABSENCE-ANALYSIS-PLAN.md): what the
+        # frozen tiered model would have said. Stored, never shown.
+        from sqlalchemy.exc import DBAPIError
+        from football import tiered
+        try:
+            sh = tiered.shadow(db, str(player["id"]), player.get("team_abbr"), game_meta.get("game_id"), market,
+                               player["opponent_id"], player["is_home"], shadow_effects)
+        except DBAPIError:
+            raise                         # the caller rolls back and skips this market, as for any DB error
+        except Exception as exc:  # noqa: BLE001 - the shadow never blocks a snapshot
+            print(f"  shadow skipped for {player.get('name')} {market} ({type(exc).__name__}: {exc})")
+            sh = None
+        if sh:
+            adjustments = {**(adjustments or {}), "shadow_tiered": sh}
     return ProjectionSnapshot(
         league=league, **game_meta,
         player_id=str(player["id"]), player_name=player.get("name"), position=player.get("position"),
@@ -156,13 +172,22 @@ def _snapshot_row(db, *, game_meta, player, market, line_for, as_of=None, kind="
         p_over=float(p_over) if p_over is not None else None,
         p_under=round(100 - float(p_over), 1) if p_over is not None else None,
         consistency=_field(proj, "consistency", "level"),
-        adjustments=_adjustments(proj), model_version=model_version,
+        adjustments=adjustments, model_version=model_version,
         generated_at=now or _utcnow(), kind=kind, run=run,
     )
 
 
+def _shadow_key(s: ProjectionSnapshot):
+    """A new slice designation or a different shadow projection is a change worth a row."""
+    sh = (s.adjustments or {}).get("shadow_tiered")
+    if not sh:
+        return None
+    return round(sh["on"][0], 2), tuple(sorted((a["tier"], a["status"] or "") for a in sh.get("absent", [])))
+
+
 def _same(a: ProjectionSnapshot, b: ProjectionSnapshot) -> bool:
     return (a.model_version == b.model_version and a.line == b.line
+            and _shadow_key(a) == _shadow_key(b)
             and bool(a.top_pick) == bool(b.top_pick)
             and round(a.projected, 1) == round(b.projected, 1)
             and abs((a.p_over or 0) - (b.p_over or 0)) < 0.5)
@@ -227,6 +252,15 @@ def snapshot_upcoming(db: Session, days: int = 8, now: Optional[datetime] = None
         log(f"  top picks unavailable for flags: {type(exc).__name__}: {exc}")
         featured = set()
 
+    shadow_effects = None
+    if league == "nfl":
+        try:
+            from football import tiered
+            shadow_effects = tiered.frozen_effects(db)
+        except Exception as exc:  # noqa: BLE001 - the shadow test never blocks the archive
+            db.rollback()
+            log(f"  shadow test off this run: {type(exc).__name__}: {exc}")
+
     written = skipped = games = 0
     for m in main.get_schedule(league=league, days=days, db=db):
         if m.home_score is not None or clock.has_started(m.start_at, now.replace(tzinfo=timezone.utc)):
@@ -262,7 +296,8 @@ def snapshot_upcoming(db: Session, days: int = 8, now: Optional[datetime] = None
             for market in wanted:
                 try:
                     row = _snapshot_row(db, game_meta=meta, player=player, market=market, line_for=line_for,
-                                        run=this_run, model_version=version, now=now, league=league)
+                                        run=this_run, model_version=version, now=now, league=league,
+                                        shadow_effects=shadow_effects)
                 except Exception as exc:  # noqa: BLE001 - one bad market never stops the run
                     db.rollback()
                     log(f"  {p.name} {market}: {type(exc).__name__}: {exc}")
