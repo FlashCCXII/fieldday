@@ -649,6 +649,32 @@ NFL_INJURY_COLUMNS = {
 }
 
 
+def _team_kickoffs(games_df, date_col):
+    """{(season, week, team): kickoff (UTC)} from gameday + gametime, US Eastern.
+    No time on file -> midnight Eastern that day (the conservative end)."""
+    import pandas as pd
+    out = {}
+    has_time = "gametime" in games_df.columns
+    for row in games_df.itertuples(index=False):
+        day = getattr(row, date_col, None)
+        if day is None or (isinstance(day, float) and pd.isna(day)):
+            continue
+        t = getattr(row, "gametime", None) if has_time else None
+        try:
+            stamp = pd.Timestamp(day)
+            if stamp.tzinfo is not None:
+                kick = stamp.tz_convert("UTC")
+            elif isinstance(t, str) and ":" in t:
+                kick = pd.Timestamp(f"{stamp.date()} {t}").tz_localize("America/New_York").tz_convert("UTC")
+            else:
+                kick = pd.Timestamp(stamp.date()).tz_localize("America/New_York").tz_convert("UTC")
+        except (ValueError, TypeError):
+            continue
+        for team in (row.home_team, row.away_team):
+            out[(int(row.season), int(row.week), TEAM_ABBR_MAP.get(team, team))] = kick
+    return out
+
+
 def _injury_as_of_safe(injuries_df, games_df):
     """
     Mark rows a BACKTEST may use, and rows it may not.
@@ -665,6 +691,15 @@ def _injury_as_of_safe(injuries_df, games_df):
       * modified strictly before kickoff  -> safe
       * modified at or after kickoff      -> NOT safe
       * modified unknown (25.8% of rows)  -> NOT safe
+
+    KICKOFF = THE TEAM'S OWN GAME, date AND time (US Eastern), fixed 5 Nov
+    2026. The first version took one kickoff per (season, week) - the week's
+    first game DATE at midnight UTC, usually a Thursday - so Friday's final
+    report (where Out/Doubtful are set for Sunday games) was almost always
+    "after kickoff". Only ~5% of real absences had a usable pre-game
+    designation in any backtest (docs/ABSENCE-ANALYSIS-PLAN.md, test A).
+    When the schedule has no team columns, the old per-week rule remains, with
+    the EARLIEST game of the week.
 
     Treating NULL as safe would be the convenient choice and would quietly
     readmit the whole risk on a quarter of the data. The live app does not use
@@ -694,15 +729,21 @@ def _injury_as_of_safe(injuries_df, games_df):
         print("     Every row is marked backtest-unsafe.")
         return pd.Series(False, index=injuries_df.index)
 
-    kickoff = (games_df[["season", "week", date_col]]
-               .dropna()
-               .drop_duplicates(subset=["season", "week"])
-               .assign(**{date_col: lambda d: pd.to_datetime(
-                   d[date_col], utc=True, errors="coerce")})
-               .set_index(["season", "week"])[date_col])
-
-    keys = list(zip(injuries_df["season"], injuries_df["week"]))
-    kicks = pd.Series([kickoff.get(k) for k in keys], index=injuries_df.index)
+    team_kick = None
+    if "team" in injuries_df.columns and {"home_team", "away_team"} <= set(games_df.columns):
+        team_kick = _team_kickoffs(games_df, date_col)
+    if team_kick:
+        norm = lambda t: TEAM_ABBR_MAP.get(t, t)  # noqa: E731
+        keys = list(zip(injuries_df["season"], injuries_df["week"], injuries_df["team"].map(norm)))
+        kicks = pd.Series([team_kick.get(k) for k in keys], index=injuries_df.index)
+    else:
+        kickoff = (games_df[["season", "week", date_col]]
+                   .dropna()
+                   .assign(**{date_col: lambda d: pd.to_datetime(
+                       d[date_col], utc=True, errors="coerce")})
+                   .groupby(["season", "week"])[date_col].min())
+        keys = list(zip(injuries_df["season"], injuries_df["week"]))
+        kicks = pd.Series([kickoff.get(k) for k in keys], index=injuries_df.index)
     modified = pd.to_datetime(injuries_df["date_modified"], utc=True,
                               errors="coerce")
 
@@ -773,8 +814,13 @@ def load_injuries(years, games_df, upsert=False):
     # the same player-week as the week progresses; the LAST is the final
     # pre-game word, which is the one a projection should see. as_of_safe
     # rides along with whichever row survives.
+    # The LAST row modified before kickoff wins when there is one; otherwise the
+    # last row. A post-kickoff edit ("left with a hamstring injury") is an
+    # outcome - for a game being projected it can't exist yet, and for a past
+    # game it must not replace the pre-game word a backtest needs.
     if "date_modified" in df.columns:
-        df = df.sort_values("date_modified", na_position="first")
+        df = df.assign(_pre=df["as_of_safe"].astype(bool)).sort_values(["_pre", "date_modified"], na_position="first")
+        df = df.drop(columns="_pre")
     df = df.drop_duplicates(subset=["player_id", "season", "week"], keep="last")
 
     df = df.dropna(subset=["player_id", "season", "week"])
@@ -880,9 +926,44 @@ def seed_injuries_only():
     """
     ensure_schema()
     schedule = load_full_schedule()
-    return load_injuries([NFL_CURRENT_SEASON],
-                         schedule[schedule["season"] == NFL_CURRENT_SEASON],
-                         upsert=True)
+    years = [NFL_CURRENT_SEASON]
+    if not _injury_history_refreshed():
+        # One time, after the kickoff fix (5 Nov 2026): recompute every
+        # season's backtest-safety flag. Small files; then back to one season.
+        years = list(range(NFL_CURRENT_SEASON - 5, NFL_CURRENT_SEASON + 1))
+        print(f"  one-time injury history refresh for the per-team kickoff fix: {years}")
+    n = load_injuries(years, schedule[schedule["season"].isin(years)], upsert=True)
+    if len(years) > 1:
+        _mark_injury_history_refreshed()
+    return n
+
+
+INJURY_SAFETY_MARKER = "marker:nfl_injury_safety_v2"
+
+
+def _injury_history_refreshed() -> bool:
+    try:
+        from hub.cache import HubCache
+        from database.db_updater import SessionLocal
+        db = SessionLocal()
+        try:
+            return db.get(HubCache, INJURY_SAFETY_MARKER) is not None
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 - no marker table: do the refresh
+        return False
+
+
+def _mark_injury_history_refreshed():
+    from datetime import datetime as _dt, timezone as _tz
+    from hub.cache import HubCache
+    from database.db_updater import SessionLocal
+    db = SessionLocal()
+    try:
+        db.merge(HubCache(key=INJURY_SAFETY_MARKER, payload="{}", computed_at=_dt.now(_tz.utc)))
+        db.commit()
+    finally:
+        db.close()
 
 
 def process_and_load_data(weekly_df, schedules_df, pbp_df, teams_df, is_update=False, upsert=False):

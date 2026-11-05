@@ -269,6 +269,39 @@ same = S.diff_designations(S._current_designations(fri_rows), fri_rows)
 check("an unchanged report reports no changes (so a quiet run reads as quiet)", same, [])
 
 
+
+# ---------------------------------------------------------------------------
+# 7. Per-team kickoff, date AND time (fixed 5 Nov 2026)
+# ---------------------------------------------------------------------------
+# The old rule used ONE kickoff per week - the week's first game date at
+# midnight UTC (a Thursday) - so Friday's final report for Sunday games was
+# "after kickoff" and ~95% of real designations were unusable in backtests.
+print("7. per-team kickoff")
+with engine.begin() as c:
+    c.execute(text("DELETE FROM nfl_injuries"))
+SCHED = pd.DataFrame([
+    {"season": 2024, "week": 5, "gameday": "2024-10-03", "gametime": "20:15", "home_team": "ATL", "away_team": "TB"},
+    {"season": 2024, "week": 5, "gameday": "2024-10-06", "gametime": "13:00", "home_team": "CIN", "away_team": "BAL"},
+    {"season": 2024, "week": 5, "gameday": "2024-10-06", "gametime": "16:25", "home_team": "SF", "away_team": "LA"},
+])
+fri = datetime(2024, 10, 4, 20, 0, tzinfo=timezone.utc)          # Friday's final report
+sun_late = datetime(2024, 10, 6, 21, 0, tzinfo=timezone.utc)     # after a 1pm ET kickoff
+frame = pd.DataFrame([
+    {**row("sun", 2024, "Out", fri), "week": 5, "team": "CIN"},
+    {**row("thu", 2024, "Out", fri), "week": 5, "team": "ATL"},
+    {**row("ram", 2024, "Doubtful", fri), "week": 5, "team": "LA"},     # "LA" in both feeds, mapped alike
+    {**row("edit", 2024, "Out", fri), "week": 5, "team": "BAL"},
+    {**row("edit", 2024, "Questionable", sun_late), "week": 5, "team": "BAL"},
+])
+_fake.import_injuries = lambda _y: frame
+S.load_injuries([2024], SCHED)
+flags = dict(q("SELECT player_id, as_of_safe FROM nfl_injuries"))
+check("Friday's report for a Sunday game is pre-game", bool(flags["sun"]), True)
+check("the same Friday report for a Thursday game is not", bool(flags["thu"]), False)
+check("team codes normalised on both sides (LA -> LAR)", bool(flags["ram"]), True)
+check("a post-kickoff edit doesn't replace the pre-game word",
+      (q("SELECT report_status FROM nfl_injuries WHERE player_id='edit'")[0][0], bool(flags["edit"])), ("Out", True))
+
 print(f"\n{'=' * 60}")
 for name, got, want in FAIL:
     print(f"FAIL  {name}\n        got {got!r}, want {want!r}")
