@@ -10,6 +10,11 @@ name: Model checks
 #                     x1.0 (analysis/backtest.py --redistribution-sweep
 #                     --only-teammate-out). ~30-45 minutes of Actions time.
 #
+#   nfl-study         the pre-registered NFL study (docs/ABSENCE-ANALYSIS-PLAN.md):
+#                     event counts, power, team volume, neutral-script pass
+#                     rate (play-by-play), replacements, two variants scored
+#                     walk-forward. ~10-15 minutes.
+#
 # Pick "both" to backtest with the fit from the same run - "absence-backtest"
 # alone uses whatever coefficients are committed (none yet = no change).
 #
@@ -25,7 +30,7 @@ on:
         description: "Which check"
         type: choice
         default: absence-fit
-        options: [absence-fit, absence-backtest, both]
+        options: [absence-fit, absence-backtest, both, nfl-study]
 
 concurrency:
   group: model-checks
@@ -83,3 +88,7 @@ jobs:
               --sample spread --games 3000 --redistribution-sweep --only-teammate-out
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: NFL teammates-out study (fixed plan)
+        if: inputs.check == 'nfl-study'
+        run: python analysis/nfl_absence_study.py

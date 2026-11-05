@@ -41,7 +41,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import absence  # noqa: E402
 
-BOOTSTRAP = 400
+BOOTSTRAP = 2000
+# Smallest improvement in the opportunity unit worth having; a test whose
+# minimum detectable effect is bigger than this was too weak to judge.
+UNDERPOWERED = {"nba": 0.5, "nfl": 0.5}
 SPORTS = {
     # window, min games in window to count as rotation, rotation threshold, unit
     "nba": {"window": 10, "min_games": 3, "rotation": 12.0, "unit": "minutes", "min_base": 4.0, "ceiling": 40.0, "cap": 1.5},
@@ -228,14 +231,27 @@ def evaluate(rows, coef, cap, ceiling=None, seed=1):
         e1.append(abs(r["actual"] - pred))
         b0.append(r["base"] - r["actual"])
         b1.append(pred - r["actual"])
-    diffs = [b - a for a, b in zip(e0, e1)]
+    # Resample TEAM-GAMES, not rows: players in one game aren't independent,
+    # and a row bootstrap overstates certainty (the 3 Nov "P = 1.00" did).
+    by = defaultdict(list)
+    for r, a, b in zip(slice_, e0, e1):
+        by[(r["team"], r["game"])].append(a - b)          # improvement: + = better
+    clusters = list(by.values())
     rng = random.Random(seed)
-    better = 0
-    for _ in range(BOOTSTRAP):
-        s = [diffs[rng.randrange(len(diffs))] for _ in diffs]
-        better += sum(s) < 0
-    return {"n": len(slice_), "mae_before": _mean(e0), "mae_after": _mean(e1), "dmae": _mean(e1) - _mean(e0),
-            "bias_before": _mean(b0), "bias_after": _mean(b1), "p_better": better / BOOTSTRAP}
+    boots = []
+    for _ in range(BOOTSTRAP if len(clusters) > 1 else 0):
+        tot = cnt = 0.0
+        for _ in clusters:
+            c_ = clusters[rng.randrange(len(clusters))]
+            tot += sum(c_)
+            cnt += len(c_)
+        boots.append(tot / cnt)
+    se = _sd(boots) if len(boots) > 1 else float("nan")
+    return {"n": len(slice_), "clusters": len(clusters), "mae_before": _mean(e0), "mae_after": _mean(e1),
+            "dmae": _mean(e1) - _mean(e0), "bias_before": _mean(b0), "bias_after": _mean(b1),
+            "gain_ci": (_ci(boots) if boots else (None, None)),
+            "gain_lower": (sorted(boots)[int(0.025 * (len(boots) - 1))] if boots else None),
+            "mde": 2.8 * se, "p_better": (sum(b > 0 for b in boots) / len(boots)) if boots else None}
 
 
 def _mean(v):
@@ -262,9 +278,18 @@ def run(rows, sport, test_season=None, variant="all absences"):
     cfg = SPORTS[sport]
     coef = fit(train)
     ev = evaluate(held, coef, cfg["cap"], cfg["ceiling"])
-    verdict = ("improves the held-out absence slice - run the projection backtest next"
-               if ev.get("n") and ev["dmae"] < 0 and ev["p_better"] >= 0.95 else
-               "no reliable improvement on the held-out slice - leave it off")
+    # docs/ABSENCE-ANALYSIS-PLAN.md: pass only if the cluster-bootstrap lower
+    # bound of the improvement is above 0; say "underpowered" when the test
+    # couldn't have seen a meaningful effect, rather than "no effect".
+    if not ev.get("n"):
+        verdict = "no absence events in the held-out season"
+    elif ev.get("gain_lower") is not None and ev["gain_lower"] > 0:
+        verdict = "improves the held-out absence slice - run the projection backtest next"
+    elif ev.get("mde", 0) > UNDERPOWERED[sport]:
+        verdict = (f"underpowered - the test could only detect a {ev['mde']:.2f}-{cfg['unit']} improvement; "
+                   "no conclusion either way")
+    else:
+        verdict = "no reliable improvement on the held-out slice - leave it off"
     return {"sport": sport, "variant": variant, "unit": cfg["unit"], "train_seasons": sorted({r["season"] for r in train}),
             "test_season": test, **coef, "heldout": ev, "verdict": verdict, "cap": cfg["cap"],
             "ceiling": cfg["ceiling"], "best_case_note": "absences from box scores (who actually played)"}
@@ -287,8 +312,10 @@ def report(res) -> str:
         "",
         f"Rows: {res['n_rows']:,} ({res['n_absence_rows']:,} with a rotation teammate out).",
         "",
-        f"Held-out absence slice, n={h.get('n', 0):,}: MAE {f(h.get('mae_before'))} -> {f(h.get('mae_after'))} "
-        f"(d {f(h.get('dmae'))}, P(better) {f(h.get('p_better'))}); bias {f(h.get('bias_before'))} -> {f(h.get('bias_after'))}.",
+        f"Held-out absence slice, n={h.get('n', 0):,} rows in {h.get('clusters', 0):,} team-games: "
+        f"MAE {f(h.get('mae_before'))} -> {f(h.get('mae_after'))}; improvement {f(-h['dmae'] if h.get('dmae') is not None else None)} "
+        f"(95% CI {ci(h.get('gain_ci'))}, team-game bootstrap; smallest detectable {f(h.get('mde'))}); "
+        f"bias {f(h.get('bias_before'))} -> {f(h.get('bias_after'))}.",
         "",
         f"**Verdict:** {res['verdict']}.",
     ]
