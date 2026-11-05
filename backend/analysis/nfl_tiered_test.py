@@ -62,11 +62,69 @@ def collect(db, samples, project=None, scored_seasons=None):
             out[market].append({"cluster": (team, game.id), "phase": ph, "actual": float(getattr(stat_row, col, 0) or 0),
                                 "off": (r0["projected"], r0["sd"]), "on": (r1["projected"], r1["sd"])})
     # Same rule as analysis/backtest.py: drop projections too small to say anything.
+    return _trim(out)
+
+
+def _trim(out):
     for market, rows in out.items():
         if rows:
             med = sorted(r["off"][0] for r in rows)[len(rows) // 2]
             out[market] = [r for r in rows if r["off"][0] >= med * MIN_PROJECTION]
     return out
+
+
+def collect_all(db, seasons, project=None, log=print):
+    """
+    The COMPLETE slice (pre-committed 5 Nov 2026): every pass catcher in every
+    team-game of the scored seasons where a WR1/WR2/TE1/RB1 is designated Out
+    or Doubtful before the game. Also counts coverage: of the team-games where
+    a tier player actually missed the game (box score), how many had a
+    pre-game designation.
+    -> ({market: [row]}, {"box_absences", "designated"})
+    """
+    from football import tiered
+    from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats as S, NFLTeam
+    from football.projection_engine import project_nfl_player_stat
+    project = project or project_nfl_player_stat
+    off, on = configs()
+    ids = dict(db.query(NFLTeam.team_abbr, NFLTeam.id))
+    pos = dict(db.query(NFLPlayer.id, NFLPlayer.position))
+    games = (db.query(NFLGame).filter(NFLGame.season.in_([int(x) for x in seasons]), NFLGame.home_score.isnot(None))
+             .order_by(NFLGame.game_date).all())
+    out = defaultdict(list)
+    coverage = {"box_absences": 0, "designated": 0}
+    for n, game in enumerate(games, 1):
+        if n % 100 == 0:
+            log(f"  {n}/{len(games)} games, {sum(len(v) for v in out.values())} rows")
+        for team, opp, is_home in ((game.home_team_abbr, game.away_team_abbr, True),
+                                   (game.away_team_abbr, game.home_team_abbr, False)):
+            prior = tiered.team_window(db, team, game.season, game.week)
+            if len(prior) < tiered.MIN_PRIOR:
+                continue
+            rows = db.query(S).filter(S.game_id == game.id, S.team_abbr == team).all()
+            played = {r.player_id for r in rows if tiered.active({"tgt": r.targets, "rush": r.rushing_attempts,
+                                                                  "pass": r.pass_attempts, "snaps": r.offense_snaps})}
+            tiers, _ = tiered.tiers_and_roles(prior, pos)
+            missed = any(tiers.get(t) and tiers[t] not in played for t in tiered.SHARE_TIERS)
+            _, absent, _ = tiered.boost(db, "__nobody__", team, game, as_of=game.game_date)
+            coverage["box_absences"] += missed
+            coverage["designated"] += bool(missed and absent)
+            if not absent:
+                continue
+            ph = "new" if any(a["phase"] == "new" for a in absent) else "ongoing"
+            for r in rows:
+                if pos.get(r.player_id) not in ("WR", "TE", "RB", "FB") or r.player_id in {a["player_id"] for a in absent}:
+                    continue
+                for market, col in MARKETS:
+                    r0 = project(db, r.player_id, ids.get(opp), col, is_home, as_of=game.game_date, config=off)
+                    if r0 is None or r0["recent_avg"] <= 0:
+                        continue
+                    r1 = project(db, r.player_id, ids.get(opp), col, is_home, as_of=game.game_date, config=on)
+                    if r1 is None:
+                        continue
+                    out[market].append({"cluster": (team, game.id), "phase": ph, "actual": float(getattr(r, col, 0) or 0),
+                                        "off": (r0["projected"], r0["sd"]), "on": (r1["projected"], r1["sd"])})
+    return _trim(out), coverage
 
 
 def cal_error(rows, which):
@@ -109,6 +167,7 @@ def evaluate(rows, seed=0):
             "bias_off": sum(r["off"][0] - r["actual"] for r in rows) / len(rows),
             "bias_on": sum(r["on"][0] - r["actual"] for r in rows) / len(rows),
             "gain": sum(gains) / len(gains), "lo95": boots[int(0.025 * (BOOT - 1))], "hi95": boots[int(0.975 * (BOOT - 1))],
+            "mde": 2.8 * (sum((b - sum(boots) / len(boots)) ** 2 for b in boots) / max(1, len(boots) - 1)) ** 0.5,
             "cal_off": cal_error(rows, "off"), "cal_on": cal_error(rows, "on")}
 
 
@@ -122,20 +181,22 @@ def decide(res):
     return "fails (improvement not reliably above 0) - stays off"
 
 
-def report(results, seasons) -> str:
+def report(results, seasons, coverage=None) -> str:
     f = lambda v, d=3: "-" if v is None else f"{v:.{d}f}"  # noqa: E731
     L = ["## NFL phase 2 test A - tiered share x volume in the engine (docs/ABSENCE-ANALYSIS-PLAN.md)",
-         f"Pre-game designations. Seasons scored (coefficients from earlier seasons only): {seasons}.", "",
-         "| market | absence game | rows | team-games | MAE off -> on | improvement | 95% CI | bias off -> on | calErr off -> on | decision |",
-         "|---|---|---|---|---|---|---|---|---|---|"]
+         f"Pre-game designations. Seasons scored (coefficients from earlier seasons only): {seasons}.",
+         (f"Complete slice. Coverage: {coverage['designated']:,} of {coverage['box_absences']:,} team-games where a tier player "
+          f"missed the game had a pre-game Out/Doubtful designation." if coverage else "Random sample of player-games."), "",
+         "| market | absence game | rows | team-games | MAE off -> on | improvement | 95% CI | smallest detectable | bias off -> on | calErr off -> on | decision |",
+         "|---|---|---|---|---|---|---|---|---|---|---|"]
     for market, by_phase in results.items():
         for ph, r in by_phase.items():
             if not r.get("n"):
-                L.append(f"| {market} | {ph} | 0 | | | | | | | |")
+                L.append(f"| {market} | {ph} | 0 | | | | | | | | |")
                 continue
             primary = market == "RECEPTIONS" and ph == "all"
             L.append(f"| {market} | {ph} | {r['n']:,} | {r['clusters']:,} | {f(r['mae_off'])} -> {f(r['mae_on'])} | "
-                     f"{f(r['gain'], 4)} | [{f(r['lo95'], 4)}, {f(r['hi95'], 4)}] | {f(r['bias_off'], 2)} -> {f(r['bias_on'], 2)} | "
+                     f"{f(r['gain'], 4)} | [{f(r['lo95'], 4)}, {f(r['hi95'], 4)}] | {f(r.get('mde'), 3)} | {f(r['bias_off'], 2)} -> {f(r['bias_on'], 2)} | "
                      f"{f(r['cal_off'], 2)} -> {f(r['cal_on'], 2)} | {decide(r) if primary else '(secondary)'} |")
     return "\n".join(L) + "\n"
 
@@ -144,6 +205,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--games", type=int, default=12000, help="player-games to draw (spread across seasons)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--all", action="store_true", dest="complete",
+                    help="the complete slice (pre-committed final run of test A) instead of a random sample")
     args = ap.parse_args(argv)
     from analysis.backtest import collect_nfl_samples
     from core import absence
@@ -153,15 +216,22 @@ def main(argv=None):
         print("No nfl_tiered coefficients - run analysis/nfl_absence_study.py --write first.")
         return 1
     db = SessionLocal()
+    coverage = None
     try:
-        samples = collect_nfl_samples(db, args.games, mode="spread", seed=args.seed)
-        rows = collect(db, samples, scored_seasons=set(by_season))
+        if args.complete:
+            from core import clock
+            this = clock.sports_today().year
+            seasons = [s for s in by_season if int(s) <= this]
+            rows, coverage = collect_all(db, seasons)
+        else:
+            samples = collect_nfl_samples(db, args.games, mode="spread", seed=args.seed)
+            rows = collect(db, samples, scored_seasons=set(by_season))
     finally:
         db.close()
     results = {m: {"all": evaluate(rows.get(m, [])),
                    "game 1": evaluate([r for r in rows.get(m, []) if r["phase"] == "new"]),
                    "game 2+": evaluate([r for r in rows.get(m, []) if r["phase"] == "ongoing"])} for m, _ in MARKETS}
-    text = report(results, sorted(by_season))
+    text = report(results, sorted(by_season), coverage)
     print(text)
     summary = os.getenv("GITHUB_STEP_SUMMARY")
     if summary:

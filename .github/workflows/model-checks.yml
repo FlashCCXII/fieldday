@@ -17,7 +17,8 @@ name: Model checks
 #
 #   nfl-tiered-test   phase 2 test A: fits the per-season tiered coefficients,
 #                     then scores the tiered model inside the real engine on
-#                     pre-game designations (analysis/nfl_tiered_test.py).
+#                     pre-game designations on the COMPLETE slice
+#                     (analysis/nfl_tiered_test.py --all; final run of test A).
 #                     ~25-35 minutes.
 #
 # Pick "both" to backtest with the fit from the same run - "absence-backtest"
@@ -106,7 +107,7 @@ jobs:
 
       - name: Phase 2 test A - tiered model in the engine
         if: inputs.check == 'nfl-tiered-test'
-        run: python analysis/nfl_tiered_test.py --games 12000
+        run: python analysis/nfl_tiered_test.py --all
 
       - name: Attach tiered coefficients
         if: inputs.check == 'nfl-tiered-test'

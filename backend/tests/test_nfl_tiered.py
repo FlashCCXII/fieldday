@@ -103,6 +103,18 @@ check("harness: slice rows per market, cluster by team-game", (len(rows["RECEPTI
       (2, ("CIN", 99)))
 check("harness: seasons without earlier-trained coefficients are skipped",
       tt.collect(db, [(Row("WR2"), game, 2)], scored_seasons={"2025"}), {})
+# Play game 99 (WR1 sits, as designated) and run the complete-slice mode.
+game.home_score, game.away_score = 21, 17
+for pid, tg in (("WR2", 8), ("TE1", 5), ("RB1", 2)):
+    db.add(NFLPlayerGameStats(player_id=pid, game_id=99, team_abbr="CIN", targets=tg, receptions=tg * 0.6,
+                              receiving_yards=tg * 8, rushing_attempts=15 if pid == "RB1" else 0, offense_snaps=50))
+db.commit()
+from core.request_cache import clear as _clear  # noqa: E402
+_clear(db)
+full, cov = tt.collect_all(db, ["2026"], log=lambda *_: None)
+check("complete slice: the pass catchers of the designated team-game, never the absent WR1",
+      (sorted({r["cluster"] for r in full["RECEPTIONS"]}), len(full["RECEPTIONS"])), ([("CIN", 99)], 3))
+check("coverage: the box-score absence had a pre-game designation", cov, {"box_absences": 1, "designated": 1})
 res = tt.evaluate(rows["RECEPTIONS"])
 check("evaluation reports CI, calibration and a decision", all(k in res for k in ("lo95", "hi95", "cal_off", "cal_on")), True)
 check("a gain whose interval reaches 0 does not pass",
