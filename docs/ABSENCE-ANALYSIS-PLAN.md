@@ -342,3 +342,91 @@ Notes, not results:
   projection: who the boost gave minutes to vs who actually got them, or
   double counting with the engine's recent-form weighting. That's a lead for
   the new plan, not a finding.
+
+## NBA phase D: where the boost's extra points go (pre-registered 5 Nov 2026, before any run)
+
+Written after phase C and before looking at any new data. Nothing has been
+run for D.
+
+**What's known.**
+- The minutes fit improved held-out minutes (new absences: 0.24, CI 0.09 to 0.42).
+- The boost then made PTS projections worse, with bias up from 0.01 to 0.39
+  (×0.5) and 0.78 (×1.0).
+- Phase C says per-minute production doesn't fall.
+- So the extra points the boost adds don't show up, and the minutes side is the
+  suspect.
+
+**How the engine and the boost fit together (from the code):**
+- The engine projects minutes as a recency-weighted mean of the player's own
+  recent games, with his lowest game dropped. It multiplies that by a
+  per-minute rate, then applies the opponent, location and defence steps.
+- The boost computes f = (base + gain) ÷ base. Here, base is a plain mean of
+  his minutes over the team's last 10 games, which is a different reference.
+  It then multiplies the whole projection by f.
+
+**Hypotheses (one run tests all three; none is assumed):**
+- H1, reference mismatch: the gain is sized against the plain mean but lands
+  on the engine's minutes.
+- H2, the baseline already contains absences: in phase C, 6,075 team-games
+  had a new absence and only 1,336 had a full roster. Full-roster games ran
+  1.6 minutes below the window. Recent games already carry a typical amount of
+  absence, so a boost with no matching cut is one-sided.
+- H3, wrong recipients: the predicted gain isn't on the players who actually
+  get the minutes.
+
+**Data.**
+- Regular-season games from 2023-24 to the snapshot date. Team-games and
+  scored players are defined exactly as in phase C (new absence vs full
+  roster).
+- The engine runs at its live settings (off), as of the game date. Absences
+  come from box scores (best case).
+- f is the boost's raw factor at ×1.0. P0 = off projection, P1 = P0 × f,
+  Mproj = engine minutes, base = the boost's base. Y = actual stat,
+  Ma = actual minutes.
+- **Runtime rule (decided now):** if the full run takes over 30 minutes on
+  the snapshot, it uses a random half of team-games (seed 0), and says so in
+  the output.
+
+**Measures (PTS primary; REB, AST secondary):**
+1. **Pass-through β:** fit Y − P0 = a + β × (P1 − P0) on new-absence
+   player-games. β is the share of the boost's added points that actually show
+   up. 1 = right size, 0 = none.
+2. **Minutes pass-through β_min:** fit Ma − Mproj = a + β_min × Mproj × (f − 1)
+   (tests H3, and H1 through the reference).
+3. **Bias by roster state:** mean Y − P0 and mean Ma − Mproj in absence vs
+   full-roster games, and their difference (tests H2).
+4. **Reference check:** mean Mproj ÷ base in absence games (tests H1).
+   Descriptive only.
+
+**Uncertainty.** 2,000 resamples of team-games, with absence and control
+resampled separately for measure 3. 95% CIs. MDE = 2.8 × SE. The power bar is
+an MDE of at most 0.3 for β and β_min, and at most 0.15 PTS (0.5 minutes) for
+measure 3.
+
+**What each outcome leads to (fixed now):**
+- **PTS β lower bound > 0:** the boost carries a real signal at the wrong size.
+  The candidate is "calibrated": the engine's w_absence = β (the linear form is
+  exactly the engine's 1 + w × (f − 1)), fitted on all data up to the freeze.
+  It goes to the NBA shadow test (phase D2). Nothing ships from D itself.
+- **PTS β interval includes 0, powered:** the off engine already reflects new
+  absences on average, so the boost is closed. If measure 3 shows full-roster
+  games over-projected (upper bound < 0 on both PTS and minutes), that's the
+  lead for a separate "full roster" plan, not built here.
+- **PTS β upper bound < 0:** the boost points the wrong way. Closed, as above.
+- **Underpowered:** recorded as such.
+
+## NBA phase D2: prospective shadow test (pre-registered now; used only if D says "calibrated")
+
+- **Freeze:** w = β from D. Users see only the live (off) projection.
+- **Live slice:** NBA projection snapshots in the slice store off and
+  calibrated PTS, REB and AST. The slice is player-games where a rotation
+  teammate is newly Out or Doubtful on the live feed (the engine's
+  fresh_only definition).
+- **Rule as in A:** the PTS MAE improvement's 97.5% lower bound (team-game
+  cluster bootstrap) is above 0, and calibration isn't worse by more than
+  1 point.
+- **Judged once** at 150 slice team-games, about 3 weeks of games. If the MDE
+  is then above 0.10 PTS, it's underpowered: only that is shown, and the test
+  continues to 300, where it's final.
+- **Blind** like the NFL test: status shows counts and power only, and the
+  data copy strips the calibrated numbers.
