@@ -1,0 +1,94 @@
+# Field Day: notes for Claude
+
+Read this first, every session. Then `git log --oneline -10` and `git status`.
+
+Field Day (fielddayplays.com) is a sports projections site: player props for
+NFL, NBA, WNBA, NHL, MLB and soccer, with Top Picks, Play of the Day, the
+Playbook slip builder, My Picks and Past Weeks. It's one Render web service:
+FastAPI + SQLAlchemy + Postgres, serving a React/Vite/Tailwind build.
+GitHub: FlashCCXII/fieldday (private).
+
+## Hard rules
+
+- **Never push.** Commit locally; Daniel pushes. Identity:
+  `git -c user.name="Daniel Ajayi" -c user.email="daniel8ajayi@gmail.com" commit ...`
+- **No secrets anywhere:** no API keys, tokens, Stripe keys or passwords in chat,
+  code, commits or logs. They live in Render env vars and GitHub secrets. The
+  production `DATABASE_URL` contains a password: never print, paste or commit it.
+  Don't read `.env` files.
+- **Production is read-only to Claude.** No attacks or exploit tests against
+  the live site; read-only GETs of public endpoints only. The Render connector:
+  logs, deploys, metrics and read-only SQL. Never change env vars, services or
+  deploys unless Daniel asks for that exact change.
+- Never enter credentials or passwords on Daniel's behalf.
+- Bet backups (`backend/*.sql`) and the stats snapshot (`snapshot/`) stay out of git.
+- A new database table must be classified in `backend/database/snapshot.py`
+  (INCLUDE = stats, EXCLUDE = anything about users). `tests/test_snapshot.py`
+  fails otherwise.
+
+## Layout
+
+- `backend/main.py`: app, schedules, slates, rosters, Top Picks (`_finish_picks`).
+- `backend/football/`, `basketball/`, `gamelines/` (WNBA/NHL/MLB/soccer): models + projection engines.
+- `backend/core/`: shared math, security middleware, experience filter, absence model, clock, leagues.
+- `backend/hub/`: home, Play of the Day, discovery (Hot & Cold), directory, cache.
+- `backend/playbook/`: slip generator. `billing/`: Stripe. `availability/`: injury feed + poller.
+- `backend/history/archive.py`: projection snapshots (what the model said, when) + settling.
+- `backend/analysis/`: studies, backtests, model checks. `backend/database/`: seeders, snapshot export.
+- `frontend/src/`: `pages/`, `components/`, `copy/index.js` (all user-facing text), `hooks/`, `utils/`.
+- `docs/`: `ABSENCE-ANALYSIS-PLAN.md` (pre-registered studies and results),
+  `UX-AUDIT.md` (checklist), `DESIGN-SYSTEM.md`, audits.
+
+## Running things
+
+- Setup in a fresh sandbox: `bash scripts/agent-setup.sh` (Python deps + unpacks a snapshot).
+- Backend tests are plain scripts (no pytest), on temp SQLite. All of them, with the guard:
+  ```bash
+  cd backend && failed=""; for f in tests/test_*.py; do python "$f" > /tmp/$(basename $f).log 2>&1 || failed="$failed $f"; done; echo "FAILED:$failed"
+  [ -z "$failed" ] && git ... commit ...
+  ```
+  Never commit with a failing test.
+- Frontend: `cd frontend && ulimit -n 65536 && npm test && npm run lint && npm run build`.
+  EMFILE ("too many open files") is a flake: rerun. Don't reinstall node_modules
+  from Linux (they're Mac binaries).
+- Copy rules (enforced by `copyLint.test.js`): plain words, short sentences, no
+  semicolons, no dashes as punctuation, no banned hype phrases. All UI text goes
+  through `copy/index.js`.
+- React fast-refresh lint: component files export only components. Helpers
+  go in their own module.
+
+## Data for studies
+
+- **Offline (preferred):** the Data snapshot workflow exports the stats tables to
+  SQLite. Daniel drops the zip in `snapshot/`; `scripts/agent-setup.sh` unpacks it
+  to `/tmp/fieldday.sqlite`. Then:
+  `cd backend && DATABASE_URL=sqlite:////tmp/fieldday.sqlite python analysis/<study>.py`
+  Check `_snapshot_meta.exported_at` for freshness before trusting results.
+- **Production:** the Model checks workflow (manual; options listed at the top of
+  `.github/workflows/model-checks.yml`). Daniel starts it and pastes the summary.
+- Other workflows: `tests.yml` (push/PR), `projection-snapshots.yml`,
+  `weekly-refresh.yml` (Data refresh: box scores, schedule, injuries),
+  `odds-refresh.yml`, `data-snapshot.yml`. GitHub Actions minutes are limited:
+  prefer the offline snapshot.
+
+## How studies are run (non-negotiable)
+
+1. **Pre-register** in `docs/ABSENCE-ANALYSIS-PLAN.md` before any run: metric, slice,
+   variants, bootstrap, decision rule, and what each outcome leads to.
+2. Cluster bootstrap by **team-game**, never by row. Report the 95% CI and the
+   MDE (2.8 × SE). Underpowered is not "no effect".
+3. **Record results as-is** in the plan before changing anything. A re-run of the
+   same data is exploratory and can't ship.
+4. Nothing turns on in the engine unless it passed its rule. Weights default to off.
+5. **The NFL shadow test is blind** until `nfl_shadow_report.py --judge` says it's
+   due (end of the 2026 regular season and 120 slice team-games, whichever is later).
+   Never compute off-vs-tiered errors early, by any route. The snapshot strips
+   the tiered numbers for this reason.
+
+## Working with Daniel
+
+- He gives numbered specs. He wants pushback when something is wrong or untested,
+  and plain answers (yes/no first when he asks yes/no).
+- Big specs go in stages, with tests, a build and a commit at the end of each stage.
+- After building: say what changed and what he needs to do (push, which workflow
+  to run), briefly.

@@ -34,3 +34,9 @@ last_run_date.txt
 *bets_backup*
 *.dump
 backend/*.sql
+
+# --- Stats snapshot (backend/database/snapshot.py) ---
+# A local copy of the stats tables for offline studies. Never committed.
+/snapshot/
+*.sqlite
+*.sqlite.part
