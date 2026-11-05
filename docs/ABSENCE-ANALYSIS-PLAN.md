@@ -98,3 +98,71 @@ prints the improvement's 95% CI and the minimum detectable effect.
 
 NHL goalies and lineups, MLB lineups, WNBA: each gets its own plan before
 any run. Nothing above carries over.
+
+## Results, run of 4 Nov 2026 (recorded before any change)
+
+**NFL study (`nfl_absence_study.py`).**
+- **Events:** 139–199 first-game absences per tier. That's enough events.
+- **Team volume:** WR1 out cuts pass attempts by 0.9 (95% CI −1.7 to 0.0) and team
+  targets by 0.9. TE1 out cuts attempts by 1.3 (CI −2.1 to −0.4). RB1 out and QB change
+  show no effect.
+- **Neutral-script pass rate:** WR1 out is −1.9 points (CI −3.3 to −0.4), so the WR1
+  drop is not only game script; teams pass less in neutral situations. For TE1 the
+  CI includes 0, so script and approach can't be separated.
+- **Replacements:** in game 1 of a top-tier absence, players with no history take
+  4.6% of team targets vs 1.6% normally (+3.0 points, CI 2.3 to 3.7). That's about one
+  target a game that the incumbents never see.
+- **Variants (primary, game 1, 349 team-games, MDE 0.03 targets):**
+  - V1 deviance +0.306 (lower bound +0.232). V2 +0.298 (lower bound +0.230).
+    **Both pass the rule.**
+  - MAE moved the other way: 1.760 → 1.779 (V1) and 1.767 (V2). Both changes are
+    inside the MDE. Deviance rewards getting the mean right, including the backups
+    whose targets jump; MAE rewards the median. Not a contradiction, but noted.
+  - Secondary (game 2+): both improve deviance (lower bounds > 0). MAE is again
+    slightly worse.
+- **Pooled position-only fit (`absence_fit.py`, no tiers):** no improvement, CI
+  −0.023 to 0.012, MDE 0.024. This test was powered, so the untiered model has no
+  useful effect. Tiering is what found the signal (point 6 of the review).
+
+**NBA.**
+- **Minutes fit:** improves held-out minutes for all absences (0.258, CI 0.13 to 0.43)
+  and for new absences (0.240, CI 0.09 to 0.42).
+- **Projection backtest on new-absence games (~706):**
+  - PTS ×0.5: +0.026 (worse, noise). ×1.0: +0.068 (worse). Bias 0.01 → 0.39 / 0.78.
+  - REB: noise.
+  - AST: worse.
+  - The harness's paired bootstrap resamples rows, so its P-values are optimistic.
+    Its point estimates are not better either way.
+- **Verdict: fails, stays off.** Minutes do rise, but the stats don't rise with them.
+  The likely cause is the rate side: per-minute production falls for the players
+  absorbing the minutes. That's a hypothesis for phase 2, not a result.
+
+## Phase 2 plan (fixed 4 Nov 2026, before any phase-2 run)
+
+**NFL A: projection-level test of V2 (the two-part model that passed).**
+- Implement V2 in the engine as redistribution mode "tiered": share deltas by
+  (tier, role, game 1 vs 2+) and volume deltas by (tier, game 1 vs 2+), fitted by
+  the study on all seasons before the scored one.
+- Absences from **pre-game designations** (Out = 1, Doubtful = 0.75), not box
+  scores. This is the real-time case.
+- **Markets:** receptions is primary. Receiving yards and targets are secondary.
+- **Slice:** player-games with a WR1/WR2/TE1/RB1 teammate out, game 1 vs 2+ reported
+  separately.
+- **Rule:** ship if the team-game cluster-bootstrap 97.5% lower bound of the
+  receptions MAE improvement is above 0, AND calibration error on that slice
+  isn't worse by more than 1 point. Otherwise it stays off.
+- **One configuration:** V2 at full weight. No weight sweep.
+
+**NFL B: player types and team layer (the Lamar/Brissett question).** Only after A.
+- Add a carries pool. Describe the absentee by role and profile: QB rushing
+  share, WR target depth.
+- Describe the replacement by profile.
+- Add a team-specific adjustment shrunk by games observed: weight n/(n + 8)
+  team-games without the player.
+- Same rule as A.
+
+**NBA C: rate side.**
+- Points, rebounds and assists per minute for players absorbing new minutes, vs
+  their own baseline rate.
+- If the rate falls, test "minutes × fitted rate" with the same rule as A on PTS.
+- The projection harness must cluster by team-game first.
