@@ -311,3 +311,34 @@ selected on how the game went (blowouts, a hot night). That's why D compares
 like with like on Δm, and why nothing ships without the projection-level test.
 A player traded away also looks "newly out". His minutes still go to
 teammates, so he stays in.
+
+## NBA phase C, run of 5 Nov 2026 (recorded as-is)
+
+Run offline on the stats snapshot exported 2026-11-05 22:24 UTC, seed 0.
+6,075 team-games with a new absence and 1,336 control. 49,428 and 12,617
+player-games scored. Mean minutes change: absence +0.81, control −1.62.
+
+| stat | R absorbers | D absorbers | R everyone | D everyone |
+|---|---|---|---|---|
+| PTS (primary) | +6.6% [+6.0, +7.4] | +2.0% [+0.0, +4.1] | +1.1% [+0.8, +1.5] | +0.8% [−0.1, +1.6] |
+| REB | +0.7% [−0.1, +1.4] | −2.0% [−4.1, +0.4] | −0.3% [−0.7, +0.2] | −0.5% [−1.5, +0.5] |
+| AST | +2.5% [+1.5, +3.5] | +5.8% [+2.4, +9.4] | +1.6% [+1.0, +2.2] | +1.9% [+0.4, +3.3] |
+| FGA | +2.5% [+2.0, +3.0] | +4.0% [+2.4, +5.4] | +1.2% [+0.9, +1.5] | +2.6% [+2.0, +3.3] |
+
+(95% CIs, converted from log ratios. Every MDE is under 0.05, so all are powered.)
+
+**Reading, by the rule fixed before the run:** the PTS rate RISES for absorbers
+(lower bound +6.0%). The rate isn't why the boosted projections ran high.
+**NBA absence work stops until a new plan is written.**
+
+Notes, not results:
+- The rate climbs with the minutes change in control games too (PTS 0.92 below
+  −4 minutes, 1.07 above +8). That's the selection named under "Known limits":
+  players who are playing well get more minutes. R by itself mostly measures
+  that. D is the like-for-like part.
+- D says absorbers take more shots (FGA +4.0%) and make more assists (+5.8%) per
+  minute than normal games at the same minutes change. Usage goes up, not down.
+- So the over-projection most likely comes from the minutes side reaching the
+  projection: who the boost gave minutes to vs who actually got them, or
+  double counting with the engine's recent-form weighting. That's a lead for
+  the new plan, not a finding.
