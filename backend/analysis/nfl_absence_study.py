@@ -33,6 +33,9 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# One definition of tiers and roles for the study AND the engine (football/tiered.py).
+from football.tiered import active as _active, tiers_and_roles as _tiers  # noqa: E402
+
 WINDOW, MIN_PRIOR = 6, 3
 SHARE_TIERS = ("WR1", "WR2", "TE1", "RB1")
 TIERS = SHARE_TIERS + ("QB1",)
@@ -43,10 +46,6 @@ REG_BOOT = 500
 LOWER_Q = 0.025          # one-sided 97.5% (Bonferroni over two variants)
 MDE_Z = 2.8              # 80% power, one-sided alpha 0.025
 UNDERPOWERED_TARGETS = 0.5
-
-
-def _active(a):
-    return (a.get("snaps") or 0) > 0 or (a.get("tgt") or 0) > 0 or (a.get("rush") or 0) > 0 or (a.get("pass") or 0) > 0
 
 
 # --- load --------------------------------------------------------------------------
@@ -81,46 +80,6 @@ def load(db):
 
 
 # --- frame ---------------------------------------------------------------------------
-
-def _tiers(prior, pos):
-    """
-    Roles from the team's prior games. A player's share is his per-game
-    volume IN GAMES HE PLAYED over the team's per-game volume, so a WR1 who
-    has already missed two games is still the WR1 (by raw window share he'd
-    slide to WR2 and his continuing absence would be mislabelled).
-    """
-    tot = defaultdict(float)
-    by = defaultdict(lambda: defaultdict(float))
-    played = Counter()
-    for g in prior:
-        for pid, a in g["players"].items():
-            if _active(a):
-                played[pid] += 1
-            for k in ("tgt", "rush", "pass"):
-                by[pid][k] += a[k]
-                tot[k] += a[k]
-    n = len(prior)
-    share = lambda pid, k: (by[pid][k] / played[pid]) / (tot[k] / n) if tot[k] and played[pid] else 0.0  # noqa: E731
-    out, roles = {}, {}
-    wrs = sorted((p for p in by if pos.get(p) == "WR"), key=lambda p: -share(p, "tgt"))
-    for i, p in enumerate(wrs[:3]):
-        if share(p, "tgt") >= 0.08:
-            roles[p] = f"WR{i + 1}"
-            if i < 2:
-                out[f"WR{i + 1}"] = p
-    te = max((p for p in by if pos.get(p) == "TE"), key=lambda p: share(p, "tgt"), default=None)
-    if te and share(te, "tgt") >= 0.08:
-        out["TE1"] = te
-        roles[te] = "TE1"
-    rb = max((p for p in by if pos.get(p) in ("RB", "FB")), key=lambda p: share(p, "rush"), default=None)
-    if rb and share(rb, "rush") >= 0.25:
-        out["RB1"] = rb
-        roles[rb] = "RB1"
-    qb = max((p for p in by if pos.get(p) == "QB"), key=lambda p: share(p, "pass"), default=None)
-    if qb and share(qb, "pass") >= 0.5:
-        out["QB1"] = qb
-    return out, roles
-
 
 def _absence_number(games, i, pid):
     n = 1
@@ -454,9 +413,48 @@ def report(res) -> str:
     return "\n".join(L) + "\n"
 
 
+def effects_json(team_rows, rec_rows) -> dict:
+    """
+    Coefficients for the engine's "tiered" mode (football/tiered.py): one set
+    per season S trained only on seasons before S (for backtests), plus
+    "latest" trained on everything (live).
+    """
+    from football.tiered import key_share, key_vol
+    def ser(eff):  # noqa: E306
+        return {"share": {key_share(*k): round(v, 5) for k, v in eff["share"].items()},
+                "vol": {key_vol(*k): round(v, 4) for k, v in eff["vol"].items()}}
+    seasons = sorted({r["season"] for r in rec_rows})
+    by_season = {}
+    for S in seasons[2:] + [seasons[-1] + 1] if seasons else []:
+        train_t = [r for r in team_rows if r["season"] < S]
+        train_r = [r for r in rec_rows if r["season"] < S]
+        if train_r:
+            by_season[str(S)] = ser(learn(train_t, train_r))
+    return {"by_season": by_season, "latest": ser(learn(team_rows, rec_rows)), "shrink_n": SHRINK_N,
+            "seasons": seasons}
+
+
+def write_effects(payload, path=None):
+    import json
+    from core import absence
+    path = path or absence.COEFFS_PATH
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        data = {}
+    data["nfl_tiered"] = payload
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+    absence.reload()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-pbp", action="store_true", help="skip the neutral-script test (needs nflverse play-by-play)")
+    ap.add_argument("--write", action="store_true",
+                    help="save per-season V2 coefficients to core/absence_coeffs.json for the engine test")
     args = ap.parse_args(argv)
     from database.db_updater import SessionLocal
     db = SessionLocal()
@@ -468,6 +466,9 @@ def main(argv=None):
     neutral = {} if args.no_pbp else neutral_pass_rates({r["season"] for r in team_rows})
     text = report(run(team_rows, rec_rows, neutral))
     print(text)
+    if args.write:
+        write_effects(effects_json(team_rows, rec_rows))
+        print("wrote nfl_tiered coefficients")
     summary = os.getenv("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:

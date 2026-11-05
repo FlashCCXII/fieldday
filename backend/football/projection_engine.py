@@ -571,7 +571,9 @@ class NFLProjectionConfig:
     # samples this small say to leave it.
     w_redistribution: float = 0.0
     # "proportional" = v1 above; "learned" = v2, the pooled fit in
-    # core/absence.py (item 27b). Either way w_redistribution scales it.
+    # core/absence.py (item 27b); "tiered" = v3, the share x volume model by
+    # absentee tier and role (football/tiered.py) under test per
+    # docs/ABSENCE-ANALYSIS-PLAN.md phase 2 A. w_redistribution scales any.
     #
     # v2 MEASURED 3 Nov 2026 and NOT shipped: the target fit itself didn't
     # beat "no change" on the held-out season (alpha same position 0.17,
@@ -1161,7 +1163,12 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     raw_boost, absent, raw_sd = 1.0, [], 1.0
     if config.w_redistribution or config.track_teammates:
         fixture = _fixture(db, opponent_team_id, team_for(recent[0]), as_of)
-        if config.redistribution_mode == "learned":
+        if config.redistribution_mode == "tiered":
+            # v3 (docs/ABSENCE-ANALYSIS-PLAN.md phase 2 A): targets stats only.
+            if redistribution.pool_for(stat_col) == "targets":
+                from football import tiered
+                raw_boost, absent, raw_sd = tiered.boost(db, player_id, team_for(recent[0]), fixture, as_of)
+        elif config.redistribution_mode == "learned":
             raw_boost, absent, raw_sd = redistribution.learned_boost(
                 db, player_id, team_for(recent[0]), stat_col, fixture, as_of)
         else:

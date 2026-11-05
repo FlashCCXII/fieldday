@@ -15,6 +15,11 @@ name: Model checks
 #                     rate (play-by-play), replacements, two variants scored
 #                     walk-forward. ~10-15 minutes.
 #
+#   nfl-tiered-test   phase 2 test A: fits the per-season tiered coefficients,
+#                     then scores the tiered model inside the real engine on
+#                     pre-game designations (analysis/nfl_tiered_test.py).
+#                     ~25-35 minutes.
+#
 # Pick "both" to backtest with the fit from the same run - "absence-backtest"
 # alone uses whatever coefficients are committed (none yet = no change).
 #
@@ -30,7 +35,7 @@ on:
         description: "Which check"
         type: choice
         default: absence-fit
-        options: [absence-fit, absence-backtest, both, nfl-study]
+        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test]
 
 # One run per check at a time; different checks can run side by side (they
 # only read the database).
@@ -94,3 +99,18 @@ jobs:
       - name: NFL teammates-out study (fixed plan)
         if: inputs.check == 'nfl-study'
         run: python analysis/nfl_absence_study.py
+
+      - name: Fit per-season tiered coefficients (phase 2 A)
+        if: inputs.check == 'nfl-tiered-test'
+        run: python analysis/nfl_absence_study.py --no-pbp --write > /dev/null
+
+      - name: Phase 2 test A - tiered model in the engine
+        if: inputs.check == 'nfl-tiered-test'
+        run: python analysis/nfl_tiered_test.py --games 12000
+
+      - name: Attach tiered coefficients
+        if: inputs.check == 'nfl-tiered-test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nfl-tiered-coeffs
+          path: backend/core/absence_coeffs.json

@@ -86,6 +86,11 @@ check("MDE and team-game clusters are reported", (v1["clusters"] < v1["n"], v1["
 text = st.report(res)
 check("report covers every section", all(s in text for s in ("### 1.", "### 3.", "### 5.", "### 2 + 6.")), True)
 
+ej = st.effects_json(team_rows, rec_rows)
+check("engine coefficients: one set per season, each trained only on earlier seasons",
+      (sorted(ej["by_season"]), "WR1|WR2|new" in ej["latest"]["share"], "WR1|new" in ej["latest"]["vol"]),
+      (["2024", "2025", "2026"], True, True))
+
 # Underpowered is not "no effect".
 tiny = {"n": 20, "clusters": 10, "mde_targets": 1.4, "lower_one_sided": -0.1}
 check("a weak test is called underpowered, not a fail", st.decide(tiny).startswith("underpowered"), True)
