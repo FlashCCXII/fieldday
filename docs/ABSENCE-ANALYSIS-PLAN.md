@@ -435,3 +435,59 @@ measure 3.
   continues to 300, where it's final.
 - **Blind** like the NFL test: status shows counts and power only, and the
   data copy strips the calibrated numbers.
+
+## NBA phase D, run of 5 Nov 2026 (recorded as-is)
+
+Snapshot exported 2026-11-05 22:24 UTC. Every team-game: the probe measured
+0.007 s per player-game, so the full run took about 6 minutes and no half
+sample was needed. Seeds 0.
+- 37,019 player-games in 4,552 new-absence team-games, and 9,856 in 1,047
+  full-roster team-games.
+- Walk-forward coefficients per season: alpha_same 0.061 to 0.077,
+  alpha_other 0.320 to 0.283.
+- Every absence player-game had f > 1. Mean f 1.060.
+
+**Pass-through** (1 = the boost's extra shows up in full):
+
+| measure | estimate | 95% CI | MDE |
+|---|---|---|---|
+| β PTS (primary) | 0.950 | [0.811, 1.091] | 0.200 |
+| β REB | 0.567 | [0.411, 0.708] | 0.213 |
+| β AST | 0.701 | [0.523, 0.886] | 0.263 |
+| β_min (minutes) | 0.777 | [0.697, 0.859] | 0.114 |
+
+**Actual minus off projection** (95% CIs):
+
+| | new-absence games | full roster | difference (MDE) |
+|---|---|---|---|
+| PTS | +0.583 [+0.521, +0.643] | −0.836 [−0.932, −0.744] | +1.419 [+1.301, +1.527] (0.159) |
+| REB | +0.163 [+0.136, +0.190] | −0.286 [−0.331, −0.242] | +0.449 (0.074) |
+| AST | +0.150 [+0.130, +0.170] | −0.141 [−0.171, −0.109] | +0.291 (0.054) |
+| Minutes | +0.222 [+0.139, +0.303] | −2.282 [−2.398, −2.168] | +2.504 (0.206) |
+
+**Reference check:** engine minutes ÷ boost base = 1.030.
+
+**Reading, by the rule fixed before the run:** the PTS β lower bound is
++0.81 > 0, which means **"calibrated"**. The boost carries a real signal, close
+to full size on points. w_absence = 0.95 goes to the D2 shadow test. Nothing
+ships from D.
+
+Notes, not results:
+- **This contradicts the 3–4 Nov projection backtest, and the likely reason is
+  how that backtest picked games.** `backtest.collect_samples` takes the NEWEST
+  N player-games, and the NBA run used 1,500. That's the first two weeks of
+  2026-27. There, the boost's team window (`basketball/absence.team_games`, the
+  last 10 team games with no season filter) reaches back into April 2026, so a
+  player who left in the summer "played 2 of the last 3" and looks newly out in
+  a box-score backtest. That sample also kept only player-games with 10+ actual
+  minutes, which is a filter on the outcome.
+- Live is protected from the first part: it reads Out/Doubtful from the injury
+  feed, so departed players are never flagged. The window still mixes seasons
+  for a team's first 10 games. That's a fix to consider in its own right.
+- **H2 holds:** full-roster games are over-projected by 0.84 PTS and 2.3
+  minutes, and new-absence games are under-projected by 0.58 PTS. The engine's
+  recent games contain a typical amount of absence. A symmetric version (a cut
+  for full rosters, as well as the boost) is a lead for a separate plan.
+- **H3, partly:** 78% of the boost's minutes show up. Points reach 95% because
+  per-minute scoring rises (phase C). Rebounds and assists reach 57% and 70%.
+- **H1 is small:** the boost's gain lands on engine minutes 3% higher than its base.

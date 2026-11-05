@@ -77,7 +77,8 @@ def load(db):
 
 
 def frame(team_games):
-    """-> scored player-game rows: {cluster, set, bin, dm, y: {stat}, e: {stat}}."""
+    """-> scored player-game rows: {cluster, set, bin, dm, ids, min, base_min, y: {stat}, e: {stat}}.
+    Also the population for phase D (analysis/nba_boost_study.py)."""
     rows = []
     for tid, games in team_games.items():
         for i, g in enumerate(games):
@@ -109,6 +110,8 @@ def frame(team_games):
                     continue
                 dm = a["min"] - base_min
                 rows.append({"cluster": (tid, g["game"]), "set": which, "bin": bin_of(dm), "dm": dm,
+                             "player": pid, "team": tid, "game": g["game"], "date": g["date"], "season": g["season"],
+                             "min": a["min"], "base_min": base_min,
                              "y": {s: a[s] for s in STATS},
                              "e": {s: tot[pid][s] / tot[pid]["min"] * a["min"] for s in STATS}})
     return rows

@@ -27,6 +27,9 @@ name: Model checks
 #                     the regular season AND 120 slice team-games.
 #   nba-rate-study    NBA phase C: per-minute production of players absorbing
 #                     a new absence's minutes vs their own baseline. ~5 minutes.
+#   nba-boost-study   NBA phase D: how much of the boost's extra shows up.
+#                     Runs offline on the stats snapshot in ~6 minutes, so this
+#                     option is only a fallback. ~15 minutes here.
 #
 # Pick "both" to backtest with the fit from the same run - "absence-backtest"
 # alone uses whatever coefficients are committed (none yet = no change).
@@ -43,7 +46,7 @@ on:
         description: "Which check"
         type: choice
         default: absence-fit
-        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test, nfl-shadow, nfl-shadow-judge, nba-rate-study]
+        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test, nfl-shadow, nfl-shadow-judge, nba-rate-study, nba-boost-study]
 
 # One run per check at a time; different checks can run side by side (they
 # only read the database).
@@ -134,3 +137,9 @@ jobs:
       - name: NBA phase C - per-minute rates
         if: inputs.check == 'nba-rate-study'
         run: python analysis/nba_rate_study.py
+
+      - name: NBA phase D - boost pass-through
+        if: inputs.check == 'nba-boost-study'
+        run: |
+          python analysis/nba_boost_study.py --compute --budget 3000
+          python analysis/nba_boost_study.py --report
