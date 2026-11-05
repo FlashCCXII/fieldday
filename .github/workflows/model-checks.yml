@@ -32,8 +32,10 @@ on:
         default: absence-fit
         options: [absence-fit, absence-backtest, both, nfl-study]
 
+# One run per check at a time; different checks can run side by side (they
+# only read the database).
 concurrency:
-  group: model-checks
+  group: model-checks-${{ inputs.check }}
   cancel-in-progress: false
 
 jobs:
