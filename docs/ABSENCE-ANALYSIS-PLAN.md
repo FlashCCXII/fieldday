@@ -191,3 +191,44 @@ the **complete** slice.
 - **That run is final for A.** Pass or fail, there is no further re-run of A.
   It contains the 101 rows above, a small optional-stopping bias that the full
   sample (expected 10×+ larger) dilutes.
+
+## Phase 2 test A, final run, 5 Nov 2026: CLOSED as failed
+
+- **Receptions:** MAE 1.388 → 1.394, improvement −0.007, 95% CI [−0.034, 0.019],
+  MDE 0.037. **Fails.** Per the pre-commitment this is final for A, so the tiered
+  model stays off.
+- Bias moved toward 0 in every market and calibration error dropped (4.31 → 2.58
+  on receptions), but MAE was the rule and it did not move.
+- **Coverage: 35 of 692 (5%) team-games with a real tier absence had a usable
+  pre-game designation.** The test measured 5% of the slice it was meant to.
+- **Root cause, found after the fact (a data issue, not a model result):**
+  `data_seeder._injury_as_of_safe` takes ONE kickoff per (season, week), the
+  first game's date at midnight UTC (usually Thursday), and requires
+  `date_modified` to be before it. Game designations (Out/Doubtful) come on the
+  Friday report for Sunday games, so they're almost always marked unsafe. Every
+  NFL backtest that reads injuries with `as_of_safe` has seen ~5% of the real
+  designations. The live app does not use the flag, so live is unaffected.
+
+**Decisions (made before any further run):**
+1. A stays closed. A historical re-test after fixing the flag would be the third
+   look at the same seasons and would be **exploratory only**. It cannot ship
+   the model.
+2. **The flag gets fixed regardless:** a per-team kickoff (date and time) per
+   game. Every other NFL backtest depends on it.
+3. Any decision to ship the tiered NFL model comes from a **prospective shadow
+   test** (below), on games that haven't been played yet.
+
+## Prospective shadow test (pre-registered 5 Nov 2026)
+
+- **From deploy on:** for every NFL player-game in the slice (a WR1/WR2/TE1/RB1
+  teammate Out/Doubtful on the live pre-game report, from the injury archive),
+  store BOTH projections at kickoff: off and tiered. Users only ever see "off".
+  The coefficients are frozen at "latest" as of deploy.
+- **Same markets, primary metric and rule as test A:** receptions MAE, the
+  team-game cluster bootstrap lower bound > 0, and calibration not worse by
+  > 1 point.
+- **Judged once:** at the end of the 2026 regular season, or at 120 slice
+  team-games, whichever is LATER. If the MDE then is above 0.04 receptions, it is
+  reported as underpowered and continues into 2027 (next judgement at 240).
+- **NFL phase B** (player types, team layer) waits on this.
+- **NBA phase C** (rate side) is independent and can proceed.
