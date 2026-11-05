@@ -21,6 +21,13 @@ name: Model checks
 #                     (analysis/nfl_tiered_test.py --all; final run of test A).
 #                     ~25-35 minutes.
 #
+#   nfl-shadow        the prospective shadow test (pre-registered 5 Nov 2026):
+#                     counts and power only, never the errors. ~1 minute.
+#   nfl-shadow-judge  its one judgement; prints "not due" until the end of
+#                     the regular season AND 120 slice team-games.
+#   nba-rate-study    NBA phase C: per-minute production of players absorbing
+#                     a new absence's minutes vs their own baseline. ~5 minutes.
+#
 # Pick "both" to backtest with the fit from the same run - "absence-backtest"
 # alone uses whatever coefficients are committed (none yet = no change).
 #
@@ -36,7 +43,7 @@ on:
         description: "Which check"
         type: choice
         default: absence-fit
-        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test]
+        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test, nfl-shadow, nfl-shadow-judge, nba-rate-study]
 
 # One run per check at a time; different checks can run side by side (they
 # only read the database).
@@ -115,3 +122,15 @@ jobs:
         with:
           name: nfl-tiered-coeffs
           path: backend/core/absence_coeffs.json
+
+      - name: NFL shadow test - status (blind)
+        if: inputs.check == 'nfl-shadow'
+        run: python analysis/nfl_shadow_report.py
+
+      - name: NFL shadow test - judgement
+        if: inputs.check == 'nfl-shadow-judge'
+        run: python analysis/nfl_shadow_report.py --judge
+
+      - name: NBA phase C - per-minute rates
+        if: inputs.check == 'nba-rate-study'
+        run: python analysis/nba_rate_study.py

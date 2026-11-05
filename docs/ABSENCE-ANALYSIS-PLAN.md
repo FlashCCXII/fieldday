@@ -254,3 +254,60 @@ the **complete** slice.
 - **Underpowered at stage 1** (MDE > 0.04): only the MDE is printed, nothing
   else, and the test runs on to the 240th team-game. Stage 2 reports whatever
   it finds, noting if it's still underpowered.
+
+## NBA phase C: per-minute rates (pre-registered 5 Nov 2026, before any run)
+
+**Question.** When a rotation player is newly out, do the teammates who pick up
+his minutes produce at their usual per-minute rate? The minutes fit passed
+but the projections failed with bias moving up, so the stat didn't follow the
+minutes. This study finds out whether the rate is why. It's a diagnostic: it
+can't ship anything by itself.
+
+**Data.** Regular-season box scores (season_type 2 or missing), every season on
+file. Each team-game is compared with the team's previous 10 games in the same
+season (at least 5 needed).
+
+**Team-games.**
+- *Absence:* a rotation player (at least 3 of the last 10 games, averaging 12+
+  minutes) who played 2 of the last 3 games has no minutes in this one. That's
+  the same definition the minutes fit and the engine use.
+- *Control:* no rotation player missing at all.
+- Team-games with only longer absences are left out.
+
+**Players scored.** Everyone who plays in the game and has a baseline: at least
+5 of the team's last 10 games, averaging 10+ minutes. Baseline rate =
+stat ÷ minutes over those games. Expected = baseline rate × his minutes in this
+game. Minutes change Δm = his minutes − his baseline minutes.
+
+**Bins of Δm:** below −4, −4 to +4, +4 to +8, above +8. "Absorbers" are Δm ≥ +4.
+
+**Estimates, per stat (PTS primary; REB, AST secondary; FGA as the mechanism):**
+1. **R (absorbers, absence games):** Σ actual ÷ Σ expected, as log R. Below 0
+   means they produce less per minute than usual.
+2. **D (absorbers):** absence minus control at the same Δm bin, Σ over the
+   absorber bins weighted by absence player-games:
+   Σ w_b × (log R_absence,b − log R_control,b). Below 0 means the drop is
+   specific to absences, not just extra minutes.
+3. Both again for all bins (secondary), plus mean Δm per set.
+
+**Uncertainty.** 2,000 resamples of team-games (clusters), absence and control
+resampled separately. 95% intervals. MDE = 2.8 × SE. Any MDE above 0.05 (about
+5%) is reported as **underpowered** for that estimate.
+
+**What each outcome leads to (fixed now):**
+- PTS R upper bound < 0 AND D upper bound < 0: the drop is absence-specific.
+  Next: "minutes × fitted rate" with an absence rate term by Δm bin, tested on
+  the projection harness with team-game clustering, same rule as A, on PTS.
+- PTS R upper bound < 0, D's interval includes 0: extra minutes come at a lower
+  rate in general. Next: same test, but with a general rate-vs-minutes curve
+  fitted on all games and no absence term.
+- PTS R's interval includes 0 and it's powered: the rate isn't the cause. The
+  failure is in how the minutes gain reaches the projection. NBA absence work
+  stops until a new plan is written.
+- Underpowered: recorded as such, not as "no effect".
+
+**Known limits.** Realized minutes are an outcome, so absorbers are partly
+selected on how the game went (blowouts, a hot night). That's why D compares
+like with like on Δm, and why nothing ships without the projection-level test.
+A player traded away also looks "newly out". His minutes still go to
+teammates, so he stays in.
