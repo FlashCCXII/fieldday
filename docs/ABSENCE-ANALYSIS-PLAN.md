@@ -380,6 +380,11 @@ run for D.
   roster).
 - The engine runs at its live settings (off), as of the game date. Absences
   come from box scores (best case).
+- **Coefficients, walk-forward:** the committed coefficients file has no NBA
+  set, so the boost is the identity today. For each scored season, the
+  new-absence minutes model (`absence_fit.fit` on fresh-only rows) is fitted
+  on earlier seasons only. 2023-24 uses 2022-23. No scored game ever informs
+  its own f.
 - f is the boost's raw factor at ×1.0. P0 = off projection, P1 = P0 × f,
   Mproj = engine minutes, base = the boost's base. Y = actual stat,
   Ma = actual minutes.
