@@ -145,21 +145,28 @@ def _snapshot_row(db, *, game_meta, player, market, line_for, as_of=None, kind="
         priced = _project(db, league, player, market, line, "OVER", as_of=as_of)
         p_over = _field(priced, "likelihood", "percentage")
     adjustments = _adjustments(proj)
-    if shadow_effects and league == "nfl" and as_of is None:
-        # Prospective shadow test (docs/ABSENCE-ANALYSIS-PLAN.md): what the
-        # frozen tiered model would have said. Stored, never shown.
+    if shadow_effects and league in ("nfl", "nba") and as_of is None:
+        # Prospective shadow tests (docs/ABSENCE-ANALYSIS-PLAN.md): what the
+        # frozen candidate model would have said. Stored, never shown.
         from sqlalchemy.exc import DBAPIError
-        from football import tiered
         try:
-            sh = tiered.shadow(db, str(player["id"]), player.get("team_abbr"), game_meta.get("game_id"), market,
-                               player["opponent_id"], player["is_home"], shadow_effects)
+            if league == "nfl":
+                from football import tiered
+                key = "shadow_tiered"
+                sh = tiered.shadow(db, str(player["id"]), player.get("team_abbr"), game_meta.get("game_id"), market,
+                                   player["opponent_id"], player["is_home"], shadow_effects)
+            else:
+                from basketball import shadow as nba_shadow
+                key = "shadow_calibrated"
+                sh = nba_shadow.shadow(db, player["id"], player["opponent_id"], market, player["is_home"],
+                                       shadow_effects)
         except DBAPIError:
             raise                         # the caller rolls back and skips this market, as for any DB error
         except Exception as exc:  # noqa: BLE001 - the shadow never blocks a snapshot
             print(f"  shadow skipped for {player.get('name')} {market} ({type(exc).__name__}: {exc})")
             sh = None
         if sh:
-            adjustments = {**(adjustments or {}), "shadow_tiered": sh}
+            adjustments = {**(adjustments or {}), key: sh}
     return ProjectionSnapshot(
         league=league, **game_meta,
         player_id=str(player["id"]), player_name=player.get("name"), position=player.get("position"),
@@ -179,10 +186,12 @@ def _snapshot_row(db, *, game_meta, player, market, line_for, as_of=None, kind="
 
 def _shadow_key(s: ProjectionSnapshot):
     """A new slice designation or a different shadow projection is a change worth a row."""
-    sh = (s.adjustments or {}).get("shadow_tiered")
+    adj = s.adjustments or {}
+    sh = adj.get("shadow_tiered") or adj.get("shadow_calibrated")
     if not sh:
         return None
-    return round(sh["on"][0], 2), tuple(sorted((a["tier"], a["status"] or "") for a in sh.get("absent", [])))
+    return round(sh["on"][0], 2), tuple(sorted((str(a.get("tier") or a.get("player_id") or ""), a.get("status") or "")
+                                               for a in sh.get("absent", [])))
 
 
 def _same(a: ProjectionSnapshot, b: ProjectionSnapshot) -> bool:
@@ -253,10 +262,14 @@ def snapshot_upcoming(db: Session, days: int = 8, now: Optional[datetime] = None
         featured = set()
 
     shadow_effects = None
-    if league == "nfl":
+    if league in ("nfl", "nba"):
         try:
-            from football import tiered
-            shadow_effects = tiered.frozen_effects(db)
+            if league == "nfl":
+                from football import tiered
+                shadow_effects = tiered.frozen_effects(db)
+            else:
+                from basketball import shadow as nba_shadow
+                shadow_effects = nba_shadow.frozen(db)
         except Exception as exc:  # noqa: BLE001 - the shadow test never blocks the archive
             db.rollback()
             log(f"  shadow test off this run: {type(exc).__name__}: {exc}")

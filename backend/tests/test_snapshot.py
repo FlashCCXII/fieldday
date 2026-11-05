@@ -52,6 +52,10 @@ db.add(ProjectionSnapshot(league="nfl", game_id=99, player_id="WR2", market="REC
                           generated_at=datetime(2026, 11, 8, 16), kind="live",
                           adjustments={"injury": "Q", "shadow_tiered": {"off": [3.6, 1.5], "on": [4.1, 1.5], "factor": 1.14,
                                                                         "phase": "new", "absent": [{"tier": "WR1"}]}}))
+db.add(ProjectionSnapshot(league="nba", game_id=7, player_id="11", market="pts", projected=15.0,
+                          generated_at=datetime(2026, 11, 8, 22), kind="live",
+                          adjustments={"shadow_calibrated": {"off": [15.0, 6.0], "on": [16.1, 6.0], "factor": 1.07, "w": 0.95,
+                                                             "phase": "new", "absent": [{"player_id": "10"}]}}))
 db.commit()
 db.close()
 
@@ -65,9 +69,12 @@ check("rows copied", (counts["basketball_player_game_stats"], con.execute("selec
       (1, 20))
 check("hub_cache: frozen sets and markers only, no cached pages",
       sorted(r[0] for r in con.execute("select key from hub_cache")), ["frozen:nfl_tiered", "marker:nfl_injury_safety_v2"])
-adj = json.loads(con.execute("select adjustments from projection_snapshots").fetchone()[0])
+adj = json.loads(con.execute("select adjustments from projection_snapshots where league='nfl'").fetchone()[0])
 check("shadow test stays blind: the tiered projection never leaves the database",
       (sorted(adj["shadow_tiered"]), adj["injury"]), (["absent", "off", "phase"], "Q"))
+nba = json.loads(con.execute("select adjustments from projection_snapshots where league='nba'").fetchone()[0])
+check("NBA shadow test stays blind too: the calibrated projection never leaves the database",
+      sorted(nba["shadow_calibrated"]), ["absent", "off", "phase", "w"])
 meta = json.loads(con.execute(f"select tables from {snapshot.META_TABLE}").fetchone()[0])
 check("meta records what was exported", meta["basketball_games"], 1)
 check("indexes come along (fast study queries)",

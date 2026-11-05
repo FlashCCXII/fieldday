@@ -491,3 +491,28 @@ Notes, not results:
 - **H3, partly:** 78% of the boost's minutes show up. Points reach 95% because
   per-minute scoring rises (phase C). Rebounds and assists reach 57% and 70%.
 - **H1 is small:** the boost's gain lands on engine minutes 3% higher than its base.
+
+## NBA phase D2: decisions and build (fixed 5 Nov 2026, before any shadow data)
+
+- **Weights, one per stat:** PTS 0.950, REB 0.567, AST 0.701, the phase D
+  pass-through for each. The D2 plan said "w = β", and β differs by stat.
+  Daniel chose per-stat weights. PTS is the only stat the rule judges, so this
+  changes the secondary readings, not the decision.
+- **Frozen once:** the boost's minutes model (alpha_same, alpha_other) is fitted
+  on every season so far (new absences only, the same point estimates as
+  `absence_fit.fit`) by the first NBA snapshot run after deploy. It's stored as
+  `frozen:nba_calibrated` with the weights and the time, and never refitted.
+  Only games that tip off after that time are scored.
+- **Both projections from the same engine call:** off = live settings. Calibrated
+  = the same call with w_absence set to the stat's weight, new absences only,
+  using the frozen minutes model. The slice is the player-games where that call
+  finds a rotation teammate newly Out on the live feed. ESPN's NBA feed has no
+  Doubtful, so in practice it's Out.
+- **Which snapshot:** the last live snapshot before tip-off (the daily
+  16:00/22:00 UTC runs). DNPs and unsettled games are left out.
+- **Blind:** `nba_shadow_report.py` (Model checks → nba-shadow) shows counts and
+  the smallest detectable effect only. `--judge` refuses until 150 slice
+  team-games are settled (2 days after the 150th tip-off). Stage 1 uses only
+  those team-games. If it's underpowered (MDE > 0.10 PTS), only the MDE is
+  printed and the test runs on to 300, where it's final. The data copy strips
+  the calibrated numbers.

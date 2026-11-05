@@ -83,10 +83,12 @@ GitHub: FlashCCXII/fieldday (private).
 3. **Record results as-is** in the plan before changing anything. A re-run of the
    same data is exploratory and can't ship.
 4. Nothing turns on in the engine unless it passed its rule. Weights default to off.
-5. **The NFL shadow test is blind** until `nfl_shadow_report.py --judge` says it's
-   due (end of the 2026 regular season and 120 slice team-games, whichever is later).
-   Never compute off-vs-tiered errors early, by any route. The snapshot strips
-   the tiered numbers for this reason.
+5. **The shadow tests are blind** until their `--judge` says they're due:
+   NFL tiered (`nfl_shadow_report.py`, end of the 2026 regular season and 120
+   slice team-games, whichever is later) and NBA calibrated
+   (`nba_shadow_report.py`, 150 slice team-games). Never compute off-vs-candidate
+   errors early, by any route. The snapshot strips the candidates' numbers for
+   this reason.
 
 ## Working with Daniel
 

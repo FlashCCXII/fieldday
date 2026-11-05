@@ -27,6 +27,8 @@ name: Model checks
 #                     the regular season AND 120 slice team-games.
 #   nba-rate-study    NBA phase C: per-minute production of players absorbing
 #                     a new absence's minutes vs their own baseline. ~5 minutes.
+#   nba-shadow        NBA phase D2 shadow test: counts and power only (blind).
+#   nba-shadow-judge  its one judgement; "not due" until 150 slice team-games.
 #   nba-boost-study   NBA phase D: how much of the boost's extra shows up.
 #                     Runs offline on the stats snapshot in ~6 minutes, so this
 #                     option is only a fallback. ~15 minutes here.
@@ -46,7 +48,7 @@ on:
         description: "Which check"
         type: choice
         default: absence-fit
-        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test, nfl-shadow, nfl-shadow-judge, nba-rate-study, nba-boost-study]
+        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test, nfl-shadow, nfl-shadow-judge, nba-rate-study, nba-boost-study, nba-shadow, nba-shadow-judge]
 
 # One run per check at a time; different checks can run side by side (they
 # only read the database).
@@ -143,3 +145,11 @@ jobs:
         run: |
           python analysis/nba_boost_study.py --compute --budget 3000
           python analysis/nba_boost_study.py --report
+
+      - name: NBA shadow test (D2) - status (blind)
+        if: inputs.check == 'nba-shadow'
+        run: python analysis/nba_shadow_report.py
+
+      - name: NBA shadow test (D2) - judgement
+        if: inputs.check == 'nba-shadow-judge'
+        run: python analysis/nba_shadow_report.py --judge

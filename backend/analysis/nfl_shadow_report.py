@@ -52,12 +52,12 @@ def last_pregame(snaps):
     return list(best.values())
 
 
-def rows_from(snaps, fitted_at):
+def rows_from(snaps, fitted_at, key="shadow_tiered"):
     """-> {market: [row]} in test A's row format, slice and settled rows only."""
     from analysis import nfl_tiered_test as tt
     out = defaultdict(list)
     for s in last_pregame(snaps):
-        sh = (s.adjustments or {}).get("shadow_tiered")
+        sh = (s.adjustments or {}).get(key)
         if not sh or s.actual is None or s.dnp:
             continue
         if fitted_at and s.kickoff_at <= fitted_at:
@@ -155,7 +155,7 @@ def verdict(j, frozen) -> str:
     note = (f"\nStill underpowered at the final stage (smallest detectable {primary['mde']:.3f} > {MDE_LIMIT}): "
             "a fail here is not evidence of no effect.\n"
             if j["stage"] == STAGES[-1][0] and primary.get("mde") and primary["mde"] > MDE_LIMIT else "")
-    return head + tt.report(j["results"], frozen.get("seasons", [])).split("\n", 2)[2] + note
+    return head + tt.report(j["results"], frozen.get("seasons", [])).split("\n", 3)[3] + note
 
 
 def season_bounds(db, now=None):

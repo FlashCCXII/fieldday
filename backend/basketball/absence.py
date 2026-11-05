@@ -27,6 +27,7 @@ teammate only counts as newly out if he played FRESH_MIN of the team's last
 FRESH_GAMES games; a longer absence is already in the numbers.
 """
 from collections import defaultdict
+from contextvars import ContextVar
 from datetime import date
 from typing import List, Optional, Tuple
 
@@ -41,6 +42,9 @@ ROTATION_MIN = 12.0
 CEILING_MINUTES = 40.0
 P_OUT = {"OUT": 1.0, "DOUBTFUL": 0.75}
 FRESH_GAMES, FRESH_MIN = 3, 2
+# Set only inside basketball/shadow.py (the D2 shadow test's frozen set). A
+# context variable, so it never reaches another request.
+_SHADOW_COEFFS: ContextVar = ContextVar("nba_shadow_coeffs", default=None)
 
 
 @session_memo
@@ -125,7 +129,7 @@ def boost(db, player_id: int, team_id: Optional[int], game_date: Optional[date],
     """(minutes factor, [{name, status}] of absent teammates, sd factor) for one player-game."""
     if team_id is None or game_date is None:
         return 1.0, [], 1.0
-    c = coeffs or absence.load("nba_fresh" if fresh_only else "nba")
+    c = coeffs or _SHADOW_COEFFS.get() or absence.load("nba_fresh" if fresh_only else "nba")
     if c.ceiling is None:
         c.ceiling = CEILING_MINUTES
     mates = mates_for(db, team_id, game_date, as_of, fresh_only)

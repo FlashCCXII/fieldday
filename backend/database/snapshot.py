@@ -14,9 +14,9 @@ classified, so a new user-data table can't slip in by default.
 hub_cache: only the frozen model sets and one-time markers ("frozen:%",
 "marker:%"), not cached pages.
 
-projection_snapshots: the NFL shadow test is BLIND until it's judged
-(docs/ABSENCE-ANALYSIS-PLAN.md), so the tiered projection ("on", "factor") is
-stripped from every shadow record. Slice membership and the normal projection
+projection_snapshots: the shadow tests (NFL tiered, NBA calibrated) are BLIND
+until they're judged (docs/ABSENCE-ANALYSIS-PLAN.md), so the candidate's
+projection ("on", "factor") is stripped from every shadow record. Slice membership and the normal projection
 stay, so counts and power can still be checked.
 
 The analysis code runs on SQLite as-is (the tests do):
@@ -44,6 +44,7 @@ INCLUDE = (
 EXCLUDE = ("users", "bets", "follows", "subscriptions", "entitlement_grants", "playbook_runs", "audit_log")
 HUB_CACHE_KEYS = ("frozen:%", "marker:%")
 SHADOW_HIDDEN = ("on", "factor")       # never leaves the database before the judgement
+SHADOW_KEYS = ("shadow_tiered", "shadow_calibrated")   # NFL tiered, NBA calibrated (D2)
 META_TABLE = "_snapshot_meta"
 BATCH = 5000
 
@@ -80,10 +81,12 @@ def _target_metadata(source_md, names):
 def blind(row: dict) -> dict:
     """A projection_snapshots row with the shadow test's tiered numbers removed."""
     adj = row.get("adjustments")
-    if isinstance(adj, dict) and isinstance(adj.get("shadow_tiered"), dict):
-        sh = {k: v for k, v in adj["shadow_tiered"].items() if k not in SHADOW_HIDDEN}
-        row = {**row, "adjustments": {**adj, "shadow_tiered": sh}}
-    return row
+    if not isinstance(adj, dict):
+        return row
+    for k in SHADOW_KEYS:
+        if isinstance(adj.get(k), dict):
+            adj = {**adj, k: {x: v for x, v in adj[k].items() if x not in SHADOW_HIDDEN}}
+    return {**row, "adjustments": adj}
 
 
 def export(source_url: str, out_path: str, skip=(), log=print) -> dict:
