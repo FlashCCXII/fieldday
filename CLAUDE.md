@@ -19,7 +19,10 @@ GitHub: FlashCCXII/fieldday (private).
 - **Production is read-only to Claude.** No attacks or exploit tests against
   the live site; read-only GETs of public endpoints only. The Render connector:
   logs, deploys, metrics and read-only SQL. Never change env vars, services or
-  deploys unless Daniel asks for that exact change.
+  deploys unless Daniel asks for that exact change. IDs (not secrets): workspace
+  "My Workspace" `tea-d2u8iovdiees73cmvv2g`, web service `fieldday`
+  `srv-da95qk8n74is73eudrm0` (auto-deploys on every push to main), Postgres
+  `fieldday-db` `dpg-da964uh42hec73erq8gg-a`. Pass `workspaceId` on each call.
 - Never enter credentials or passwords on Daniel's behalf.
 - Bet backups (`backend/*.sql`) and the stats snapshot (`snapshot/`) stay out of git.
 - A new database table must be classified in `backend/database/snapshot.py`
