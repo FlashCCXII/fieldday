@@ -166,3 +166,28 @@ any run. Nothing above carries over.
   their own baseline rate.
 - If the rate falls, test "minutes × fitted rate" with the same rule as A on PTS.
 - The projection harness must cluster by team-game first.
+
+## Phase 2 test A, run of 5 Nov 2026 (recorded as-is)
+
+- **Receptions (primary):** MAE 1.440 → 1.404, improvement 0.036, 95% CI
+  [−0.015, 0.091]. **Fails the rule.** It stays off.
+- Every market moved the same way. Bias went toward 0: receptions −0.70 → −0.51,
+  yards −7.8 → −5.6, targets −1.1 → −0.8. Calibration error dropped 10.4 → 7.3
+  (receptions). Targets' own lower bound was just above 0 (secondary).
+- The off model under-projects these players badly on this slice. Calibration
+  error is 10–14 here vs ~4 overall.
+- **The run was far too small:** 101 player-games in 33 team-games. The harness
+  drew a random 12,000 player-games across all positions and seasons, and only
+  ~1% landed in the slice. The CI is ~0.1 receptions wide, wider than the effect.
+  This is a design flaw in the harness, not evidence of no effect.
+
+**Committed before re-running (4 Nov rule unchanged):** one re-run of test A on
+the **complete** slice.
+- Every pass catcher in every team-game of a scored season (2023–2026) where a
+  WR1/WR2/TE1/RB1 is designated Out/Doubtful before the game.
+- Same single configuration, same markets, same rule.
+- It also reports what share of box-score absences had a pre-game designation
+  (coverage), and the smallest effect it can detect.
+- **That run is final for A.** Pass or fail, there is no further re-run of A.
+  It contains the 101 rows above, a small optional-stopping bias that the full
+  sample (expected 10×+ larger) dilutes.
