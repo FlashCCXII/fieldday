@@ -98,16 +98,27 @@ GitHub: FlashCCXII/fieldday (private).
 - After building: say what changed and what he needs to do (push, which workflow
   to run), briefly.
 
-## Open threads (keep this current; last updated 30 Nov 2026)
+## Open threads (keep this current; last updated 1 Dec 2026)
 
 **Waiting on Daniel**
-- Push everything from 4fa9a02 on (the 502 fix, QB lookback, weather, line
-  gap, line-pull test, CFB + soccer player props, positions, one soccer
-  player across competitions, odds for CFB/soccer, opponent test).
-- Data refresh → cfb (full) once and → epl (full) until the soccer backfill
+- Push 9bdf924 (CFB seeder speed fix, current CFB rosters, live logs).
+- Render auto-deploy is now "After CI checks pass" (autoDeployTrigger
+  checksPass). Nothing after e363dd8 had deployed as of 1 Dec evening: check
+  the Tests run on GitHub for the latest commit. The seeders run from GitHub,
+  so refreshes aren't blocked, but app changes (props.py) need the deploy.
+- Data refresh → cfb (full) once more (2026 weeks 7-13 were missing on 1 Dec;
+  2023-2025 are complete), and → epl (full) until the soccer backfill
   finishes. Then Data snapshot, for the line-pull test.
-- Render → fieldday → Settings → Auto-Deploy: switch "On Commit" to "After CI
-  Checks Pass".
+
+**CFB refresh history (1 Dec)**
+- Two full runs hit the 90-minute limit. Cause: ORM rows expired at every
+  weekly commit and were re-read one SELECT each (~1,000+ round trips a
+  week). Now plain values: 3 statements a week. 70-minute budget
+  (`--budget-min`), logs print live (PYTHONUNBUFFERED).
+- Current teams come from CFBD's 2026 roster (`seed_current_teams`): the box
+  score wins for anyone who's played this season, transfers move, players
+  on no roster are cleared. CFB is in props.ROSTERED_LEAGUES. On 1 Dec,
+  14,663 players whose last game was 2023-2025 still had a team.
 
 **Check after the deploy (read-only, Render connector)**
 - Memory stays well under 512 MB (`get_metrics` memory_usage). Expect ~310 MB.
