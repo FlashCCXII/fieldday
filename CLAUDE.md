@@ -116,9 +116,13 @@ GitHub: FlashCCXII/fieldday (private).
   240-255). He's held out of featured picks.
 
 **Shadow tests (blind: counts and power only until `--judge` says due)**
-- NBA calibrated (D2): frozen 6 Nov. ~270 slice team-games had shadow rows by
-  30 Nov, so it's likely due (150). Model checks → nba-shadow, then
-  nba-shadow-judge only if it says due. Record the result in the plan as-is.
+- NBA calibrated (D2): frozen 6 Nov. Status on 30 Nov: 144/150 slice
+  team-games, MDE 0.105 (bar 0.10). Count by the report's definition (last
+  pre-tip-off snapshot in the slice, settled, played), not "any shadow row",
+  which said ~319 and was wrong. ~6 a day, so 150 lands about 1 Dec and is
+  due ~3 Dec, once settled. If the MDE is still > 0.10 then, stage 1 prints
+  only "underpowered" and it runs on to 300 (late Dec). Run nba-shadow-judge
+  only when the status says due. Record the result in the plan as-is.
 - NFL tiered: frozen 5 Nov, 51 slice team-games by 30 Nov. Due at the end of
   the 2026 regular season and 120, whichever is later.
 
