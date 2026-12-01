@@ -104,9 +104,6 @@ GitHub: FlashCCXII/fieldday (private).
 - Push everything from 4fa9a02 on (the 502 fix, QB lookback, weather, line
   gap, line-pull test, CFB + soccer player props, positions, one soccer
   player across competitions, odds for CFB/soccer, opponent test).
-- If the repo VARIABLE `ODDS_LEAGUES` is set, add
-  cfb,epl,laliga,bundesliga,seriea,ligue1,ucl to it. Otherwise the workflow
-  default already includes them.
 - Data refresh → cfb (full) once and → epl (full) until the soccer backfill
   finishes. Then Data snapshot, for the line-pull test.
 - Render → fieldday → Settings → Auto-Deploy: switch "On Commit" to "After CI
@@ -142,11 +139,11 @@ GitHub: FlashCCXII/fieldday (private).
   asking ESPN, and it comes out if they refuse. The daily run loads the last 5
   days. A "full" Data refresh for epl backfills the season, resumably, with a
   30-minute budget per run.
-- Odds for CFB and soccer props are mapped (odds/markets.py) but NOT fetched
-  until the Odds API credit budget is checked. Until then, their picks use
-  recent form as the line.
-- Soccer projections are per competition, so UCL players have few games. A
-  cross-competition player model is a possible next step.
+- Odds for CFB and soccer props are fetched (1 Dec), capped at 72 hours ahead.
+  `ODDS_LEAGUES` isn't set as a repo variable, so the workflow default (which
+  includes them) is what runs. Watch the monthly credit total: it's estimated
+  at 16-20K against the 20K plan.
+- Soccer players are one player across competitions (gamelines/soccer_identity.py).
 
 **Opponent adjustment (1 Dec):** all sports adjust for the opponent.
 - The NFL uses the opponent's defence by position.
