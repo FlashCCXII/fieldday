@@ -122,7 +122,10 @@ check("NHL schedule served on /schedule too", [g["game_id"] for g in client.get(
 
 tp = client.get(f"/top-picks?league=nhl&game_id={up.id}")
 check("NHL top picks served", (tp.status_code, isinstance(tp.json(), list)), (200, True))
-check("soccer has no player picks", client.get("/top-picks?league=epl").status_code, 400)
+# Dec 2026: soccer has player props now (ESPN match stats).
+check("soccer top picks served", client.get("/top-picks?league=epl").status_code, 200)
+check("a league without player markets still refuses",
+      client.get("/top-picks?league=worldcup").status_code, 400)
 
 # --- past weeks: NHL snapshots ---
 from history import archive, report  # noqa: E402

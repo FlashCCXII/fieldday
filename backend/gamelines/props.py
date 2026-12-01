@@ -118,6 +118,26 @@ MARKETS: Dict[str, Dict[str, dict]] = {
 }
 
 
+# Soccer (ESPN match stats, gamelines/espn_soccer.py): one market set for every
+# competition. Outfield players share "outfield"; their display group is their
+# position (forward / midfielder / defender).
+SOCCER_LEAGUES = ("epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")
+SOCCER_MARKETS = {
+    "SHOTS": {"group": "outfield", "stats": {"totalShots": 1}},
+    "SHOTS_ON_TARGET": {"group": "outfield", "stats": {"shotsOnTarget": 1}},
+    "GOALS": {"group": "outfield", "stats": {"totalGoals": 1}},
+    "ASSISTS": {"group": "outfield", "stats": {"goalAssists": 1}},
+    "PASSES": {"group": "outfield", "stats": {"totalPasses": 1}},
+    "GOALS_ASSISTS": {"group": "outfield", "stats": {"totalGoals": 1, "goalAssists": 1}, "extra": True},
+    "TACKLES": {"group": "outfield", "stats": {"totalTackles": 1}, "extra": True},
+    "FOULS": {"group": "outfield", "stats": {"foulsCommitted": 1}, "extra": True},
+    "SAVES": {"group": "keeper", "stats": {"saves": 1}},
+    "GOALS_AGAINST": {"group": "keeper", "stats": {"goalsConceded": 1}, "extra": True},
+}
+for _lg in SOCCER_LEAGUES:
+    MARKETS[_lg] = SOCCER_MARKETS
+
+
 def market(league: str, key: str) -> Optional[dict]:
     return MARKETS.get(league, {}).get((key or "").upper())
 
@@ -141,6 +161,9 @@ def group_of(league: str, position: Optional[str]) -> List[str]:
         return ["pitcher"] if pos == "P" else ["batter"]
     if league == "wnba":
         return ["player"]
+    if league in SOCCER_LEAGUES:
+        return {"G": ["keeper"], "D": ["defender", "outfield"], "M": ["midfielder", "outfield"],
+                "F": ["forward", "outfield"]}.get(pos, ["outfield"])
     if league == "cfb":
         return {"QB": ["passer", "rusher"], "RB": ["rusher", "receiver"], "WR": ["receiver"],
                 "TE": ["receiver"]}.get(pos, [])
@@ -358,7 +381,9 @@ def price(db, league: str, player_id: int, mkey: str, opponent_team_id: Optional
 
 # Default (trimmed) view per group: how many to show before "Full roster".
 PRIMARY = {"nhl": {"skater": 12, "goalie": 1}, "mlb": {"batter": 9, "pitcher": 1}, "wnba": {"player": 8},
-           "cfb": {"passer": 1, "rusher": 2, "receiver": 4}}
+           "cfb": {"passer": 1, "rusher": 2, "receiver": 4},
+           **{lg: {"forward": 3, "midfielder": 4, "defender": 4, "keeper": 1, "outfield": 3}
+              for lg in ("epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")}}
 ROSTER_GAMES = 10
 
 
@@ -446,6 +471,7 @@ def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
                         "is_primary": bool(rank <= limits.get(g, 0) and (apps.get(p.id) or score >= 1e9)),
                         "headshot_url": p.headshot_url, "props": markets_for(league, p.position),
                         "is_home": is_home, "team_id": team_id})
-    order = {"skater": 0, "goalie": 1, "batter": 0, "pitcher": 1, "player": 0, "passer": 0, "rusher": 1, "receiver": 2}
+    order = {"skater": 0, "goalie": 1, "batter": 0, "pitcher": 1, "player": 0, "passer": 0, "rusher": 1, "receiver": 2,
+             "forward": 0, "midfielder": 1, "defender": 2, "outfield": 3, "keeper": 4}
     out.sort(key=lambda r: (order.get(r["position_group"], 9), r["depth_rank"]))
     return out

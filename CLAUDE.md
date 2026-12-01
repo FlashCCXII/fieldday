@@ -126,6 +126,22 @@ GitHub: FlashCCXII/fieldday (private).
 - NFL tiered: frozen 5 Nov, 51 slice team-games by 30 Nov. Due at the end of
   the 2026 regular season and 120, whichever is later.
 
+**New player data (30 Nov)**
+- CFB player props come from CFBD `/games/players`. CFBD's terms allow
+  commercial use. The daily CFB refresh loads this season (about 15 calls). A
+  "full" Data refresh for cfb backfills 3 more seasons (about 70 calls; the free
+  tier allows 1,000 a month).
+- Soccer player props come from ESPN's undocumented JSON (gamelines/espn_soccer.py),
+  about 35 calls a match. **ESPN's terms don't grant commercial use.** Daniel is
+  asking ESPN, and it comes out if they refuse. The daily run loads the last 5
+  days. A "full" Data refresh for epl backfills the season, resumably, with a
+  30-minute budget per run.
+- Odds for CFB and soccer props are mapped (odds/markets.py) but NOT fetched
+  until the Odds API credit budget is checked. Until then, their picks use
+  recent form as the line.
+- Soccer projections are per competition, so UCL players have few games. A
+  cross-competition player model is a possible next step.
+
 **Done, no action:** the NFL injury history refresh (marker set 7 Nov).
 
 **Next work, in order (Daniel picks)**

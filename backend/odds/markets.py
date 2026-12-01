@@ -56,6 +56,10 @@ ODDS_MARKETS = {
         "RUSH_REC_YARDS": "player_rush_reception_yds",
         "PASS_RUSH_YARDS": "player_pass_rush_yds",
     },
+    # Soccer (every competition): mapped, not fetched by default (credit budget).
+    **{lg: {"GOALS": "player_goal_scorer_anytime", "SHOTS_ON_TARGET": "player_shots_on_target",
+            "SHOTS": "player_shots", "ASSISTS": "player_assists"}
+       for lg in ("epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")},
     "wnba": {
         "POINTS": "player_points",
         "REBOUNDS": "player_rebounds",

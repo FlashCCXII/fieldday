@@ -145,7 +145,8 @@ export function marketLabel(prop) {
                     "earned runs": "Earned runs allowed", "batters faced": "Batters faced",
                     "pitches thrown": "Pitches thrown", "pitcher strikes": "Strikes thrown",
                     "pitcher balls": "Balls thrown", "plate appearances": "Plate appearances",
-                    "walks allowed": "Walks allowed", "hits allowed": "Hits allowed" };
+                    "walks allowed": "Walks allowed", "hits allowed": "Hits allowed",
+                    "goals assists": "Goals + assists", "shots on target": "Shots on target" };
   if (special[s]) return special[s];
   return s.charAt(0).toUpperCase() + s.slice(1);
 }

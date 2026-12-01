@@ -7,6 +7,11 @@ football-data.org.
   python database/soccer_seeder.py            this season, every competition (daily)
   python database/soccer_seeder.py --full     last season and this one
   python database/soccer_seeder.py --only epl,ucl
+  python database/soccer_seeder.py --players-since 2026-08-01 --budget-min 60   player stats backfill
+
+Player match stats come from ESPN (gamelines/espn_soccer.py), ~35 calls a
+match: the daily run takes the last 5 days' matches; --full backfills the
+season, resumably.
 
 One request per competition-season (all its matches), so a full run is ~14
 requests - well inside the free tier's 10/minute with the client's pacing.
@@ -81,10 +86,74 @@ def seed_colors(db, client, league: str, season: int, log=print) -> int:
     return n
 
 
+def seed_player_stats(db, espn, league: str, since: date, budget_s: float = 1800.0, log=print,
+                      now=None) -> dict:
+    """
+    Player match stats from ESPN (gamelines/espn_soccer.py) for finished
+    fixtures since `since` that have none yet. Resumable: a match is stored
+    whole or not at all, and the run stops at the time budget.
+    """
+    import time as _time
+    from gamelines import espn_soccer as es
+    from gamelines.models import LeagueGame, LeaguePlayerGameStat, LeagueTeam
+    if league not in es.SLUGS:
+        return {"matches": 0, "player_games": 0, "unmatched": 0}
+    start = _time.time()
+    have = {gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter(LeaguePlayerGameStat.league == league).distinct()}
+    games = (db.query(LeagueGame).filter(LeagueGame.league == league, LeagueGame.completed.is_(True),
+                                         LeagueGame.home_score.isnot(None), LeagueGame.game_date >= since)
+             .order_by(LeagueGame.game_date).all())
+    games = [g for g in games if g.id not in have]
+    teams = {t.id: t for t in db.query(LeagueTeam).filter(LeagueTeam.league == league)}
+    cache = Cache(db, league)
+    boards, matches, stored, unmatched = {}, 0, 0, 0
+    for g in games:
+        if _time.time() - start > budget_s:
+            log(f"  {league}: time budget reached, {len(games) - matches - unmatched} matches left for the next run")
+            break
+        events = []
+        for day in es.days_to_check(g):
+            if day not in boards:
+                boards[day] = es.parse_events(espn.scoreboard(league, day))
+            events += boards[day]
+        ev = es.match_event(g, teams.get(g.home_team_id), teams.get(g.away_team_id), events)
+        if ev is None:
+            unmatched += 1
+            continue
+        rows = []
+        for side, team_id in (("home", g.home_team_id), ("away", g.away_team_id)):
+            for e in es.parse_roster(espn.roster(league, ev["id"], ev[side]["id"])):
+                st = es.parse_stats(espn.get(e["stats_ref"])) if e["stats_ref"] else {}
+                if not st.get("minutes"):
+                    continue                          # an unused sub
+                rows.append((e, team_id, st))
+        for e, team_id, st in rows:
+            known = cache.players.get(str(e["id"]))
+            info = {}
+            if known is None or not known.position:
+                info = es.parse_athlete(espn.get(e["athlete_ref"])) if e["athlete_ref"] else {}
+            player = cache.player(e["id"], name=info.get("name") or (known.name if known else str(e["id"])),
+                                  team_id=team_id, position=info.get("position"))
+            cache.stat(g.id, player.id, team_id=team_id, usage=st.get("minutes"), starter=e["starter"], stats=st)
+            stored += 1
+        g.extra = {**(g.extra or {}), "espn_event": ev["id"]}
+        db.commit()
+        matches += 1
+    log(f"  {league}: player stats for {matches} match(es), {stored} player-games"
+        + (f", {unmatched} not found on ESPN" if unmatched else ""))
+    return {"matches": matches, "player_games": stored, "unmatched": unmatched}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--full", action="store_true")
     ap.add_argument("--only", default="")
+    ap.add_argument("--no-players", action="store_true", help="fixtures only, no ESPN player stats")
+    ap.add_argument("--players-days", type=int, default=5,
+                    help="player stats for matches in the last N days (the daily run)")
+    ap.add_argument("--players-since", default="", help="YYYY-MM-DD: backfill player stats from this date")
+    ap.add_argument("--budget-min", type=float, default=30.0,
+                    help="stop player stats after this many minutes (the daily run needs ~3)")
     args = ap.parse_args(argv)
     run_migrations(engine)
     client, db = src.FootballDataClient(), SessionLocal()
@@ -101,6 +170,23 @@ def main(argv=None):
                 seed_competition(db, client, lg, s)
             if lg not in ("worldcup", "euro"):
                 seed_colors(db, client, lg, now)
+        if not args.no_players:
+            from datetime import timedelta
+            from gamelines import espn_soccer
+            espn = espn_soccer.ESPNClient()
+            # --full (a manual "full" Data refresh) backfills the season so far;
+            # resumable, so repeat runs finish a backfill the budget cut short.
+            since = (date.fromisoformat(args.players_since) if args.players_since
+                     else date(now, 7, 1) if args.full
+                     else date.today() - timedelta(days=args.players_days))
+            budget = args.budget_min * 60
+            t0 = __import__("time").time()
+            for lg in leagues:
+                left = budget - (__import__("time").time() - t0)
+                if left <= 0:
+                    break
+                seed_player_stats(db, espn, lg, since, budget_s=left)
+            print(f"ESPN calls this run: {espn.calls}")
     finally:
         db.close()
     return 0
