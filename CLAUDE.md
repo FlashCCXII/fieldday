@@ -97,3 +97,43 @@ GitHub: FlashCCXII/fieldday (private).
 - Big specs go in stages, with tests, a build and a commit at the end of each stage.
 - After building: say what changed and what he needs to do (push, which workflow
   to run), briefly.
+
+## Open threads (keep this current; last updated 30 Nov 2026)
+
+**Waiting on Daniel**
+- Push: 4fa9a02 (502/OOM fix), 54145b8 (QB starter lookback), 8c93182 (live
+  weather), 79f8fcb (line-gap guard), plus this file.
+- Render → fieldday → Settings → Auto-Deploy: switch "On Commit" to "After CI
+  Checks Pass".
+
+**Check after the deploy (read-only, Render connector)**
+- Memory stays well under 512 MB (`get_metrics` memory_usage). Expect ~310 MB.
+- The first NFL snapshot run after deploy (daily 16:00/22:00 UTC) fills
+  `nfl_games.forecast_wind` for upcoming outdoor games. The run log line is
+  "[nfl] weather: N forecast". If N is 0, the NWS response format differs
+  from football/weather.py.
+- Mac Jones' PASSING_YARDS snapshot now comes from his starts (expect roughly
+  240-255). He's held out of featured picks.
+
+**Shadow tests (blind: counts and power only until `--judge` says due)**
+- NBA calibrated (D2): frozen 6 Nov. ~270 slice team-games had shadow rows by
+  30 Nov, so it's likely due (150). Model checks → nba-shadow, then
+  nba-shadow-judge only if it says due. Record the result in the plan as-is.
+- NFL tiered: frozen 5 Nov, 51 slice team-games by 30 Nov. Due at the end of
+  the 2026 regular season and 120, whichever is later.
+
+**Done, no action:** the NFL injury history refresh (marker set 7 Nov).
+
+**Next work, in order (Daniel picks)**
+1. "Pull toward the line" test, all sports: blend the projection toward the
+   posted line by a share fitted on earlier weeks and judged on later ones.
+   Needs a pre-registration first.
+2. RB/WR "new starter": when the starter is Out and he's next on the depth
+   chart, project from his high-snap games or the position's starter average.
+   Same idea as the QB lookback.
+3. Weather: a stronger wind effect (season split) and rain, using NOAA's free
+   historical data. Open-Meteo's free tier is non-commercial, so it's out.
+4. Smaller: the NBA boost window mixes seasons for a team's first 10 games.
+   QB passing-TD projections looked low on some featured picks (Herbert 0.6,
+   McCarthy 0.5). An NBA "full roster" plan (phase D found those games
+   over-projected).
