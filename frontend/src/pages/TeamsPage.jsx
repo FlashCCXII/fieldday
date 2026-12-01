@@ -51,7 +51,7 @@ export function TeamsPage({ league: current }) {
   );
 }
 
-const ROSTER_ORDER = ["QB", "RB", "WR", "TE", "K", "skater", "goalie", "batter", "pitcher"];
+const ROSTER_ORDER = ["QB", "RB", "WR", "TE", "K", "passer", "rusher", "receiver", "skater", "goalie", "batter", "pitcher", "forward", "midfielder", "defender", "keeper"];
 
 export function TeamPage() {
   const { league, id } = useParams();

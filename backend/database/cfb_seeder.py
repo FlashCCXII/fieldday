@@ -26,7 +26,7 @@ from database.base import Base  # noqa: E402
 from database.db_updater import SessionLocal, engine  # noqa: E402
 from database.schema_migrations import run_migrations  # noqa: E402
 from gamelines import cfb_source as src  # noqa: E402
-from gamelines.models import LeagueGame, LeagueTeam  # noqa: E402
+from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat, LeagueTeam  # noqa: E402
 
 LEAGUE = "cfb"
 # How far back history goes. Kept short on purpose: with NIL and the transfer
@@ -129,14 +129,61 @@ def seed_season(db, client, season: int, log=print) -> dict:
     return summary
 
 
+def seed_player_stats(db, client, season: int, log=print) -> dict:
+    """
+    Player box scores (CFBD /games/players), one call per week that has
+    finished games without stats yet - about 17 calls for a whole season, so
+    the free tier's 1,000 a month is plenty. Positions are read off usage
+    (cfb_source.infer_position): the box score doesn't carry them.
+    """
+    from sqlalchemy import func
+    from gamelines.store import Cache
+    have = {gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter(LeaguePlayerGameStat.league == LEAGUE).distinct()}
+    games = (db.query(LeagueGame).filter(LeagueGame.league == LEAGUE, LeagueGame.season == season,
+                                         LeagueGame.completed.is_(True), LeagueGame.home_score.isnot(None)).all())
+    todo = sorted({(g.season_type or "regular", g.week) for g in games if g.id not in have and g.week is not None},
+                  key=lambda x: (x[0] != "regular", x[1]))
+    by_ext = {g.ext_id: g for g in games}
+    cache = Cache(db, LEAGUE)
+    stored = weeks = 0
+    for season_type, week in todo:
+        payload = client.get("/games/players", year=season, week=week, seasonType=season_type)
+        weeks += 1
+        for game in src.parse_player_stats(payload):
+            g = by_ext.get(game["game_ext"])
+            if g is None or g.id in have:
+                continue
+            for side in game["sides"]:
+                team_id = g.home_team_id if side["home_away"] == "home" else g.away_team_id if side["home_away"] == "away" else None
+                if team_id is None:
+                    continue
+                for aid, p in side["players"].items():
+                    pos = src.infer_position(p["stats"])
+                    known = cache.players.get(str(aid))
+                    player = cache.player(aid, name=p["name"] or aid, team_id=team_id,
+                                          position=None if known is not None and known.position else pos)
+                    if pos == "QB" and player.position != "QB":
+                        player.position = "QB"         # 10+ attempts: a passer, whatever we guessed before
+                    stats = src.fill_zeros(p["stats"], player.position)
+                    cache.stat(g.id, player.id, team_id=team_id, usage=src.touches(stats),
+                               starter=None, stats=stats)
+                    stored += 1
+            have.add(g.id)
+        db.commit()
+    log(f"  {season}: player stats for {weeks} week(s), {stored} player-games")
+    return {"weeks": weeks, "player_games": stored}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true",
                         help=f"The last {SEASONS_BACK} seasons plus the current one.")
     parser.add_argument("--season", type=int)
+    parser.add_argument("--no-players", action="store_true", help="Game lines only (skip player box scores).")
     args = parser.parse_args()
 
-    Base.metadata.create_all(bind=engine, tables=[LeagueTeam.__table__, LeagueGame.__table__])
+    Base.metadata.create_all(bind=engine, tables=[LeagueTeam.__table__, LeagueGame.__table__,
+                                                  LeaguePlayer.__table__, LeaguePlayerGameStat.__table__])
     run_migrations(engine)
 
     now = current_season()
@@ -147,6 +194,8 @@ def main():
     try:
         for season in seasons:
             seed_season(db, client, season)
+            if not args.no_players:
+                seed_player_stats(db, client, season)
     except SignCheckFailed as exc:
         print(f"::error::{exc}")
         return 1

@@ -46,8 +46,10 @@ LEAGUE_MARKETS = {
     "wnba": {"player": ["POINTS", "REBOUNDS", "ASSISTS", "THREES"]},
     "nhl": {"skater": ["POINTS", "SHOTS_ON_GOAL", "ASSISTS"], "goalie": ["SAVES"]},
     "mlb": {"batter": ["HITS", "TOTAL_BASES", "HITS_RUNS_RBIS"], "pitcher": ["PITCHER_STRIKEOUTS", "PITCHER_OUTS"]},
+    "cfb": {"passer": ["PASSING_YARDS", "PASS_COMPLETIONS"], "rusher": ["RUSHING_YARDS", "RUSHING_ATTEMPTS"],
+            "receiver": ["RECEIVING_YARDS", "RECEPTIONS"]},
 }
-ARCHIVE_LEAGUES = ("nfl", "nba", "wnba", "mlb", "nhl")
+ARCHIVE_LEAGUES = ("nfl", "nba", "wnba", "mlb", "nhl", "cfb")
 # Reconstruction: how many per team, by pre-game usage.
 RECONSTRUCT_DEPTH = {"QB": ("pass_attempts", 1), "RB": ("touches", 2), "WR": ("targets", 3), "TE": ("targets", 1)}
 PREGAME_HOURS = 4          # a snapshot this close to kickoff is the "pregame" one

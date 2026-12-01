@@ -27,7 +27,7 @@ import { GLOSSARY } from "../copy/index.js";
 import { cn } from "../utils/cn.js";
 
 // Sports with player projections (backend history/routes.py SUPPORTED).
-const SUPPORTED = ["nfl", "nba", "wnba", "mlb", "nhl"];
+const SUPPORTED = ["nfl", "nba", "wnba", "mlb", "nhl", "cfb"];
 
 const OUTCOME = {
   hit: { icon: Check, cls: "border-positive/30 bg-positive/10 text-positive", word: "hit" },

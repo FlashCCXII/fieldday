@@ -42,6 +42,20 @@ ODDS_MARKETS = {
         "fantasy": "player_fantasy_points",      # DFS apps only
     },
     # Keys are OUR market keys (gamelines/props.py MARKETS).
+    # CFB uses the NFL's market names on The Odds API. Not in DEFAULT_MARKETS
+    # yet: adding them spends credits, so check the budget first.
+    "cfb": {
+        "PASSING_YARDS": "player_pass_yds",
+        "RUSHING_YARDS": "player_rush_yds",
+        "RECEIVING_YARDS": "player_reception_yds",
+        "RECEPTIONS": "player_receptions",
+        "PASSING_TDS": "player_pass_tds",
+        "PASS_COMPLETIONS": "player_pass_completions",
+        "PASS_ATTEMPTS": "player_pass_attempts",
+        "RUSHING_ATTEMPTS": "player_rush_attempts",
+        "RUSH_REC_YARDS": "player_rush_reception_yds",
+        "PASS_RUSH_YARDS": "player_pass_rush_yds",
+    },
     "wnba": {
         "POINTS": "player_points",
         "REBOUNDS": "player_rebounds",

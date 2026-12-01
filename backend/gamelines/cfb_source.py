@@ -230,3 +230,94 @@ def sign_check(pairs: List[tuple]) -> Optional[float]:
     if sxx == 0 or syy == 0:
         return None
     return sxy / (sxx * syy) ** 0.5
+
+
+# --- player box scores (GET /games/players) -----------------------------------------
+#
+# Shape (CFBD docs, GamePlayerStats, Dec 2026): [{id, teams: [{team, conference,
+# homeAway, points, categories: [{name, types: [{name, athletes: [{id, name,
+# stat}]}]}]}]}]. `stat` is a string: "18/27" for C/ATT, "--" when empty.
+# Terms (collegefootballdata.com/terms, Aug 2026): commercial use permitted;
+# projections built from the data are ours to publish; no raw redistribution.
+
+# (category, CFBD type) -> our stat key. "C/ATT", "FG" and "XP" split in two.
+PLAYER_STAT_KEYS = {
+    ("passing", "YDS"): "passYds", ("passing", "TD"): "passTD", ("passing", "INT"): "passInt",
+    ("rushing", "CAR"): "rushAtt", ("rushing", "YDS"): "rushYds", ("rushing", "TD"): "rushTD",
+    ("rushing", "LONG"): "rushLong",
+    ("receiving", "REC"): "rec", ("receiving", "YDS"): "recYds", ("receiving", "TD"): "recTD",
+    ("receiving", "LONG"): "recLong",
+    ("kicking", "PTS"): "kickPts",
+    ("defensive", "TOT"): "tackles", ("defensive", "SACKS"): "sacks",
+    ("interceptions", "INT"): "defInt",
+}
+SPLIT_KEYS = {("passing", "C/ATT"): ("passCmp", "passAtt"), ("kicking", "FG"): ("fgMade", "fgAtt"),
+              ("kicking", "XP"): ("xpMade", "xpAtt")}
+
+
+def _num(s) -> Optional[float]:
+    try:
+        return float(str(s).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_player_stats(payload) -> List[dict]:
+    """-> [{"game_ext", "sides": [{"home_away", "players": {athlete_id: {"name", "stats"}}}]}]."""
+    out = []
+    for g in payload or []:
+        sides = []
+        for t in g.get("teams") or []:
+            players: Dict[str, dict] = {}
+            for cat in t.get("categories") or []:
+                cname = (cat.get("name") or "").strip()
+                for typ in cat.get("types") or []:
+                    tname = (typ.get("name") or "").strip().upper()
+                    for a in typ.get("athletes") or []:
+                        aid = str(a.get("id") or "").strip()
+                        if not aid or aid.startswith("-"):          # team totals use negative ids
+                            continue
+                        p = players.setdefault(aid, {"name": a.get("name"), "stats": {}})
+                        if (cname, tname) in SPLIT_KEYS:
+                            parts = str(a.get("stat") or "").split("/")
+                            if len(parts) == 2 and _num(parts[0]) is not None and _num(parts[1]) is not None:
+                                k1, k2 = SPLIT_KEYS[(cname, tname)]
+                                p["stats"][k1], p["stats"][k2] = _num(parts[0]), _num(parts[1])
+                        elif (cname, tname) in PLAYER_STAT_KEYS:
+                            v = _num(a.get("stat"))
+                            if v is not None:
+                                p["stats"][PLAYER_STAT_KEYS[(cname, tname)]] = v
+            sides.append({"home_away": (t.get("homeAway") or t.get("home_away") or "").lower(), "players": players})
+        out.append({"game_ext": str(g.get("id")), "sides": sides})
+    return out
+
+
+def infer_position(stats: dict) -> Optional[str]:
+    """CFBD's box score has no positions: read one off his usage. QB / RB / WR (pass catchers) / K, else None."""
+    if (stats.get("passAtt") or 0) >= 10:
+        return "QB"
+    rush, rec = stats.get("rushAtt") or 0, stats.get("rec") or 0
+    if rush >= 3 and rush >= rec:
+        return "RB"
+    if rec >= 1:
+        return "WR"
+    if (stats.get("fgAtt") or 0) or (stats.get("xpAtt") or 0):
+        return "K"
+    return None
+
+
+def touches(stats: dict) -> float:
+    return float((stats.get("passAtt") or 0) + (stats.get("rushAtt") or 0) + (stats.get("rec") or 0))
+
+
+# CFBD only lists a player under a category he recorded something in, so a
+# receiver's 0-catch game would vanish and his average would run high. Once we
+# know his position, the stats his markets read default to 0 in any game he
+# shows up in. A game where he recorded nothing at all is still invisible.
+ZERO_KEYS = {"QB": ("passAtt", "passCmp", "passYds", "passTD", "passInt", "rushAtt", "rushYds", "rushTD"),
+             "RB": ("rushAtt", "rushYds", "rushTD", "rec", "recYds", "recTD"),
+             "WR": ("rec", "recYds", "recTD")}
+
+
+def fill_zeros(stats: dict, position: Optional[str]) -> dict:
+    return {**{k: 0.0 for k in ZERO_KEYS.get(position or "", ())}, **stats}

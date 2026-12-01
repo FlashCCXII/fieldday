@@ -47,6 +47,22 @@ OPP_CAP = 0.15
 #            (as box-score keys: singles = hits - 2B - 3B - HR)
 #   pitcher  W 6, quality start 4, ER -3, K 3, out 1
 MARKETS: Dict[str, Dict[str, dict]] = {
+    # College football (CFBD box scores, database/cfb_seeder.py). Same market
+    # keys as the NFL so labels, odds mapping and the UI carry over. Groups
+    # come from the position read off his usage (cfb_source.infer_position).
+    "cfb": {
+        "PASSING_YARDS": {"group": "passer", "stats": {"passYds": 1}},
+        "PASSING_TDS": {"group": "passer", "stats": {"passTD": 1}},
+        "PASS_COMPLETIONS": {"group": "passer", "stats": {"passCmp": 1}},
+        "PASS_ATTEMPTS": {"group": "passer", "stats": {"passAtt": 1}},
+        "INTERCEPTIONS": {"group": "passer", "stats": {"passInt": 1}, "extra": True},
+        "PASS_RUSH_YARDS": {"group": "passer", "stats": {"passYds": 1, "rushYds": 1}, "extra": True},
+        "RUSHING_YARDS": {"group": "rusher", "stats": {"rushYds": 1}},
+        "RUSHING_ATTEMPTS": {"group": "rusher", "stats": {"rushAtt": 1}},
+        "RUSH_REC_YARDS": {"group": "rusher", "stats": {"rushYds": 1, "recYds": 1}, "extra": True},
+        "RECEIVING_YARDS": {"group": "receiver", "stats": {"recYds": 1}},
+        "RECEPTIONS": {"group": "receiver", "stats": {"rec": 1}},
+    },
     "nhl": {
         "SHOTS_ON_GOAL": {"group": "skater", "stats": {"sog": 1}},
         "POINTS": {"group": "skater", "stats": {"points": 1}},
@@ -125,6 +141,9 @@ def group_of(league: str, position: Optional[str]) -> List[str]:
         return ["pitcher"] if pos == "P" else ["batter"]
     if league == "wnba":
         return ["player"]
+    if league == "cfb":
+        return {"QB": ["passer", "rusher"], "RB": ["rusher", "receiver"], "WR": ["receiver"],
+                "TE": ["receiver"]}.get(pos, [])
     return []
 
 
@@ -338,7 +357,8 @@ def price(db, league: str, player_id: int, mkey: str, opponent_team_id: Optional
 # --- rosters ----------------------------------------------------------------------
 
 # Default (trimmed) view per group: how many to show before "Full roster".
-PRIMARY = {"nhl": {"skater": 12, "goalie": 1}, "mlb": {"batter": 9, "pitcher": 1}, "wnba": {"player": 8}}
+PRIMARY = {"nhl": {"skater": 12, "goalie": 1}, "mlb": {"batter": 9, "pitcher": 1}, "wnba": {"player": 8},
+           "cfb": {"passer": 1, "rusher": 2, "receiver": 4}}
 ROSTER_GAMES = 10
 
 
@@ -426,6 +446,6 @@ def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
                         "is_primary": bool(rank <= limits.get(g, 0) and (apps.get(p.id) or score >= 1e9)),
                         "headshot_url": p.headshot_url, "props": markets_for(league, p.position),
                         "is_home": is_home, "team_id": team_id})
-    order = {"skater": 0, "goalie": 1, "batter": 0, "pitcher": 1, "player": 0}
+    order = {"skater": 0, "goalie": 1, "batter": 0, "pitcher": 1, "player": 0, "passer": 0, "rusher": 1, "receiver": 2}
     out.sort(key=lambda r: (order.get(r["position_group"], 9), r["depth_rank"]))
     return out

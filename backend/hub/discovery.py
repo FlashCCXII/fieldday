@@ -47,7 +47,7 @@ TREND_WINDOW = 10
 EXTREME_LOW, EXTREME_HIGH = 2, 8
 MIN_STREAK = 5
 # Leagues whose prop lines are fetched (odds/markets.py ODDS_MARKETS).
-TREND_LEAGUES = ("nfl", "nba", "wnba", "mlb", "nhl")
+TREND_LEAGUES = ("nfl", "nba", "wnba", "mlb", "nhl", "cfb")
 MIN_POPULAR_USERS = 3
 MIN_USER_SLIPS = 10
 RECENT_PLAYS = 5

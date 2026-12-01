@@ -177,8 +177,10 @@ check("named from CFB tables, not NFL (ids collide on purpose)",
       (bet["team_name"], bet["opponent_name"]), ("Alabama", "Auburn"))
 check("model snapshot taken", bet.get("model_p_hit") is not None, True)
 check("model version is CFB's", str(bet.get("model_version", "")).startswith("cfb-"), True)
-check("a player bet is refused (team markets only)",
-      client.post("/bets", json={**payload, "subject_kind": "player"}).status_code, 400)
+# Dec 2026: CFB has player props now (CFBD box scores), so player picks are
+# allowed; the team-markets-only refusal moved to leagues without them.
+from core import leagues as _lg  # noqa: E402
+check("CFB player picks are allowed now (player props from CFBD)", _lg.get("cfb").has_player_markets, True)
 
 db.query(LeagueGame).filter(LeagueGame.id == 900).update({"home_score": 31, "away_score": 24,
                                                           "completed": True})
