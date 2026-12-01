@@ -221,6 +221,17 @@ def read_root():
 # 503 when the database is unreachable, so the uptime monitor (and Render)
 # see an outage instead of a 200 that says "error" in its body. The
 # exception's text isn't echoed: it can carry the connection host.
+from core import heavy as _heavy  # noqa: E402
+
+
+@app.exception_handler(_heavy.Busy)
+async def _busy_handler(request, exc):
+    # A heavy computation queued longer than core/heavy.WAIT_SECONDS: say so,
+    # rather than a 500. The frontend retries on its next load.
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"detail": "Busy right now, try again in a moment."}, status_code=503)
+
+
 @app.get("/health")
 def health_check(db: Session = Depends(get_db)):
     from fastapi.responses import JSONResponse
@@ -1964,11 +1975,19 @@ def top_picks_route(
     ttl = _top_picks_ttl()
     # game_id LAST so the day-eviction below (k[3]) still reads the date.
     key = (league, days, limit, clock.sports_today().isoformat(), game_id)
-    hit = _TOP_PICKS_CACHE.get(key)
-    if ttl and hit and _time.monotonic() - hit[0] < ttl:
-        return hit[1]
-    picks = get_top_picks(league=league, days=days, limit=limit, game_id=game_id, db=db)
-    if ttl:
+    def cached():
+        hit = _TOP_PICKS_CACHE.get(key)
+        return hit[1] if ttl and hit and _time.monotonic() - hit[0] < ttl else None
+
+    found = cached()
+    if found is not None:
+        return found
+    # One heavy computation at a time (core/heavy.py: the OOM kills, 1 Dec 2026).
+    from core import heavy
+    kind, picks = heavy.run(
+        lambda: ("computed", get_top_picks(league=league, days=days, limit=limit, game_id=game_id, db=db)),
+        recheck=lambda: (("cached", h) if (h := cached()) is not None else None))
+    if kind == "computed" and ttl:
         # Bounded: drop entries from previous days before adding a new one.
         for old_key in [k for k in _TOP_PICKS_CACHE if k[3] != key[3]]:
             _TOP_PICKS_CACHE.pop(old_key, None)

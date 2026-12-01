@@ -49,6 +49,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8000 \
     OPENBLAS_NUM_THREADS=1 \
+    # glibc gives each thread its own malloc arena; on a 512 MB box that
+    # fragmentation alone measured ~70 MB (backend/core/heavy.py).
+    MALLOC_ARENA_MAX=2 \
     OMP_NUM_THREADS=1 \
     MKL_NUM_THREADS=1
 

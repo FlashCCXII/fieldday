@@ -61,13 +61,26 @@ def get_or_compute(db, section: str, key: str, compute: Callable[[], dict], ttl:
     row = db.get(HubCache, full)
     if row is not None and _age(row) < ttl:
         return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat()}
+
+    def fresh():
+        # Another request may have computed it while this one queued.
+        db.expire_all()
+        r = db.get(HubCache, full)
+        if r is not None and _age(r) < ttl:
+            return "cached", {**json.loads(r.payload), "computed_at": _aware(r.computed_at).isoformat()}
+        return None
+
+    # One heavy computation at a time (core/heavy.py: the OOM kills, 1 Dec 2026).
+    from core import heavy
     try:
-        value = compute()
+        kind, value = heavy.run(lambda: ("computed", compute()), recheck=fresh)
     except Exception as exc:  # noqa: BLE001 - old data beats an error on the home page
         db.rollback()
         print(f"⚠️  hub {full}: {type(exc).__name__}: {exc}")
         if row is not None:
             return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat(), "stale": True}
         raise
+    if kind == "cached":
+        return value
     row = store(db, full, value)
     return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat()}
