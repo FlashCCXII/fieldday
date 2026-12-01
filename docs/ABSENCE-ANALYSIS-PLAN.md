@@ -516,3 +516,73 @@ Notes, not results:
   those team-games. If it's underpowered (MDE > 0.10 PTS), only the MDE is
   printed and the test runs on to 300, where it's final. The data copy strips
   the calibrated numbers.
+
+## QB role change: "starter lookback" (pre-registered 30 Nov 2026, before any run)
+
+**The case.** Mac Jones (SF) took over from Brock Purdy in week 12. The week 14
+projection was 61.7 passing yards against a posted 211.5. Seven of his last 10
+games were backup appearances, with 0 to 5 yards in 0 to 9 snaps, so they're
+averaged in as real games. The role-window mode that would have helped was
+measured 5 Oct across all positions and stayed off. On passing yards it was
+better on MAE, but n = 35 and calibration fell apart, because the spread came
+from a handful of games.
+
+**Variant (one):** `qb_starter_lookback`. For a QB who starts now but has fewer
+than half starter games (15+ attempts) in his last 10, the form window becomes
+his last 10 starter games, looking back up to 3 seasons. Everything after that
+(decay, team discount, opponent, defence, spread) is unchanged. It needs at
+least 3 such games, or nothing changes. "Starts now":
+- Backtest: he led his team in pass attempts in its previous game.
+- Live: a depth override if one is set, otherwise the same rule.
+
+**Slice.** QB player-games from 2023 to the snapshot date where both of these
+hold: he led the team in pass attempts in its previous game, and fewer than half
+of his last up to 10 games (at least 3) were starter games. That's 41
+player-games, counted before any run, and nothing in the definition looks at
+the game being projected. The very first start after a switch can't be
+identified from data before the game, so it isn't in the slice. Live, it's
+covered by the depth chart.
+
+**Markets.** PASSING_YARDS is primary. PASS_COMPLETIONS, PASS_ATTEMPTS and
+PASSING_TDS are secondary. No trimming: the smallest off projections are
+exactly the cases in question.
+
+**Rule (as test A):**
+- Off vs lookback, both as of the game date.
+- Ship if the MAE improvement's 97.5% lower bound is above 0 (2,000 resamples;
+  each player-game is its own team-game) AND calibration isn't worse by more
+  than 1 point.
+- MDE above 20 yards means underpowered, which is recorded as such.
+- This is a new variant, and the 5 Oct test looked at the same population with
+  a different model.
+
+**Meanwhile, not a model change:** a QB whose current role differs from most of
+his last 10 games (`role_changed`) is held out of Top Picks, Play of the Day
+and the Playbook pool. His projection still shows on his own page.
+
+## QB role change, run of 30 Nov 2026 (recorded as-is)
+
+Snapshot exported 2026-11-05. The harness found **42** slice player-games;
+the count before the run said 41. The two scripts break ties for "led the team
+in attempts" differently. The lookback changed the window in 34 of the 42.
+
+| market | MAE off → lookback | improvement [95% CI] | MDE | bias off → lookback | calErr off → lookback |
+|---|---|---|---|---|---|
+| PASSING_YARDS (primary) | 134.8 → 110.6 | **+24.2 [+1.8, +44.2]** | 30.0 | −108.6 → −37.2 | 33.9 → 18.2 |
+| PASS_COMPLETIONS | 11.5 → 8.8 | +2.8 [+0.9, +4.5] | 2.5 | −10.1 → −3.9 | 35.7 → 18.2 |
+| PASS_ATTEMPTS | 18.4 → 13.5 | +4.9 [+2.0, +7.5] | 4.0 | −16.6 → −6.4 | 36.7 → 16.3 |
+| PASSING_TDS | 0.87 → 0.87 | −0.002 [−0.14, +0.12] | 0.19 | −0.53 → −0.12 | 18.6 → 5.7 |
+
+**Reading, by the rule fixed before the run: PASSES.** The lower bound is
+above 0 and calibration is better, not worse. It ships:
+`qb_starter_lookback = True`.
+
+The MDE (30 yards) is over the 20-yard bar. That bar exists so a fail isn't
+read as "no effect". Here the effect was big enough to clear zero anyway. The
+small sample is noted, not hidden.
+
+**Still held out of featured picks (a product decision, not a model one):**
+calibration error on this slice is still 18 points after the fix, against
+about 4 overall. So a QB whose window needed the lookback (or whose role
+changed) stays out of Top Picks, Play of the Day and the Playbook pool. His
+own page shows the corrected projection.

@@ -40,7 +40,9 @@ from core.projection_math import (
     usage_weights,
     weighted_mean,
 )
-from core import availability, defense, environment
+from datetime import timedelta
+
+from core import availability, clock, defense, environment
 from core.request_cache import session_memo
 from core import consistency
 from football import redistribution, roles
@@ -554,6 +556,16 @@ class NFLProjectionConfig:
     # overrides are separate and live.
     role_window: bool = False
     role_prior_k: float = 4.0
+    # QB only: a QB who starts NOW but was mostly a backup over his last 10
+    # games is projected from his last 10 STARTER games (15+ attempts, up to
+    # 3 seasons back) instead. Mac Jones, Nov 2026: 61.7 projected passing
+    # yards vs a 211.5 line, from 7 backup games of 0-5 yards.
+    # PASSED its pre-registered test 30 Nov 2026 (docs/ABSENCE-ANALYSIS-PLAN.md,
+    # "QB role change"; analysis/qb_role_test.py, 42 player-games):
+    #   passing yds  MAE 134.8 -> 110.6, +24.2 [1.8, 44.2]; calErr 33.9 -> 18.2
+    #   completions +2.8, attempts +4.9 (both CIs > 0); TDs no change
+    qb_starter_lookback: bool = True
+    qb_lookback_seasons: int = 3
 
     # --- Teammates out (football/redistribution.py) -----------------------
     # 0 = off; 1 = the full proportional redistribution of absent teammates'
@@ -936,11 +948,58 @@ def _availability_status(db: Session, player_id: str, opponent_team_id: int,
     return row.report_status if row else None
 
 
+def qb_starts_now(db: Session, player_id: str, team_abbr: Optional[str], as_of=None) -> bool:
+    """Is he his team's starting QB for the next game, from what's known before it?
+    Live: a depth override if one is set. Otherwise (and always in a backtest):
+    he led the team in pass attempts in its previous game."""
+    if not team_abbr:
+        return False
+    if as_of is None:
+        rank = roles._team_overrides(db, team_abbr).get(str(player_id))
+        if rank is not None:
+            return rank == 1
+    q = (db.query(NFLGame.id).join(NFLPlayerGameStats, NFLPlayerGameStats.game_id == NFLGame.id)
+         .filter(NFLPlayerGameStats.team_abbr == team_abbr, NFLGame.home_score.isnot(None)))
+    if as_of is not None:
+        q = q.filter(NFLGame.game_date < as_of)
+    last = q.order_by(desc(NFLGame.game_date)).first()
+    if last is None:
+        return False
+    leader = (db.query(NFLPlayerGameStats.player_id)
+              .filter(NFLPlayerGameStats.game_id == last[0], NFLPlayerGameStats.team_abbr == team_abbr)
+              .order_by(desc(NFLPlayerGameStats.pass_attempts)).first())
+    return bool(leader) and str(leader[0]) == str(player_id)
+
+
+def _qb_starter_window(db: Session, player_id: str, recent, config, as_of=None):
+    """The QB starter-lookback window (config.qb_starter_lookback), or None to keep `recent`."""
+    if roles.position_of(db, player_id) != "QB":
+        return None
+    bar = roles.STARTER_BAR["QB"][1]
+    if 2 * sum(1 for s in recent if (s.pass_attempts or 0) >= bar) >= len(recent):
+        return None                       # mostly starter games already
+    team = next((s.team_abbr for s in recent if getattr(s, "team_abbr", None)), None)
+    if not qb_starts_now(db, player_id, team, as_of):
+        return None
+    end = as_of or clock.sports_today()
+    q = (db.query(NFLPlayerGameStats).join(NFLGame, NFLPlayerGameStats.game_id == NFLGame.id)
+         .options(contains_eager(NFLPlayerGameStats.game))
+         .filter(NFLPlayerGameStats.player_id == player_id, NFLPlayerGameStats.pass_attempts >= bar,
+                 NFLGame.game_date < end, NFLGame.game_date >= end - timedelta(days=365 * config.qb_lookback_seasons)))
+    starts = q.order_by(desc(NFLGame.game_date)).limit(config.recent_games).all()
+    return starts if len(starts) >= 3 else None
+
+
 def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, stat_col: str,
                             is_home: bool, as_of=None, config: NFLProjectionConfig = DEFAULT_CONFIG):
     recent = _fetch_recent(db, player_id, config.recent_games, as_of)
     if not recent:
         return None
+    qb_lookback = False
+    if config.qb_starter_lookback:
+        starts = _qb_starter_window(db, player_id, recent, config, as_of)
+        if starts:
+            recent, qb_lookback = starts, True
 
     opponent_abbr = _team_abbr(db, opponent_team_id)
     if not opponent_abbr:
@@ -1221,6 +1280,7 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
         "early_exits": n_cut,
         "current_role": current_role,
         "role_changed": role_changed,
+        "qb_lookback": qb_lookback,
         "role_games": role_games,
         # Absent teammates whose share was redistributed (always computed, so
         # the backtest can slice on it; applied only with w_redistribution).
@@ -1740,5 +1800,8 @@ def get_nfl_player_projection(db: Session, player_id: str, opponent_team_id: int
             availability_status=result.get("availability_status"),
             availability_multiplier=result.get("availability_multiplier"),
             is_unavailable=result.get("is_unavailable", False),
+            current_role=result.get("current_role"),
+            role_changed=result.get("role_changed"),
+            qb_lookback=result.get("qb_lookback"),
         ),
     )

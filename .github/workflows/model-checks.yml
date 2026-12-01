@@ -27,6 +27,8 @@ name: Model checks
 #                     the regular season AND 120 slice team-games.
 #   nba-rate-study    NBA phase C: per-minute production of players absorbing
 #                     a new absence's minutes vs their own baseline. ~5 minutes.
+#   qb-role-test      the QB starter-lookback test (Mac Jones, Nov 2026).
+#                     Seconds; normally run offline on the stats snapshot.
 #   nba-shadow        NBA phase D2 shadow test: counts and power only (blind).
 #   nba-shadow-judge  its one judgement; "not due" until 150 slice team-games.
 #   nba-boost-study   NBA phase D: how much of the boost's extra shows up.
@@ -48,7 +50,7 @@ on:
         description: "Which check"
         type: choice
         default: absence-fit
-        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test, nfl-shadow, nfl-shadow-judge, nba-rate-study, nba-boost-study, nba-shadow, nba-shadow-judge]
+        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test, nfl-shadow, nfl-shadow-judge, nba-rate-study, nba-boost-study, nba-shadow, nba-shadow-judge, qb-role-test]
 
 # One run per check at a time; different checks can run side by side (they
 # only read the database).
@@ -153,3 +155,7 @@ jobs:
       - name: NBA shadow test (D2) - judgement
         if: inputs.check == 'nba-shadow-judge'
         run: python analysis/nba_shadow_report.py --judge
+
+      - name: QB role change - starter lookback test
+        if: inputs.check == 'qb-role-test'
+        run: python analysis/qb_role_test.py

@@ -2107,6 +2107,15 @@ def get_top_picks(
                 # NFLProjectionConfig.w_availability).
                 if projection_field(proj, "analysis", "is_unavailable"):
                     continue
+                # A QB whose role just changed (a backup now starting, or a
+                # benched starter). Mac Jones, Nov 2026: 61.7 yards vs a 211.5
+                # line, shown as a 93% UNDER. The starter lookback now fixes
+                # the projection, but calibration on these games is still ~18
+                # points off (vs ~4 overall), so they aren't FEATURED
+                # (docs/ABSENCE-ANALYSIS-PLAN.md, "QB role change").
+                if group == "QB" and (projection_field(proj, "analysis", "role_changed")
+                                      or projection_field(proj, "analysis", "qb_lookback")):
+                    continue
 
                 # upper_bound is projected + sd, so this recovers sd without
                 # the engines having to expose it.

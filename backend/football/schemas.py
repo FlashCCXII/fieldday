@@ -54,6 +54,16 @@ class NFLPlayerAnalysis(BaseModel):
     availability_multiplier: Optional[float] = None
     is_unavailable: Optional[bool] = False
 
+    # --- role (football/roles.py) -------------------------------------------
+    # role_changed: his current role (starter/backup) differs from most of the
+    # games the projection is built from - a promoted backup QB, say. Top
+    # Picks holds those QBs out (main.get_top_picks).
+    current_role: Optional[str] = None
+    role_changed: Optional[bool] = None
+    # Projected from his starter games because he was mostly a backup lately
+    # (NFLProjectionConfig.qb_starter_lookback).
+    qb_lookback: Optional[bool] = None
+
 
 class DefenseContext(BaseModel):
     text: str
