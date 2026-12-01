@@ -1955,6 +1955,7 @@ def _current_slate(matchups, sport):
 import time as _time  # noqa: E402
 
 _TOP_PICKS_CACHE: dict = {}
+WINDY_OVER_HOLD_MPH = 20.0   # forecast/game wind above this: no featured passing/receiving OVERs
 
 
 def _top_picks_ttl() -> int:
@@ -2054,6 +2055,18 @@ def get_top_picks(
             roster = get_matchup_roster(game_id=matchup.game_id, league=league, db=db)
         except HTTPException:
             continue
+        # Strong wind forecast (football/weather.py): passing/receiving OVERs
+        # aren't featured. The tested wind cut is modest (8% at 25 mph, 12%
+        # at most) and windy-game receiving was still over-projected after it,
+        # so an OVER there is the pick most likely to be wrong. KC @ BUF,
+        # 26 Nov 2026: Allen projected 248, threw 81.
+        windy = False
+        if sport != Sport.BASKETBALL:
+            from football import weather as _weather
+            _g = db.get(NFLGame, matchup.game_id)
+            _w = _weather.live_wind(_g)
+            windy = (_g is not None and _w is not None and _w > WINDY_OVER_HOLD_MPH
+                     and (_g.roof or "").lower() not in ("dome", "closed", "open", "retractable"))
 
         for player in [*roster.home_players, *roster.away_players]:
             if sport == Sport.BASKETBALL:
@@ -2151,6 +2164,10 @@ def get_top_picks(
                     continue
                 if not top_picks.offered_side(line, direction):
                     continue                     # 0.5 lines are over-only
+                if windy and direction == "OVER":
+                    from core import environment as _env
+                    if _env.scales_with_wind(NFL_VALID_PLAYER_STATS.get(prop, "")):
+                        continue
                 if probability < top_picks.MIN_PROBABILITY:
                     continue
                 if probability > TOP_PICK_MAX_PROBABILITY:

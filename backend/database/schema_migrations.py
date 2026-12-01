@@ -72,6 +72,11 @@ ADDITIVE_COLUMNS = [
     ("nfl_games", "surface", "VARCHAR"),
     ("nfl_games", "temp", "DOUBLE PRECISION"),
     ("nfl_games", "wind", "DOUBLE PRECISION"),
+    ("nfl_games", "location", "VARCHAR"),
+    ("nfl_games", "forecast_wind", "DOUBLE PRECISION"),
+    ("nfl_games", "forecast_precip", "INTEGER"),
+    ("nfl_games", "forecast_summary", "VARCHAR"),
+    ("nfl_games", "forecast_at", "TIMESTAMP WITH TIME ZONE"),
     ("nfl_games", "home_rest", "INTEGER"),
     ("nfl_games", "away_rest", "INTEGER"),
     # Branding (core/branding.py) and kickoff time.

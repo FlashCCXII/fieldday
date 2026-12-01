@@ -584,6 +584,7 @@ NFL_ENVIRONMENT_COLUMNS = {
     "surface": "surface",
     "temp": "temp",
     "wind": "wind",
+    "location": "location",          # "Neutral" = international: no home-stadium forecast
     "home_rest": "home_rest",
     "away_rest": "away_rest",
 }

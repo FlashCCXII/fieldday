@@ -419,8 +419,10 @@ class NFLProjectionConfig:
     #
     # LIVE CAVEAT, CONFIRMED (22 Sept 2026): the backtest reads game-time
     # wind, and nflverse only fills `wind` after a game is played - 0 of 240
-    # upcoming games had it. So in production this is the identity until a
-    # forecast source writes wind onto upcoming fixtures.
+    # upcoming games had it. So in production this was the identity.
+    # FIXED Dec 2026: football/weather.py writes the NWS forecast onto
+    # upcoming outdoor games and live projections read it (KC @ BUF, 26 Nov:
+    # Allen projected 248 in heavy wind, threw 81).
     #
     # This was the change with the best mechanism - the first input describing
     # a game before it is played - and it joins shrinkage, recency decay,
@@ -877,9 +879,14 @@ def _environment_multipliers(db: Session, player_id: str, opponent_team_id: int,
         )
 
     wind_multiplier = 1.0
+    # Backtests read game-time wind (what the wind test used). Live, nflverse
+    # has none until after kickoff, so the NWS forecast stands in
+    # (football/weather.py) - without it this was the identity in production.
+    from football import weather
+    wind = game.wind if as_of is not None else weather.live_wind(game)
     if environment.scales_with_wind(stat_col):
         wind_multiplier = environment.wind_factor(
-            game.wind, game.roof, weight=config.w_wind,
+            wind, game.roof, weight=config.w_wind,
             threshold=config.wind_threshold,
         )
 
@@ -1176,7 +1183,14 @@ def project_nfl_player_stat(db: Session, player_id: str, opponent_team_id: int, 
     )
     projected = wf.to("environment", "Vegas game total", max(0.0, projected * env_multiplier),
                       factor=env_multiplier)
-    projected = wf.to("wind", "Wind", max(0.0, projected * wind_multiplier), factor=wind_multiplier)
+    wind_note = None
+    if wind_multiplier != 1.0:
+        g = _environment_game(db, player_id, opponent_team_id, is_home, as_of)
+        mph = (g.wind if as_of is not None or g.wind is not None else g.forecast_wind) if g else None
+        if mph is not None:
+            wind_note = f"{mph:.0f} mph {'forecast' if as_of is None and g.wind is None else 'at kickoff'}"
+    projected = wf.to("wind", "Wind", max(0.0, projected * wind_multiplier), factor=wind_multiplier,
+                      note=wind_note)
 
     # --- Availability -----------------------------------------------------
     #

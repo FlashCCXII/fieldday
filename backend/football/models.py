@@ -90,6 +90,15 @@ class NFLGame(Base):
     surface = Column(String)
     temp = Column(Float)
     wind = Column(Float)
+    location = Column(String)            # nflverse: "Home" or "Neutral" (international games)
+
+    # Forecast for an UPCOMING game (football/weather.py, NWS). nflverse fills
+    # `wind` only after kickoff, so live projections read forecast_wind
+    # instead; backtests never do. Rain is stored for a future test, not applied.
+    forecast_wind = Column(Float)        # mph, sustained, kickoff to +3h
+    forecast_precip = Column(Integer)    # % chance, highest hour of the game
+    forecast_summary = Column(String)    # "Rain Showers Likely"
+    forecast_at = Column(DateTime(timezone=True))
 
     # Days since each side's previous game. A Thursday game on four days'
     # rest is a different proposition from a Sunday on seven.

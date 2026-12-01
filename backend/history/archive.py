@@ -261,6 +261,16 @@ def snapshot_upcoming(db: Session, days: int = 8, now: Optional[datetime] = None
         log(f"  top picks unavailable for flags: {type(exc).__name__}: {exc}")
         featured = set()
 
+    if league == "nfl":
+        # Game-time forecasts first, so these snapshots (and the live site)
+        # project with the weather (football/weather.py).
+        try:
+            from football import weather
+            weather.refresh(db, log=log)
+        except Exception as exc:  # noqa: BLE001 - weather never blocks the archive
+            db.rollback()
+            log(f"  weather unavailable this run: {type(exc).__name__}: {exc}")
+
     shadow_effects = None
     if league in ("nfl", "nba"):
         try:
