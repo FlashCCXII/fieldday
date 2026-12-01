@@ -92,7 +92,21 @@ def seed_player_stats(db, espn, league: str, since: date, budget_s: float = 1800
     Player match stats from ESPN (gamelines/espn_soccer.py) for finished
     fixtures since `since` that have none yet. Resumable: a match is stored
     whole or not at all, and the run stops at the time budget.
+
+    Loaded rows are kept fresh across the per-match commits (1 Dec 2026): by
+    default a commit expires every object, and the next match then re-reads
+    each player, team and fixture it touches, a round trip each. This run is
+    the only writer to them, so nothing goes stale.
     """
+    keep = db.expire_on_commit
+    db.expire_on_commit = False
+    try:
+        return _seed_player_stats(db, espn, league, since, budget_s, log)
+    finally:
+        db.expire_on_commit = keep
+
+
+def _seed_player_stats(db, espn, league, since, budget_s, log) -> dict:
     import time as _time
     from gamelines import espn_soccer as es
     from gamelines.models import LeagueGame, LeaguePlayerGameStat, LeagueTeam

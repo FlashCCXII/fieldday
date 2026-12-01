@@ -149,6 +149,52 @@ check("roster groups and primary flags", sorted((x["position_group"], x["is_prim
 w2 = props.project(db, "cfb", wr.id, "RECEPTIONS", 2)
 check("0-catch games still count after the position changed (filled at projection time)", w2["games"], 8)
 
+# --- the time budget ----------------------------------------------------------------------------
+db.add(LeagueGame(id=51, league="cfb", ext_id="510", season=2026, week=10, season_type="regular",
+                  game_date=d0 + timedelta(days=64), home_team_id=1, away_team_id=2, home_score=20, away_score=10,
+                  completed=True))
+db.commit()
+late = cfb_seeder.seed_player_stats(db, FakeCFBD(), 2026, log=lambda *_: None, deadline=0)
+check("past the deadline: no new week starts, and it says so", (late["weeks"], late["out_of_time"]), (0, True))
+db.delete(db.get(LeagueGame, 51))
+db.commit()
+
+# --- current teams from CFBD's roster (old players drop off) ------------------------------------
+db.add(LeagueTeam(id=3, league="cfb", ext_id="30", name="FCS Tech", abbr="FCS"))
+db.add(LeagueGame(id=70, league="cfb", ext_id="700", season=2025, week=5, season_type="regular",
+                  game_date=d0 - timedelta(days=300), home_team_id=1, away_team_id=2, home_score=24, away_score=21,
+                  completed=True))
+gone = LeaguePlayer(league="cfb", ext_id="70", name="Old Grad", position="RB", team_id=1)
+moved = LeaguePlayer(league="cfb", ext_id="71", name="Portal Guy", position="WR", team_id=2)
+fcs = LeaguePlayer(league="cfb", ext_id="72", name="FCS Kid", position="RB", team_id=3)
+db.add_all([gone, moved, fcs])
+db.flush()
+for pl, tid in ((gone, 1), (moved, 2)):
+    db.add(LeaguePlayerGameStat(league="cfb", game_id=70, player_id=pl.id, team_id=tid, usage=15,
+                                stats={"rushAtt": 15.0, "rushYds": 80.0, "rec": 3.0, "recYds": 30.0}))
+db.commit()
+before = {x["id"] for x in props.roster(db, "cfb", game, 1, True)}
+check("before: a player whose last game was last season still shows on the roster", gone.id in before, True)
+
+payload = [{"id": "1", "team": "Away St", "position": "QB"},       # played for Home U this season: box score wins
+           {"id": "71", "team": "home u", "position": "WR"},       # transferred in: on the new school's roster
+           {"id": "3", "team": "Home U", "position": "TE"},
+           {"id": "99", "team": "Somewhere Else", "position": "QB"}]
+thin = cfb_seeder.seed_current_teams(db, payload, 2026, log=lambda *_: None)
+check("a thin roster answer changes nothing", (thin["skipped"], db.get(LeaguePlayer, gone.id).team_id), (True, 1))
+cfb_seeder.MIN_ROSTER_PLAYERS, cfb_seeder.MIN_ROSTER_TEAMS = 1, 1
+res = cfb_seeder.seed_current_teams(db, payload, 2026, log=lambda *_: None)
+teams_now = {p.ext_id: p.team_id for p in db.query(LeaguePlayer).filter(LeaguePlayer.league == "cfb")}
+check("current teams: box score wins, transfer moves, departed cleared, FCS untouched",
+      (teams_now["1"], teams_now["71"], teams_now["70"], teams_now["72"], teams_now["2"]), (1, 1, None, 3, 1))
+check("counts and the unmatched school", (res["moved"], res["cleared"], res["unmapped"]), (1, 1, ["Somewhere Else"]))
+after = {x["id"] for x in props.roster(db, "cfb", game, 1, True)}
+check("after: the departed player is off the roster, the transfer is on it", (gone.id in after, moved.id in after),
+      (False, True))
+check("a player cleared off every roster isn't in the directory either",
+      db.query(LeaguePlayer).filter(LeaguePlayer.league == "cfb", LeaguePlayer.team_id.isnot(None),
+                                    LeaguePlayer.ext_id == "70").count(), 0)
+
 from core import leagues  # noqa: E402
 
 check("CFB now offers player markets", leagues.get("cfb").has_player_markets, True)

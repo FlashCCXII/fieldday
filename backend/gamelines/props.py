@@ -569,7 +569,8 @@ ROSTER_GAMES = 10
 
 # Leagues whose seeder refreshes CURRENT rosters (and clears anyone on none),
 # so the team a player is listed on is the truth and box scores only rank.
-ROSTERED_LEAGUES = {"nhl", "mlb", "wnba"}
+# CFB since 1 Dec 2026: CFBD's current-season roster (cfb_seeder.seed_current_teams).
+ROSTERED_LEAGUES = {"nhl", "mlb", "wnba", "cfb"}
 # Last season's games still rank players early in a season, but count for
 # a quarter of this season's - who plays NOW is what decides the default view.
 PREV_SEASON_WEIGHT = 0.25

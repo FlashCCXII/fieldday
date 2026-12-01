@@ -361,6 +361,16 @@ def parse_roster(payload) -> Dict[str, str]:
     return out
 
 
+def parse_roster_teams(payload) -> Dict[str, str]:
+    """{athlete id: school} from CFBD /roster (its `team` is the school name, as in /teams/fbs)."""
+    out = {}
+    for p in payload or []:
+        pid, team = str(p.get("id") or "").strip(), (p.get("team") or "").strip()
+        if pid and team:
+            out[pid] = team
+    return out
+
+
 def reconcile(roster_pos: Optional[str], usage_pos: Optional[str]) -> Optional[str]:
     """The roster wins; usage only fills a gap."""
     return roster_pos or usage_pos

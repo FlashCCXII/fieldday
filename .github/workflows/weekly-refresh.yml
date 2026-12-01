@@ -76,6 +76,9 @@ jobs:
       CFBD_KEY: ${{ secrets.CFBD_KEY }}
       # football-data.org free key, for the soccer seeder.
       FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+      # Print seeder logs as they happen. Piped output is otherwise held in
+      # a buffer, and a run that hits the time limit shows nothing at all.
+      PYTHONUNBUFFERED: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -204,7 +207,7 @@ jobs:
           for LEAGUE in ${{ steps.plan.outputs.leagues }}; do
             # Free instances spin down; give it a moment to wake.
             for i in 1 2 3 4 5; do
-              BODY=$(curl -s --max-time 90 "$APP_URL/schedule?league=$LEAGUE" || true)
+              BODY=$(curl -sL --max-time 90 "$APP_URL/schedule?league=$LEAGUE" || true)   # -L: the bare domain redirects to www
               COUNT=$(printf '%s' "$BODY" | grep -o '"game_id"' | wc -l | tr -d ' ')
               [ "$COUNT" -gt 0 ] && break
               sleep 20
