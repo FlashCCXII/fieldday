@@ -133,22 +133,28 @@ def seed_player_stats(db, client, season: int, log=print, roster: dict = None) -
     """
     Player box scores (CFBD /games/players), one call per week that has
     finished games without stats yet - about 17 calls for a whole season, so
-    the free tier's 1,000 a month is plenty. Positions are read off usage
-    (cfb_source.infer_position): the box score doesn't carry them.
+    the free tier's 1,000 a month is plenty. Positions come from CFBD's
+    roster when it lists the player, else from usage (cfb_source.reconcile).
+
+    BATCHED (1 Dec 2026): a week is ~4,000 player-games, and writing them one
+    upsert at a time over the network ran ~400 rows a minute - the first full
+    refresh stored 8 weeks in 90 minutes and timed out. A game with no stats
+    yet has nothing to update, so each week is one insert of its new players
+    and one multi-row insert of its stat rows.
     """
-    from sqlalchemy import func
-    from gamelines.store import Cache
+    from sqlalchemy import insert
     have = {gid for (gid,) in db.query(LeaguePlayerGameStat.game_id).filter(LeaguePlayerGameStat.league == LEAGUE).distinct()}
     games = (db.query(LeagueGame).filter(LeagueGame.league == LEAGUE, LeagueGame.season == season,
                                          LeagueGame.completed.is_(True), LeagueGame.home_score.isnot(None)).all())
     todo = sorted({(g.season_type or "regular", g.week) for g in games if g.id not in have and g.week is not None},
                   key=lambda x: (x[0] != "regular", x[1]))
     by_ext = {g.ext_id: g for g in games}
-    cache = Cache(db, LEAGUE)
+    players = {p.ext_id: p for p in db.query(LeaguePlayer).filter(LeaguePlayer.league == LEAGUE)}
     stored = weeks = 0
     for season_type, week in todo:
         payload = client.get("/games/players", year=season, week=week, seasonType=season_type)
         weeks += 1
+        lines = []                                   # (game, team_id, athlete id, name, stats)
         for game in src.parse_player_stats(payload):
             g = by_ext.get(game["game_ext"])
             if g is None or g.id in have:
@@ -158,18 +164,34 @@ def seed_player_stats(db, client, season: int, log=print, roster: dict = None) -
                 if team_id is None:
                     continue
                 for aid, p in side["players"].items():
-                    pos = src.reconcile((roster or {}).get(str(aid)), src.infer_position(p["stats"]))
-                    known = cache.players.get(str(aid))
-                    player = cache.player(aid, name=p["name"] or aid, team_id=team_id,
-                                          position=None if known is not None and known.position else pos)
-                    # Positions from usage are a first guess; seed_positions replaces
-                    # them with CFBD's roster (the source of truth) after this.
-                    stats = src.fill_zeros(p["stats"], player.position)
-                    cache.stat(g.id, player.id, team_id=team_id, usage=src.touches(stats),
-                               starter=None, stats=stats)
-                    stored += 1
+                    lines.append((g, team_id, str(aid), p["name"], p["stats"]))
             have.add(g.id)
+        # New players in one go (their ids come back from a single flush).
+        new = {}
+        for g, team_id, aid, name, stats in lines:
+            pos = src.reconcile((roster or {}).get(aid), src.infer_position(stats))
+            known = players.get(aid) or new.get(aid)
+            if known is None:
+                new[aid] = LeaguePlayer(league=LEAGUE, ext_id=aid, name=name or aid, team_id=team_id, position=pos)
+            else:
+                known.team_id = team_id                      # weeks run in order: the latest team wins
+                if not known.position and pos:
+                    known.position = pos
+        if new:
+            db.add_all(new.values())
+            db.flush()
+            players.update(new)
+        rows = []
+        for g, team_id, aid, name, stats in lines:
+            pl = players[aid]
+            st = src.fill_zeros(stats, pl.position)
+            rows.append({"league": LEAGUE, "game_id": g.id, "player_id": pl.id, "team_id": team_id,
+                         "usage": src.touches(st), "starter": None, "stats": st})
+        if rows:
+            db.execute(insert(LeaguePlayerGameStat), rows)
         db.commit()
+        stored += len(rows)
+        log(f"    {season} {season_type} week {week}: {len(rows)} player-games")
     log(f"  {season}: player stats for {weeks} week(s), {stored} player-games")
     return {"weeks": weeks, "player_games": stored}
 
@@ -181,18 +203,24 @@ def seed_positions(db, client, season: int, log=print, roster: dict = None) -> d
     if not roster:
         log(f"  {season}: no roster returned - positions stay as read off usage")
         return {"roster": 0, "set": 0, "conflicts": 0}
-    changed = conflicts = 0
-    for p in db.query(LeaguePlayer).filter(LeaguePlayer.league == LEAGUE):
-        official = roster.get(str(p.ext_id))
-        if official is None:
+    from collections import defaultdict
+    from sqlalchemy import update
+    conflicts = 0
+    to_set = defaultdict(list)                 # position -> player ids: one UPDATE per position, not per player
+    for pid, ext, pos in db.query(LeaguePlayer.id, LeaguePlayer.ext_id, LeaguePlayer.position).filter(
+            LeaguePlayer.league == LEAGUE):
+        official = roster.get(str(ext))
+        if official is None or pos == official:
             continue
-        if p.position and p.position != official and p.position in ("QB", "RB", "WR", "TE") \
-                and official in ("QB", "RB", "WR", "TE"):
+        if pos in ("QB", "RB", "WR", "TE") and official in ("QB", "RB", "WR", "TE"):
             conflicts += 1                     # usage said one thing, the roster another: the roster wins
-        if p.position != official:
-            p.position = official
-            changed += 1
+        to_set[official].append(pid)
+    for official, ids in to_set.items():
+        for i in range(0, len(ids), 5000):
+            db.execute(update(LeaguePlayer).where(LeaguePlayer.id.in_(ids[i:i + 5000])).values(position=official))
     db.commit()
+    db.expire_all()
+    changed = sum(len(v) for v in to_set.values())
     log(f"  {season}: roster positions for {changed} player(s) ({conflicts} differed from usage; roster used)")
     return {"roster": len(roster), "set": changed, "conflicts": conflicts}
 

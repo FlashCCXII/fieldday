@@ -130,6 +130,7 @@ def seed_player_stats(db, espn, league: str, since: date, budget_s: float = 1800
                 if not st.get("minutes"):
                     continue                          # an unused sub
                 rows.append((e, team_id, st))
+        stat_rows = []
         for e, team_id, st in rows:
             known = people.players.get(str(e["id"]))
             info = {}
@@ -138,8 +139,13 @@ def seed_player_stats(db, espn, league: str, since: date, budget_s: float = 1800
             # Positions come from ESPN's player profile (its roster data), not from usage.
             player = people.player(e["id"], name=info.get("name") or (known.name if known else str(e["id"])),
                                    team_id=team_id, position=info.get("position"))
-            cache.stat(g.id, player.id, team_id=team_id, usage=st.get("minutes"), starter=e["starter"], stats=st)
-            stored += 1
+            stat_rows.append({"league": league, "game_id": g.id, "player_id": player.id, "team_id": team_id,
+                              "usage": st.get("minutes"), "starter": e["starter"], "stats": st})
+        if stat_rows:
+            # A match with no stats yet: one multi-row insert, not a round trip per player.
+            from sqlalchemy import insert
+            db.execute(insert(LeaguePlayerGameStat), stat_rows)
+        stored += len(stat_rows)
         g.extra = {**(g.extra or {}), "espn_event": ev["id"]}
         db.commit()
         matches += 1
