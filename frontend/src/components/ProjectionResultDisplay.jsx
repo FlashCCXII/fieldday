@@ -11,6 +11,7 @@ import HitRateMeter from "./data/HitRateMeter.jsx";
 import BreakdownRow from "./data/BreakdownRow.jsx";
 import { formatNumber, formatSignedLine, formatStatValue } from "../utils/format.js";
 import AvailabilityNotice from "./data/AvailabilityNotice";
+import LineGapNotice from "./data/LineGapNotice.jsx";
 import { DirectionToggle } from "./data/DirectionTag.jsx";
 import LineStepper from "./data/LineStepper.jsx";
 import FairLine from "./data/FairLine.jsx";
@@ -226,6 +227,8 @@ export default function ProjectionResultDisplay({
                   multiplier={detailData.analysis?.availability_multiplier}
                   className="mb-3"
                 />
+                <LineGapNotice projected={detailData.projected_stat}
+                               postedLine={detailQuery.postedLines?.[0]?.line} className="mb-3" />
 
                 {selectedProp === "MONEYLINE" ? (
                   <div>

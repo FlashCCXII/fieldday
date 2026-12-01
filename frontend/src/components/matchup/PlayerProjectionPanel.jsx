@@ -30,6 +30,7 @@ import { useProjectionSummary, usePricedLine } from "../../hooks/useProjections.
 import { priceLine, toHalfPoint } from "../../utils/lines.js";
 import { selectionKey } from "../../contexts/BetSlipContext.jsx";
 import AvailabilityNotice from "../data/AvailabilityNotice";
+import LineGapNotice from "../data/LineGapNotice.jsx";
 import PlayerAvatar from "../data/PlayerAvatar.jsx";
 import TeamBadge from "../data/TeamBadge.jsx";
 import { DirectionToggle } from "../data/DirectionTag.jsx";
@@ -399,6 +400,8 @@ export default function PlayerProjectionPanel({
                   multiplier={detailData.analysis?.availability_multiplier}
                   className="mb-3"
                 />
+                <LineGapNotice projected={detailData.projected_stat}
+                               postedLine={priced.postedLines?.[0]?.line} className="mb-3" />
 
                 {moneyline ? (
                   <WinCall team={player.name} opponent={opponentName} pWin={priced.pOver} />

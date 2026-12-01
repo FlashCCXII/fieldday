@@ -222,6 +222,7 @@ def read_root():
 # see an outage instead of a 200 that says "error" in its body. The
 # exception's text isn't echoed: it can carry the connection host.
 from core import heavy as _heavy  # noqa: E402
+from core import line_gap  # noqa: E402
 
 
 @app.exception_handler(_heavy.Busy)
@@ -2145,6 +2146,10 @@ def get_top_picks(
                     line, line_book = _half_point(recent), None
                     if not top_picks.is_bookable_line(prop, line):
                         continue
+                # Far from the BOOK's line: the book likely knows something we
+                # don't (core/line_gap.py), so it isn't featured.
+                if line_book and line_gap.level(projected, line) == "major":
+                    continue
 
                 gap_sds = (projected - line) / sd
                 if abs(gap_sds) < TOP_PICK_MIN_GAP_SDS:
@@ -2288,6 +2293,8 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
                     line, line_book = _half_point(recent_avg), None
                 else:
                     continue
+                if line_book and line_gap.level(mean, line) == "major":
+                    continue                     # far from the book's line (core/line_gap.py)
                 if line < 0.5:
                     continue
                 gap = (mean - line) / sd

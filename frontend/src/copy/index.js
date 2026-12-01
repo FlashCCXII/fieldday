@@ -155,6 +155,11 @@ export const COPY = {
     slipOut: "He's out. If he doesn't play, this pick won't count.",
     slipWaiting: "His status isn't settled yet.",
   },
+  // Far from the book's posted line (utils/lineGap.js). Daniel's wording.
+  lineGap: {
+    major: "There's a major gap between the projection and the posted line. Pick with caution.",
+    noticeable: "There's a noticeable gap between the projection and the posted line. Pick with caution.",
+  },
   // The stat strip (item 25b): labelled numbers, not sentences.
   strip: {
     averaging: "Averaging",

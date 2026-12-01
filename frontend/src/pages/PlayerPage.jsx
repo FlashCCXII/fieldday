@@ -29,6 +29,7 @@ import { marketLabel } from "../design/icons.js";
 import { formatDay, formatStart } from "../utils/games.js";
 import { cn } from "../utils/cn.js";
 import { useEnsureBackTarget } from "../utils/navigation.js";
+import LineGapNotice from "../components/data/LineGapNotice.jsx";
 
 function Projection({ league, info, detail, market }) {
   const slip = useBetSlip();
@@ -87,6 +88,7 @@ function Projection({ league, info, detail, market }) {
           </p>
         </div>
       </div>
+      <LineGapNotice projected={projected} postedLine={posted} />
       {ed.value != null ? (
         <div className="flex gap-2">
           <Button size="sm" variant={call === "OVER" ? "primary" : "secondary"} onClick={() => add("OVER")}>Add over {ed.value}</Button>
