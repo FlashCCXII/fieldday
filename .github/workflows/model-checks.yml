@@ -29,6 +29,8 @@ name: Model checks
 #                     a new absence's minutes vs their own baseline. ~5 minutes.
 #   line-pull-test    pull projections toward the posted line (pre-registered
 #                     30 Nov 2026). Normally offline on a fresh stats snapshot.
+#   opponent-position-test  NFL-style opponent-by-position for WNBA/NHL/MLB
+#                     (run 1 Dec 2026: V0 stays). ~10 minutes here.
 #   qb-role-test      the QB starter-lookback test (Mac Jones, Nov 2026).
 #                     Seconds; normally run offline on the stats snapshot.
 #   nba-shadow        NBA phase D2 shadow test: counts and power only (blind).
@@ -52,7 +54,7 @@ on:
         description: "Which check"
         type: choice
         default: absence-fit
-        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test, nfl-shadow, nfl-shadow-judge, nba-rate-study, nba-boost-study, nba-shadow, nba-shadow-judge, qb-role-test, line-pull-test]
+        options: [absence-fit, absence-backtest, both, nfl-study, nfl-tiered-test, nfl-shadow, nfl-shadow-judge, nba-rate-study, nba-boost-study, nba-shadow, nba-shadow-judge, qb-role-test, line-pull-test, opponent-position-test]
 
 # One run per check at a time; different checks can run side by side (they
 # only read the database).
@@ -165,3 +167,9 @@ jobs:
       - name: Pull toward the line test
         if: inputs.check == 'line-pull-test'
         run: python analysis/line_pull_test.py
+
+      - name: Opponent by position test
+        if: inputs.check == 'opponent-position-test'
+        run: |
+          for lg in wnba nhl mlb; do python analysis/opponent_position_test.py --league $lg --out /tmp/opp_$lg.json; done
+          python analysis/opponent_position_test.py --report /tmp/opp_wnba.json /tmp/opp_nhl.json /tmp/opp_mlb.json

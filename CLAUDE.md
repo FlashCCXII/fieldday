@@ -142,6 +142,16 @@ GitHub: FlashCCXII/fieldday (private).
 - Soccer projections are per competition, so UCL players have few games. A
   cross-competition player model is a possible next step.
 
+**Opponent adjustment (1 Dec):** all sports adjust for the opponent.
+- The NFL uses the opponent's defence by position.
+- NBA and the generic engine (WNBA, NHL, MLB, CFB, soccer) use the
+  opponent's whole-side record, which is V0.
+- The NFL-style by-position version (V1) was pre-registered and tested on
+  WNBA, NHL and MLB. It was worse or no different, so V0 stays everywhere
+  (plan doc).
+- Every sport now shows the NFL-style "Allows the Nth-most …" line.
+- NBA by position would need its own plan.
+
 **Done, no action:** the NFL injury history refresh (marker set 7 Nov).
 
 **Next work, in order (Daniel picks)**

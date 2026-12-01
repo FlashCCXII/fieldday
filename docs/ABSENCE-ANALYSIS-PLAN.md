@@ -642,3 +642,90 @@ changes.
 
 **Reported too (secondary):** the fitted w's, improvement by gap bucket, and
 results by market.
+
+## Opponent by position, NFL-style, for the other sports (pre-registered 1 Dec 2026, before any run)
+
+**Why.**
+- The NFL adjusts for what the opponent allows **to this position or role**,
+  over its last 6 games with recent games weighted up, shrunk and capped. It
+  also shows "Allows the Nth-most … (last 6 games)".
+- NBA uses the opponent's whole-team defence per stat.
+- The generic engine (WNBA, NHL, MLB, CFB, soccer) uses what the opponent
+  allows per stat to the whole team, over its last 10 games, flat.
+- Daniel asked for the NFL approach everywhere.
+
+**Variant (one), V1.**
+- Position buckets: NHL F / D / G; WNBA G / F / C; soccer F / M / D / G;
+  CFB QB / RB / WR / TE; MLB batter / pitcher, the market group. For MLB that
+  makes V1 a recency-only change.
+- The opponent's per-game total conceded to the subject's bucket, over its
+  last 6 games before the game, with weights halving every 3 games.
+- Divided by the league's per-team-game average for that bucket over the same
+  180 days.
+- Factor = 1 + (ratio − 1) × n ÷ (n + 6), capped ±15%, where n is the
+  opponent's games in the window (at most 6).
+- V0 is the current generic factor.
+
+**Data.**
+- The stats snapshot exported 2026-11-05. Its league tables haven't been used
+  for any analysis.
+- Per league (NHL, MLB, WNBA), 3,000 random player-games (seed 0) since
+  2025-06-01.
+- Each player-game needs a real workload: NHL TOI ≥ 10 min, MLB batter
+  PA ≥ 3 or starter BF ≥ 15, WNBA minutes ≥ 15. It also needs at least 5
+  earlier games.
+- Projected as of the game date with V0 and V1.
+- Markets: NHL SHOTS_ON_GOAL, POINTS, SAVES. MLB HITS, TOTAL_BASES,
+  PITCHER_STRIKEOUTS. WNBA POINTS, REBOUNDS, ASSISTS.
+
+**Metric and uncertainty.**
+- Scaled improvement per row = (|a − V0| − |a − V1|) ÷ s_market, where
+  s_market is the mean |a − V0| for that league and market.
+- 2,000 resamples of team-games. 95% CI and MDE = 2.8 × SE. Underpowered if
+  the MDE is above 0.02.
+- Calibration error: the probability from each version's own distribution at
+  lines of mean ± {0.5, 1, 1.5} sd.
+
+**Rule, per league.** V1 replaces V0 if the 95% lower bound is above 0 AND
+calibration isn't worse by more than 1 point. Otherwise V0 stays.
+
+**CFB and soccer** have no history in this snapshot (their player data is new).
+They use V1 only if it passes in at least 2 of the 3 tested leagues. Each
+gets its own test once it has a season of data.
+
+**NBA** is not in this test. Its whole-team defence comes from a separate
+engine, and a position version needs its own plan.
+
+**Shipped regardless (display, not model):** an NFL-style "Allows the Nth-most
+… (last 6 games, X per game)" line on generic projections. It describes the
+same numbers the active factor uses.
+
+## Opponent by position, run of 1 Dec 2026 (recorded as-is)
+
+Snapshot exported 2026-11-05, seed 0. The sample was split into contiguous
+slices only to fit run time; it's the same fixed sample.
+
+| league | rows | team-games | improvement (scaled) | 95% CI | MDE | calErr V0 → V1 |
+|---|---|---|---|---|---|---|
+| WNBA | 8,685 | 1,176 | −0.012 | [−0.016, −0.007] | 0.007 | 5.42 → 5.86 |
+| NHL | 5,350 | 1,847 | −0.001 | [−0.003, +0.002] | 0.004 | 2.44 → 2.52 |
+| MLB | 5,610 | 2,443 | −0.007 | [−0.009, −0.004] | 0.003 | 4.85 → 4.83 |
+
+By market (MAE V0 → V1):
+- WNBA: points 4.606 → 4.665, rebounds 1.862 → 1.891, assists 1.381 → 1.389.
+- NHL: shots 1.076 → 1.075, points 0.555 → 0.556, saves 5.326 → 5.422
+  (n = 146).
+- MLB: hits 0.748 → 0.752, total bases 1.416 → 1.426, pitcher Ks
+  1.823 → 1.832.
+
+**Reading, by the rule fixed before the run: V0 stays in every league.**
+- V1 is reliably **worse** in WNBA and MLB, with the whole CI below 0 and a
+  powered test.
+- NHL is a powered null: no difference either way.
+- 0 of 3 leagues passed, so CFB and soccer stay on V0 as well.
+
+Notes, not results: a 6-game, position-split sample is a lot noisier than 10
+games of the whole side, and the shrinkage didn't make up for it here. The NFL
+version earned its place on NFL data. That doesn't carry over. The "Allows
+the Nth-most …" line ships with V0's numbers (the whole side, last 10), so
+every sport now shows the NFL-style context.

@@ -288,7 +288,7 @@ def _opponent_allowed(db, league, mkey, opp_team_id, before):
 
 
 def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Optional[int],
-            as_of: Optional[date] = None) -> Optional[dict]:
+            as_of: Optional[date] = None, opp_mode: Optional[str] = None, context: bool = True) -> Optional[dict]:
     spec = market(league, mkey)
     if spec is None:
         return None
@@ -326,20 +326,35 @@ def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Option
     var = sum(wi * (v - mean) ** 2 for wi, v in zip(w, vals)) / sum(w) if len(vals) > 1 else mean
     form = mean
 
-    factor, opp_note = 1.0, None
+    factor, opp_note, defense_context = 1.0, None, None
+    mode = opp_mode or OPP_MODE.get(league, "team")
     if opponent_team_id is not None:
-        allowed, n = _opponent_allowed(db, league, mkey, opponent_team_id, as_of)
-        avg = _league_avg(db, league, mkey, as_of)
-        if allowed is not None and avg:
-            raw = allowed / avg
-            factor = 1 + (raw - 1) * n / (n + OPP_SHRINK)
-            factor = min(1 + OPP_CAP, max(1 - OPP_CAP, factor))
-            opp_note = f"opponent allows {raw:.0%} of the league average"
+        if mode == "position":
+            from gamelines.models import LeaguePlayer
+            pos = db.query(LeaguePlayer.position).filter(LeaguePlayer.id == player_id).scalar()
+            factor, opp_note = position_factor(db, league, mkey, spec, opponent_team_id, as_of,
+                                               pos_bucket(league, pos, spec["group"]))
+        else:
+            allowed, n = _opponent_allowed(db, league, mkey, opponent_team_id, as_of)
+            avg = _league_avg(db, league, mkey, as_of)
+            if allowed is not None and avg:
+                raw = allowed / avg
+                factor = 1 + (raw - 1) * n / (n + OPP_SHRINK)
+                factor = min(1 + OPP_CAP, max(1 - OPP_CAP, factor))
+                opp_note = f"opponent allows {raw:.0%} of the league average"
+        if context:
+            try:
+                from gamelines.models import LeaguePlayer
+                pos = db.query(LeaguePlayer.position).filter(LeaguePlayer.id == player_id).scalar()
+                defense_context = context_line(db, league, mkey, spec, opponent_team_id, as_of,
+                                               pos_bucket(league, pos, spec["group"]) if mode == "position" else None)
+            except Exception:  # noqa: BLE001 - a missing context line never fails a projection
+                defense_context = None
     mean = mean * factor if spec.get("dist") == "normal" else max(0.0, mean * factor)
     # Counts: at least Poisson spread. Continuous markets keep their own.
     var = var * factor * factor if spec.get("dist") == "normal" else max(var * factor * factor, mean)
     from gamelines.models import LeagueTeam
-    abbr = dict(db.query(LeagueTeam.id, LeagueTeam.abbr).filter(LeagueTeam.league == league).all())
+    abbr = dict(db.query(LeagueTeam.id, LeagueTeam.abbr).filter(LeagueTeam.league.in_(stat_leagues(league))).all())
     strip = []
     for st, g, v in games:
         home = g.home_team_id == st.team_id
@@ -356,6 +371,7 @@ def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Option
     away_vals = [x["value"] for x in strip if not x["is_home"]]
     avg = lambda xs: round(sum(xs) / len(xs), 2) if xs else round(form, 2)  # noqa: E731
     return {"mean": mean, "var": var, "form": form, "games": len(vals), "recent_games": strip,
+            "defense_context": defense_context,
             "breakdown": breakdown, "home_avg": avg(home_vals), "away_avg": avg(away_vals),
             "recent_avg": round(sum(vals) / len(vals), 2)}
 
@@ -385,7 +401,160 @@ def price(db, league: str, player_id: int, mkey: str, opponent_team_id: Optional
         "analysis": {"recent_avg": p["recent_avg"], "vs_opponent_avg": "N/A",
                      "home_avg": p["home_avg"], "away_avg": p["away_avg"], "games_in_pool": p["games"]},
         "market_lines": [],
+        # NFL-style "Allows the Nth-most ..." line (the panel already renders it).
+        "defense_context": p.get("defense_context"),
     }
+
+
+# --- opponent by position, NFL-style (docs/ABSENCE-ANALYSIS-PLAN.md, 1 Dec 2026) ------
+#
+# V0 (live everywhere until a league passes): what the opponent allowed per stat
+# to the WHOLE side over its last 10 games, flat (_opponent_allowed above).
+# V1 ("position"): what it allowed to the subject's POSITION over its last 6
+# games, weights halving every 3, shrunk n/(n + 6) and capped like V0. The
+# test is analysis/opponent_position_test.py; OPP_MODE flips per league only
+# when that league passes.
+OPP_MODE: Dict[str, str] = {}
+OPP_POS_GAMES, OPP_POS_HALF_LIFE, OPP_POS_K, OPP_WINDOW_DAYS = 6, 3.0, 6.0, 180
+BUCKET_NOUNS = {
+    "nhl": {"F": "forwards", "D": "defensemen", "G": "goalies"},
+    "wnba": {"G": "guards", "F": "forwards", "C": "centers"},
+    "cfb": {"QB": "QBs", "RB": "RBs", "WR": "WRs", "TE": "TEs"},
+    "mlb": {"batter": "batters", "pitcher": "pitchers"},
+    **{lg: {"F": "forwards", "M": "midfielders", "D": "defenders", "G": "keepers"} for lg in SOCCER_LEAGUES},
+}
+
+
+def pos_bucket(league: str, position: Optional[str], group: str) -> Optional[str]:
+    pos = (position or "").upper()
+    if league == "nhl":
+        return "G" if pos == "G" else "D" if pos == "D" else "F"
+    if league == "wnba":
+        return pos[:1] if pos[:1] in ("G", "F", "C") else "G"
+    if league in SOCCER_LEAGUES:
+        return pos if pos in ("G", "D", "M", "F") else "M"
+    if league == "cfb":
+        return pos if pos in ("QB", "RB", "WR", "TE") else None
+    return group
+
+
+_TABLES: Dict[tuple, tuple] = {}
+_TABLE_TTL = 600
+
+
+def opponent_table(db, league: str, mkey: str, spec: dict, before: Optional[date]) -> dict:
+    """
+    For every team: what it conceded per game in this market, by position bucket
+    (last OPP_POS_GAMES, decayed) and to the whole side (last OPP_GAMES, flat),
+    plus the league averages. Soccer counts a club's matches in every competition.
+    Cached per (league, market, date): live for 10 minutes, a backtest per day.
+    """
+    import time as _t
+    from datetime import timedelta
+    from sqlalchemy import func
+    from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat as S, LeagueTeam
+    end = before or __import__("core.clock", fromlist=["sports_today"]).sports_today()
+    key = (league, mkey, end)
+    hit = _TABLES.get(key)
+    if hit and (before is not None or _t.time() - hit[0] < _TABLE_TTL):
+        return hit[1]
+    comps = stat_leagues(league)
+    soccer = league in SOCCER_LEAGUES
+    club = {}
+    if soccer:
+        club = dict(db.query(LeagueTeam.id, LeagueTeam.ext_id).filter(LeagueTeam.league.in_(comps)))
+    tkey = (lambda tid: club.get(tid, tid)) if soccer else (lambda tid: tid)
+    fill = None
+    if league == "cfb":
+        from gamelines.cfb_source import fill_zeros
+        fill = fill_zeros
+    rows = (db.query(S.game_id, S.team_id, S.stats, LeaguePlayer.position, LeagueGame.game_date,
+                     LeagueGame.home_team_id, LeagueGame.away_team_id)
+            .join(LeagueGame, LeagueGame.id == S.game_id).join(LeaguePlayer, LeaguePlayer.id == S.player_id)
+            .filter(S.league.in_(comps), LeagueGame.home_score.isnot(None), LeagueGame.game_date < end,
+                    LeagueGame.game_date >= end - timedelta(days=OPP_WINDOW_DAYS)).all())
+    per = {}            # (conceding team key, game) -> {"date", bucket: sum, "_all": sum}
+    for gid, tid, stats, pos, gdate, home, away in rows:
+        st = fill(stats or {}, pos) if fill else (stats or {})
+        v = value(spec, st)
+        if v is None:
+            continue
+        conceding = tkey(away if tid == home else home)
+        rec = per.setdefault((conceding, gid), {"date": gdate})
+        b = pos_bucket(league, pos, spec["group"])
+        if b is not None:
+            rec[b] = rec.get(b, 0.0) + v
+        rec["_all"] = rec.get("_all", 0.0) + v
+    by_team = {}
+    for (team, gid), rec in per.items():
+        by_team.setdefault(team, []).append(rec)
+    buckets = sorted({b for rec in per.values() for b in rec if b not in ("date", "_all")})
+    out, pos_avg_parts, all_parts = {}, {b: [] for b in buckets}, []
+    for team, recs in by_team.items():
+        recs.sort(key=lambda r: r["date"], reverse=True)
+        recent6, recent10 = recs[:OPP_POS_GAMES], recs[:OPP_GAMES]
+        w = [0.5 ** (i / OPP_POS_HALF_LIFE) for i in range(len(recent6))]
+        entry = {"pos": {}, "team": (sum(r.get("_all", 0.0) for r in recent10) / len(recent10), len(recent10))}
+        for b in buckets:
+            vals = [r.get(b, 0.0) for r in recent6]
+            entry["pos"][b] = (sum(x * y for x, y in zip(w, vals)) / sum(w), len(vals))
+            pos_avg_parts[b] += [r.get(b, 0.0) for r in recs]
+        all_parts += [r.get("_all", 0.0) for r in recs]
+        out[team] = entry
+    table = {"teams": out, "pos_avg": {b: (sum(v) / len(v) if v else None) for b, v in pos_avg_parts.items()},
+             "team_avg": (sum(all_parts) / len(all_parts)) if all_parts else None, "team_key": tkey}
+    if len(_TABLES) > 64:
+        _TABLES.clear()
+    _TABLES[key] = (_t.time(), table)
+    return table
+
+
+def position_factor(db, league, mkey, spec, opp_team_id, before, bucket):
+    """V1: (factor, note) from what the opponent allowed to this bucket."""
+    if bucket is None:
+        return 1.0, None
+    t = opponent_table(db, league, mkey, spec, before)
+    entry = t["teams"].get(t["team_key"](opp_team_id))
+    avg = t["pos_avg"].get(bucket)
+    if not entry or bucket not in entry["pos"] or not avg:
+        return 1.0, None
+    allowed, n = entry["pos"][bucket]
+    raw = allowed / avg
+    f = 1 + (raw - 1) * n / (n + OPP_POS_K)
+    f = min(1 + OPP_CAP, max(1 - OPP_CAP, f))
+    noun = BUCKET_NOUNS.get(league, {}).get(bucket, bucket)
+    return f, f"opponent allows {raw:.0%} of the league average to {noun}"
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def context_line(db, league, mkey, spec, opp_team_id, before, bucket=None) -> Optional[dict]:
+    """
+    NFL-style 'Allows the 2nd-most shots on goal to forwards (last 6 games, 9.4 per game)'.
+    bucket None = the whole side over its last 10 (what V0 uses); a bucket = V1's numbers.
+    """
+    t = opponent_table(db, league, mkey, spec, before)
+    k = t["team_key"](opp_team_id)
+    if k not in t["teams"]:
+        return None
+    if bucket is None:
+        vals = {team: e["team"] for team, e in t["teams"].items() if e["team"][1] >= 3}
+    else:
+        vals = {team: e["pos"].get(bucket) for team, e in t["teams"].items()
+                if e["pos"].get(bucket) and e["pos"][bucket][1] >= 3}
+    if k not in vals or len(vals) < 4:
+        return None
+    order = sorted(vals, key=lambda team: -vals[team][0])
+    rank, of = order.index(k) + 1, len(order)
+    per, games = vals[k]
+    stat = mkey.replace("_", " ").lower()
+    noun = BUCKET_NOUNS.get(league, {}).get(bucket) if bucket else None
+    who = f" to {noun}" if noun else ""
+    side = f"the {_ordinal(rank)}-most" if rank <= (of + 1) // 2 else f"the {_ordinal(of - rank + 1)}-fewest"
+    return {"text": f"Allows {side} {stat}{who} (last {games} games, {per:.1f} per game)", "rank": rank, "of": of,
+            "games": games, "per_game": round(per, 2), "group": noun or "team", "stat": stat}
 
 
 # --- rosters ----------------------------------------------------------------------
