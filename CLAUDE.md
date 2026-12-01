@@ -129,9 +129,10 @@ GitHub: FlashCCXII/fieldday (private).
 **Done, no action:** the NFL injury history refresh (marker set 7 Nov).
 
 **Next work, in order (Daniel picks)**
-1. "Pull toward the line" test, all sports: blend the projection toward the
-   posted line by a share fitted on earlier weeks and judged on later ones.
-   Needs a pre-registration first.
+1. "Pull toward the line": PRE-REGISTERED and built 30 Nov
+   (analysis/line_pull_test.py). Runs once, on the FIRST stats snapshot
+   exported after that commit. Then record the result as-is, and if a league
+   passes, freeze w in core/line_pull.json and apply it live.
 2. RB/WR "new starter": when the starter is Out and he's next on the depth
    chart, project from his high-snap games or the position's starter average.
    Same idea as the QB lookback.

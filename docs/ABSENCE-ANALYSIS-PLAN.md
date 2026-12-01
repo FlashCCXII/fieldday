@@ -586,3 +586,59 @@ calibration error on this slice is still 18 points after the fix, against
 about 4 overall. So a QB whose window needed the lookback (or whose role
 changed) stays out of Top Picks, Play of the Day and the Playbook pool. His
 own page shows the corrected projection.
+
+## Pull toward the line (pre-registered 30 Nov 2026, before any run)
+
+**Question.** When a book has posted a line, does moving our projection toward
+it make the projection more accurate? The biggest gaps are usually the book
+knowing something we don't (a new starter, an injury, the weather).
+
+**Data.** Live projection snapshots, every league that has them:
+- The last snapshot before kickoff per player, game and market.
+- It must have a posted line (`line_source` "posted:…"), a settled actual, no
+  DNP, and an sd above 0.
+- The projection is the one users saw (`projected`). The shadow tests' numbers
+  aren't used, and the data copy strips them anyway.
+- **Source: the first stats snapshot exported after this pre-registration.**
+  Nothing has been looked at before then.
+
+**Variants (two), with d = projected − line:**
+- **V1:** pred = line + w × d, one w per league.
+- **V2:** the same, with w per league and gap bucket. The buckets are
+  |d| ÷ max(line, 1) below 10%, 10–25%, 25–40%, and 40%+.
+- Each w is the least-squares fit Σ d(actual − line) ÷ Σ d², clipped to 0–1.
+  w = 1 means no change, and w = 0 means use the line.
+
+**Walk-forward.** Weeks run Monday to Sunday by kickoff. In each league, every
+week from the third on is scored with w fitted only on earlier weeks.
+
+**Metric (primary): scaled absolute error.**
+- Per row, the score is (|actual − off| − |actual − pred|) ÷ s_market.
+- s_market is the mean |actual − line| for that market in the training weeks.
+  If the market has fewer than 20 training rows, the league-wide value is used.
+- Unitless, so markets pool.
+
+**Uncertainty.**
+- 2,000 resamples of team-games (cluster = league, team, game).
+- 95% CI and MDE = 2.8 × SE.
+- **Underpowered** if the MDE is above 0.02.
+
+**Calibration at the posted line.**
+- The chance of going over comes from over_probability(pred, sd, line, skewed)
+  for each version.
+- calErr is the weighted |hit rate − bin centre| over 10% bins.
+
+**Rule, per league.**
+- A variant passes if its 95% lower bound is above 0 (one-sided 97.5%, which
+  is Bonferroni over the two variants) AND calErr isn't worse than off by more
+  than 1 point.
+- If both pass, V1 ships, because it's simpler. Otherwise whichever passes
+  ships, or nothing.
+
+**What ships.** For each passing league, w is refitted on all rows and frozen
+in `core/line_pull.json`. Live projections with a posted line then show
+line + w × d, with a breakdown step saying so. Without a posted line, nothing
+changes.
+
+**Reported too (secondary):** the fitted w's, improvement by gap bucket, and
+results by market.
