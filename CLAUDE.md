@@ -101,8 +101,14 @@ GitHub: FlashCCXII/fieldday (private).
 ## Open threads (keep this current; last updated 30 Nov 2026)
 
 **Waiting on Daniel**
-- Push: 4fa9a02 (502/OOM fix), 54145b8 (QB starter lookback), 8c93182 (live
-  weather), 79f8fcb (line-gap guard), plus this file.
+- Push everything from 4fa9a02 on (the 502 fix, QB lookback, weather, line
+  gap, line-pull test, CFB + soccer player props, positions, one soccer
+  player across competitions, odds for CFB/soccer, opponent test).
+- If the repo VARIABLE `ODDS_LEAGUES` is set, add
+  cfb,epl,laliga,bundesliga,seriea,ligue1,ucl to it. Otherwise the workflow
+  default already includes them.
+- Data refresh → cfb (full) once and → epl (full) until the soccer backfill
+  finishes. Then Data snapshot, for the line-pull test.
 - Render → fieldday → Settings → Auto-Deploy: switch "On Commit" to "After CI
   Checks Pass".
 
