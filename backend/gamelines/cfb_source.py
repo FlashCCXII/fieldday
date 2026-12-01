@@ -72,13 +72,31 @@ class CFBDClient:
         self.session = session
         self.calls = 0
 
+    # A busy week's /games/players is a big response, and CFBD sometimes takes
+    # longer than a minute (1 Dec 2026: a full refresh died on a read timeout).
+    # Retry slow reads and 5xx a couple of times, with a longer read timeout.
+    RETRIES = 3
+
     def get(self, path: str, **params):
-        self.calls += 1
-        resp = self.session.get(
-            f"{BASE_URL}{path}", params={k: v for k, v in params.items() if v is not None},
-            headers={"Authorization": f"Bearer {self.key}", "Accept": "application/json"},
-            timeout=60,
-        )
+        import time
+        import requests
+        for attempt in range(self.RETRIES):
+            self.calls += 1
+            try:
+                resp = self.session.get(
+                    f"{BASE_URL}{path}", params={k: v for k, v in params.items() if v is not None},
+                    headers={"Authorization": f"Bearer {self.key}", "Accept": "application/json"},
+                    timeout=(15, 180),
+                )
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+                if attempt == self.RETRIES - 1:
+                    raise
+                time.sleep(10 * (attempt + 1))
+                continue
+            if resp.status_code in (500, 502, 503, 504) and attempt < self.RETRIES - 1:
+                time.sleep(10 * (attempt + 1))
+                continue
+            break
         if resp.status_code == 401:
             raise RuntimeError("CFBD rejected the key (401). Check the CFBD_KEY secret.")
         if resp.status_code == 429:

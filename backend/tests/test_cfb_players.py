@@ -96,6 +96,21 @@ check("usage = attempts + carries + catches", db.query(LeaguePlayerGameStat).fil
 again = cfb_seeder.seed_player_stats(db, FakeCFBD(), 2026, log=lambda *_: None)
 check("resumable: nothing re-fetched once stored", again["weeks"], 0)
 
+
+class FlakyCFBD(FakeCFBD):
+    def get(self, path, **params):
+        if params.get("week") == 9:
+            raise TimeoutError("CFBD read timed out")
+        return super().get(path, **params)
+
+
+db.add(LeagueGame(id=50, league="cfb", ext_id="509", season=2026, week=9, season_type="regular",
+                  game_date=d0 + timedelta(days=63), home_team_id=1, away_team_id=2, home_score=20, away_score=10,
+                  completed=True))
+db.commit()
+flaky = cfb_seeder.seed_player_stats(db, FlakyCFBD(), 2026, log=lambda *_: None)
+check("a week that times out is skipped and reported, not fatal", flaky["skipped"], ["regular 9"])
+
 # --- official positions: CFBD's roster wins over usage ------------------------------------------
 check("roster parse: skill spots mapped, ATH skipped, others kept",
       src.parse_roster([{"id": "1", "position": "QB"}, {"id": "2", "position": "FB"}, {"id": "3", "position": "ATH"},

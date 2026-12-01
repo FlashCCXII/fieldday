@@ -151,8 +151,14 @@ def seed_player_stats(db, client, season: int, log=print, roster: dict = None) -
     by_ext = {g.ext_id: g for g in games}
     players = {p.ext_id: p for p in db.query(LeaguePlayer).filter(LeaguePlayer.league == LEAGUE)}
     stored = weeks = 0
+    skipped = []
     for season_type, week in todo:
-        payload = client.get("/games/players", year=season, week=week, seasonType=season_type)
+        try:
+            payload = client.get("/games/players", year=season, week=week, seasonType=season_type)
+        except Exception as exc:  # noqa: BLE001 - one slow week never loses the rest; the next run retries it
+            skipped.append(f"{season_type} {week}")
+            log(f"    {season} {season_type} week {week}: skipped ({type(exc).__name__}) - next run retries it")
+            continue
         weeks += 1
         lines = []                                   # (game, team_id, athlete id, name, stats)
         for game in src.parse_player_stats(payload):
@@ -192,8 +198,9 @@ def seed_player_stats(db, client, season: int, log=print, roster: dict = None) -
         db.commit()
         stored += len(rows)
         log(f"    {season} {season_type} week {week}: {len(rows)} player-games")
-    log(f"  {season}: player stats for {weeks} week(s), {stored} player-games")
-    return {"weeks": weeks, "player_games": stored}
+    log(f"  {season}: player stats for {weeks} week(s), {stored} player-games"
+        + (f"; {len(skipped)} week(s) skipped, retried next run" if skipped else ""))
+    return {"weeks": weeks, "player_games": stored, "skipped": skipped}
 
 
 def seed_positions(db, client, season: int, log=print, roster: dict = None) -> dict:
