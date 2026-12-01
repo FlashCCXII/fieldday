@@ -67,6 +67,10 @@ class OddsClient:
                          oddsFormat="american", dateFormat="iso")
 
 
+# Markets posted as Yes / No with no `point` (soccer's anytime goalscorer).
+YES_NO_MARKETS = {"player_goal_scorer_anytime"}
+
+
 def parse_props(event_odds: dict):
     """
     Event odds -> [(book, odds_market, player_name, line, over_price, under_price)].
@@ -83,6 +87,9 @@ def parse_props(event_odds: dict):
             for o in m.get("outcomes") or []:
                 side = (o.get("name") or "").lower()
                 player, point = o.get("description"), o.get("point")
+                if mkey in YES_NO_MARKETS and point is None and side in ("yes", "no"):
+                    # "Anytime goalscorer" is Yes/No with no line: Yes = over 0.5 goals.
+                    side, point = ("over" if side == "yes" else "under"), 0.5
                 if not player or point is None or side not in ("over", "under"):
                     continue
                 k = (book, mkey, player)

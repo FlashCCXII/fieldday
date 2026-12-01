@@ -121,7 +121,8 @@ MARKETS: Dict[str, Dict[str, dict]] = {
 # Soccer (ESPN match stats, gamelines/espn_soccer.py): one market set for every
 # competition. Outfield players share "outfield"; their display group is their
 # position (forward / midfielder / defender).
-SOCCER_LEAGUES = ("epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")
+from gamelines.soccer_identity import SOCCER_LEAGUES, club_team_ids, player_league, stat_leagues  # noqa: E402
+
 SOCCER_MARKETS = {
     "SHOTS": {"group": "outfield", "stats": {"totalShots": 1}},
     "SHOTS_ON_TARGET": {"group": "outfield", "stats": {"shotsOnTarget": 1}},
@@ -235,8 +236,9 @@ def ladder(mean: float, var: float, spec: Optional[dict] = None):
 
 def _recent(db, league, player_id, before: Optional[date], limit=40):
     from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
+    # Soccer: every competition's matches (one player across EPL, UCL...).
     q = (db.query(S, LeagueGame).join(LeagueGame, LeagueGame.id == S.game_id)
-         .filter(S.league == league, S.player_id == player_id, LeagueGame.home_score.isnot(None)))
+         .filter(S.league.in_(stat_leagues(league)), S.player_id == player_id, LeagueGame.home_score.isnot(None)))
     if before is not None:
         q = q.filter(LeagueGame.game_date < before)
     return q.order_by(desc(LeagueGame.game_date)).limit(limit).all()
@@ -248,7 +250,7 @@ def _league_avg(db, league, mkey, before) -> Optional[float]:
     from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
     spec = MARKETS[league][mkey]
     q = (db.query(S.game_id, S.team_id, S.stats).join(LeagueGame, LeagueGame.id == S.game_id)
-         .filter(S.league == league, LeagueGame.home_score.isnot(None)))
+         .filter(S.league.in_(stat_leagues(league)), LeagueGame.home_score.isnot(None)))
     if before is not None:
         q = q.filter(LeagueGame.game_date < before)
     rows = q.order_by(desc(LeagueGame.game_date)).limit(6000).all()
@@ -266,16 +268,17 @@ def _opponent_allowed(db, league, mkey, opp_team_id, before):
     from sqlalchemy import or_
     from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
     spec = MARKETS[league][mkey]
-    gq = (db.query(LeagueGame.id).filter(LeagueGame.league == league, LeagueGame.home_score.isnot(None),
-                                          or_(LeagueGame.home_team_id == opp_team_id,
-                                              LeagueGame.away_team_id == opp_team_id)))
+    club = club_team_ids(db, league, opp_team_id)   # soccer: the club in every competition
+    gq = (db.query(LeagueGame.id).filter(LeagueGame.league.in_(stat_leagues(league)), LeagueGame.home_score.isnot(None),
+                                          or_(LeagueGame.home_team_id.in_(club),
+                                              LeagueGame.away_team_id.in_(club))))
     if before is not None:
         gq = gq.filter(LeagueGame.game_date < before)
     gids = [g for (g,) in gq.order_by(desc(LeagueGame.game_date)).limit(OPP_GAMES).all()]
     if not gids:
         return None, 0
-    rows = (db.query(S.game_id, S.stats).filter(S.league == league, S.game_id.in_(gids),
-                                                S.team_id != opp_team_id).all())
+    rows = (db.query(S.game_id, S.stats).filter(S.league.in_(stat_leagues(league)), S.game_id.in_(gids),
+                                                ~S.team_id.in_(club)).all())
     per = {}
     for gid, stats in rows:
         v = value(spec, stats or {})
@@ -291,9 +294,17 @@ def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Option
         return None
     mkey = mkey.upper()
     rows = _recent(db, league, player_id, as_of)
+    fill = None
+    if league == "cfb":
+        # CFBD lists a player only under categories he recorded something in:
+        # a receiver's 0-catch game reads as 0, not as a game that didn't happen.
+        from gamelines.cfb_source import fill_zeros
+        from gamelines.models import LeaguePlayer
+        pos = db.query(LeaguePlayer.position).filter(LeaguePlayer.id == player_id).scalar()
+        fill = lambda stats: fill_zeros(stats, pos)  # noqa: E731
     games = []
     for st, g in rows:
-        v = value(spec, st.stats or {})
+        v = value(spec, fill(st.stats or {}) if fill else (st.stats or {}))
         if v is None:
             continue
         if spec["group"] == "pitcher" and not (st.stats or {}).get("p_outs") and not (st.stats or {}).get("p_battersFaced"):
@@ -405,23 +416,26 @@ def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
     """
     from sqlalchemy import or_
     from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat as S
+    # Soccer: the club's matches in every competition rank its players.
+    club = club_team_ids(db, league, team_id)
+    comps = stat_leagues(league)
     recent = (db.query(LeagueGame.id, LeagueGame.season)
-              .filter(LeagueGame.league == league, LeagueGame.home_score.isnot(None),
+              .filter(LeagueGame.league.in_(comps), LeagueGame.home_score.isnot(None),
                       LeagueGame.game_date <= game.game_date,
-                      or_(LeagueGame.home_team_id == team_id, LeagueGame.away_team_id == team_id))
+                      or_(LeagueGame.home_team_id.in_(club), LeagueGame.away_team_id.in_(club)))
               .order_by(desc(LeagueGame.game_date)).limit(ROSTER_GAMES).all())
     weight = {gid: (1.0 if season == game.season else PREV_SEASON_WEIGHT) for gid, season in recent}
     usage, apps, starts = {}, {}, {}
     if weight:
         for pid, gid, u, st in (db.query(S.player_id, S.game_id, S.usage, S.starter)
-                                .filter(S.league == league, S.team_id == team_id,
+                                .filter(S.league.in_(comps), S.team_id.in_(club),
                                         S.game_id.in_(list(weight))).all()):
             w = weight[gid]
             usage[pid] = usage.get(pid, 0.0) + w * float(u or 0)
             apps[pid] = apps.get(pid, 0) + w
             starts[pid] = starts.get(pid, 0) + (1 if st else 0)
     listed = {pid for (pid,) in db.query(LeaguePlayer.id).filter(
-        LeaguePlayer.league == league, LeaguePlayer.team_id == team_id)}
+        LeaguePlayer.league == player_league(league), LeaguePlayer.team_id.in_(club))}
     # Newcomers (traded in, signed, called up) have no games for THIS team
     # yet, so they'd rank last and drop out of the default view. Rate them on
     # their own most recent appearances, wherever they played.
@@ -429,7 +443,7 @@ def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
     if newcomers:
         rows = (db.query(S.player_id, S.usage, S.starter, LeagueGame.season)
                 .join(LeagueGame, LeagueGame.id == S.game_id)
-                .filter(S.league == league, S.player_id.in_(newcomers), LeagueGame.home_score.isnot(None),
+                .filter(S.league.in_(comps), S.player_id.in_(newcomers), LeagueGame.home_score.isnot(None),
                         LeagueGame.game_date <= game.game_date)
                 .order_by(desc(LeagueGame.game_date)).all())
         seen = {}
@@ -447,7 +461,7 @@ def roster(db, league: str, game, team_id: int, is_home: bool) -> List[dict]:
     ids = listed if league in ROSTERED_LEAGUES and listed else (set(usage) | listed)
     players = db.query(LeaguePlayer).filter(LeaguePlayer.id.in_(list(ids))).all() if ids else []
     # A player since traded away still has rows for this team - drop him.
-    players = [p for p in players if p.team_id in (None, team_id)]
+    players = [p for p in players if p.team_id is None or p.team_id in club]
     probable = None
     extra = game.extra or {}
     if league == "mlb":

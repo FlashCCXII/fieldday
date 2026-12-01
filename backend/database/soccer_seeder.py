@@ -105,7 +105,10 @@ def seed_player_stats(db, espn, league: str, since: date, budget_s: float = 1800
              .order_by(LeagueGame.game_date).all())
     games = [g for g in games if g.id not in have]
     teams = {t.id: t for t in db.query(LeagueTeam).filter(LeagueTeam.league == league)}
-    cache = Cache(db, league)
+    # One player across competitions (gamelines/soccer_identity.py): players live
+    # under "soccer"; each match row keeps its competition.
+    from gamelines.soccer_identity import SHARED
+    cache, people = Cache(db, league), Cache(db, SHARED)
     boards, matches, stored, unmatched = {}, 0, 0, 0
     for g in games:
         if _time.time() - start > budget_s:
@@ -128,12 +131,13 @@ def seed_player_stats(db, espn, league: str, since: date, budget_s: float = 1800
                     continue                          # an unused sub
                 rows.append((e, team_id, st))
         for e, team_id, st in rows:
-            known = cache.players.get(str(e["id"]))
+            known = people.players.get(str(e["id"]))
             info = {}
             if known is None or not known.position:
                 info = es.parse_athlete(espn.get(e["athlete_ref"])) if e["athlete_ref"] else {}
-            player = cache.player(e["id"], name=info.get("name") or (known.name if known else str(e["id"])),
-                                  team_id=team_id, position=info.get("position"))
+            # Positions come from ESPN's player profile (its roster data), not from usage.
+            player = people.player(e["id"], name=info.get("name") or (known.name if known else str(e["id"])),
+                                   team_id=team_id, position=info.get("position"))
             cache.stat(g.id, player.id, team_id=team_id, usage=st.get("minutes"), starter=e["starter"], stats=st)
             stored += 1
         g.extra = {**(g.extra or {}), "espn_event": ev["id"]}

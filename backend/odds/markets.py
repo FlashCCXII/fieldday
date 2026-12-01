@@ -113,6 +113,12 @@ DEFAULT_MARKETS = {
     # Hitter fantasy and pitcher outs added during the World Series (few games).
     # In spring, with ~13 games a day, MLB's six markets need a budget check.
     "mlb": ("HITS", "TOTAL_BASES", "HITS_RUNS_RBIS", "PITCHER_STRIKEOUTS", "HITTER_FANTASY", "PITCHER_OUTS"),
+    # Dec 2026 (Daniel: "ready to fetch them"). CFB: the four most-played; bowl
+    # season is ~40 games. Soccer: shots and shots on target are what the DFS
+    # apps post; goals come as the anytime-scorer Yes/No (= over 0.5).
+    "cfb": ("PASSING_YARDS", "RUSHING_YARDS", "RECEIVING_YARDS", "RECEPTIONS"),
+    **{lg: ("SHOTS", "SHOTS_ON_TARGET", "GOALS", "ASSISTS")
+       for lg in ("epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")},
 }
 
 # How far ahead to fetch props, per league. Daily sports post props a day or
@@ -120,7 +126,9 @@ DEFAULT_MARKETS = {
 # whose markets come back later anyway; NFL keeps the full week (its lines go
 # up early and people bet midweek). Override the daily-sport cap with
 # ODDS_DAILY_SPORT_HOURS. See the credit budget in .github/workflows/odds-refresh.yml.
-DAILY_SPORTS = ("nba", "wnba", "nhl", "mlb")
+# CFB and soccer too (Dec 2026): their props go up a day or two out, and a
+# 72-hour cap keeps them to ~3 fetches a game instead of ~7.
+DAILY_SPORTS = ("nba", "wnba", "nhl", "mlb", "cfb", "epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")
 DAILY_SPORT_HOURS = 72
 
 

@@ -122,8 +122,8 @@ espn = FakeESPN()
 res = soccer_seeder.seed_player_stats(db, espn, "epl", d0, log=lambda *_: None)
 check("every finished match found and stored; unused subs skipped", (res["matches"], res["player_games"], res["unmatched"]),
       (7, 14, 0))
-striker = db.query(LeaguePlayer).filter_by(league="epl", ext_id="100").one()
-keeper = db.query(LeaguePlayer).filter_by(league="epl", ext_id="200").one()
+striker = db.query(LeaguePlayer).filter_by(league="soccer", ext_id="100").one()
+keeper = db.query(LeaguePlayer).filter_by(league="soccer", ext_id="200").one()
 check("names and positions from ESPN", (striker.name, striker.position, keeper.position), ("Ever Striker", "F", "G"))
 check("the ESPN event id is kept on our fixture", db.get(LeagueGame, 1).extra.get("espn_event", "").startswith("e"), True)
 check("usage = minutes", db.query(LeaguePlayerGameStat).filter_by(game_id=1, player_id=striker.id).one().usage, 90.0)
@@ -131,6 +131,25 @@ again = soccer_seeder.seed_player_stats(db, FakeESPN(), "epl", d0, log=lambda *_
 check("resumable: stored matches aren't fetched again", again["matches"], 0)
 check("a time budget stops the run cleanly",
       soccer_seeder.seed_player_stats(db, FakeESPN(), "epl", d0, budget_s=-1, log=lambda *_: None)["matches"], 0)
+
+# --- one player across competitions (gamelines/soccer_identity.py) -----------------------------
+# The same two clubs meet in the Champions League: separate competition rows,
+# same football-data id, and ESPN's same athlete ids.
+db.add_all([LeagueTeam(id=11, league="ucl", ext_id="62", name="Everton", abbr="EVE"),
+            LeagueTeam(id=12, league="ucl", ext_id="64", name="Liverpool", abbr="LIV")])
+for i in range(2):
+    k = datetime.combine(d0 + timedelta(days=7 * i + 3), datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=20)
+    db.add(LeagueGame(id=50 + i, league="ucl", ext_id=str(8000 + i), season=2026, game_date=k.date(), start_time=k,
+                      home_team_id=11, away_team_id=12, home_score=2, away_score=0, completed=True))
+db.add(LeagueGame(id=98, league="ucl", ext_id="8099", season=2026, game_date=date.today() + timedelta(days=5),
+                  start_time=datetime.now(timezone.utc) + timedelta(days=5), home_team_id=11, away_team_id=12,
+                  completed=False))
+db.commit()
+res_ucl = soccer_seeder.seed_player_stats(db, FakeESPN(), "ucl", d0, log=lambda *_: None)
+check("UCL matches stored for the SAME players (no second row per competition)",
+      (res_ucl["matches"], db.query(LeaguePlayer).filter_by(ext_id="100").count()), (2, 1))
+check("each match row keeps its competition",
+      sorted({r.league for r in db.query(LeaguePlayerGameStat).filter_by(player_id=striker.id)}), ["epl", "ucl"])
 
 # --- props ------------------------------------------------------------------------------------
 from gamelines import props  # noqa: E402
@@ -140,11 +159,47 @@ check("forward markets: shots, on target, goals, assists, passes", props.markets
       ["SHOTS", "SHOTS_ON_TARGET", "GOALS", "ASSISTS", "PASSES"])
 check("keeper markets", props.markets_for("epl", "G"), ["SAVES"])
 p = props.project(db, "epl", striker.id, "SHOTS", 2)
-check("a shots projection from his matches", (p["games"], p["mean"] > 0), (7, True))
+check("a shots projection from his matches, every competition", (p["games"], p["mean"] > 0), (9, True))
+pu = props.project(db, "ucl", striker.id, "SHOTS", 12)
+check("the same history and projection in the Champions League", (pu["games"], round(pu["form"], 4)),
+      (9, round(p["form"], 4)))
+allowed_epl, n_epl = props._opponent_allowed(db, "epl", "SHOTS", 2, None)
+allowed_ucl, n_ucl = props._opponent_allowed(db, "ucl", "SHOTS", 12, None)
+check("the opponent's record counts every competition too", (n_epl, n_ucl, allowed_epl == allowed_ucl), (9, 9, True))
+ru = props.roster(db, "ucl", db.get(LeagueGame, 98), 11, True)
+check("a UCL roster lists the club's players, ranked on every competition", [(x["name"], x["usage_games"]) for x in ru],
+      [("Ever Striker", 9)])
 r = props.roster(db, "epl", db.get(LeagueGame, 99), 1, True)
 check("roster grouped by position", [(x["name"], x["position_group"]) for x in r], [("Ever Striker", "forward")])
+from hub import directory  # noqa: E402
+check("the directory lists him under both competitions, as the same player",
+      sorted((h["league"], h["id"], h["team_abbr"]) for lg in ("epl", "ucl") for h in directory._search_generic(db, lg, "Ever", None, None)),
+      [("epl", striker.id, "EVE"), ("ucl", striker.id, "EVE")])
+from odds import fetch as odds_fetch  # noqa: E402
+_, _, players_for = odds_fetch._games_and_players(db, "ucl", d0, date.today() + timedelta(days=10))
+check("odds name-matching finds him for a UCL game", sorted(n for _, n in players_for(db.get(LeagueGame, 98))),
+      ["Ever Striker", "Liv Keeper"])
 check("every soccer competition offers player markets",
       all(leagues.get(lg).has_player_markets for lg in ("epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")), True)
+
+# --- odds: fetched now (Dec 2026) -------------------------------------------------------------
+from odds import client as odds_client, markets as odds_markets  # noqa: E402
+
+ev = {"bookmakers": [{"key": "prizepicks", "markets": [
+    {"key": "player_shots_on_target", "outcomes": [{"name": "Over", "description": "Ever Striker", "point": 1.5, "price": -110},
+                                                   {"name": "Under", "description": "Ever Striker", "point": 1.5, "price": -110}]},
+    {"key": "player_goal_scorer_anytime", "outcomes": [{"name": "Yes", "description": "Ever Striker", "price": 210},
+                                                       {"name": "No", "description": "Ever Striker", "price": -300}]}]}]}
+got = sorted(odds_client.parse_props(ev))
+check("anytime goalscorer Yes/No reads as over/under 0.5; shots on target as posted",
+      got, sorted([("prizepicks", "player_shots_on_target", "Ever Striker", 1.5, -110, -110),
+                   ("prizepicks", "player_goal_scorer_anytime", "Ever Striker", 0.5, 210, -300)]))
+check("soccer and CFB props are in the default fetch, capped at 72 hours",
+      (odds_markets.DEFAULT_MARKETS["epl"], odds_markets.DEFAULT_MARKETS["cfb"][:2], odds_markets.horizon_hours("ucl", 168)),
+      (("SHOTS", "SHOTS_ON_TARGET", "GOALS", "ASSISTS"), ("PASSING_YARDS", "RUSHING_YARDS"), 72))
+check("every default market maps to an Odds API key",
+      all(m in odds_markets.ODDS_MARKETS[lg] for lg in ("cfb", "epl", "ucl") for m in odds_markets.DEFAULT_MARKETS[lg]), True)
+
 db.close()
 print(f"\n{'=' * 60}")
 for n, g, w in FAIL:

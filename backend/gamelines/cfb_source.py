@@ -321,3 +321,28 @@ ZERO_KEYS = {"QB": ("passAtt", "passCmp", "passYds", "passTD", "passInt", "rushA
 
 def fill_zeros(stats: dict, position: Optional[str]) -> dict:
     return {**{k: 0.0 for k in ZERO_KEYS.get(position or "", ())}, **stats}
+
+
+# --- official positions (GET /roster?year=) -----------------------------------------
+# The box score has no positions, so the roster is the source of truth: CFBD's
+# RosterPlayer {id, firstName, lastName, team, position, ...}, same athlete ids
+# as /games/players. Usage (infer_position) is only the fallback for a player
+# the roster doesn't list, or lists as ATH.
+ROSTER_POSITIONS = {"QB": "QB", "RB": "RB", "FB": "RB", "TB": "RB", "WR": "WR", "TE": "TE", "K": "K", "PK": "K",
+                    "P": "P"}
+
+
+def parse_roster(payload) -> Dict[str, str]:
+    """{athlete id: our position code} for the offensive skill spots, K and P; others keep their own code."""
+    out = {}
+    for p in payload or []:
+        pid, pos = str(p.get("id") or "").strip(), (p.get("position") or "").strip().upper()
+        if not pid or not pos or pos in ("ATH", "?", "--"):
+            continue
+        out[pid] = ROSTER_POSITIONS.get(pos, pos)
+    return out
+
+
+def reconcile(roster_pos: Optional[str], usage_pos: Optional[str]) -> Optional[str]:
+    """The roster wins; usage only fills a gap."""
+    return roster_pos or usage_pos

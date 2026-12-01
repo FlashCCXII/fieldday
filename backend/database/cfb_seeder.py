@@ -129,7 +129,7 @@ def seed_season(db, client, season: int, log=print) -> dict:
     return summary
 
 
-def seed_player_stats(db, client, season: int, log=print) -> dict:
+def seed_player_stats(db, client, season: int, log=print, roster: dict = None) -> dict:
     """
     Player box scores (CFBD /games/players), one call per week that has
     finished games without stats yet - about 17 calls for a whole season, so
@@ -158,12 +158,12 @@ def seed_player_stats(db, client, season: int, log=print) -> dict:
                 if team_id is None:
                     continue
                 for aid, p in side["players"].items():
-                    pos = src.infer_position(p["stats"])
+                    pos = src.reconcile((roster or {}).get(str(aid)), src.infer_position(p["stats"]))
                     known = cache.players.get(str(aid))
                     player = cache.player(aid, name=p["name"] or aid, team_id=team_id,
                                           position=None if known is not None and known.position else pos)
-                    if pos == "QB" and player.position != "QB":
-                        player.position = "QB"         # 10+ attempts: a passer, whatever we guessed before
+                    # Positions from usage are a first guess; seed_positions replaces
+                    # them with CFBD's roster (the source of truth) after this.
                     stats = src.fill_zeros(p["stats"], player.position)
                     cache.stat(g.id, player.id, team_id=team_id, usage=src.touches(stats),
                                starter=None, stats=stats)
@@ -172,6 +172,29 @@ def seed_player_stats(db, client, season: int, log=print) -> dict:
         db.commit()
     log(f"  {season}: player stats for {weeks} week(s), {stored} player-games")
     return {"weeks": weeks, "player_games": stored}
+
+
+def seed_positions(db, client, season: int, log=print, roster: dict = None) -> dict:
+    """Official positions from CFBD's roster (one call a season), cross-checked against usage.
+    The roster wins; a player it doesn't list keeps the position read off his usage."""
+    roster = roster if roster is not None else src.parse_roster(client.get("/roster", year=season))
+    if not roster:
+        log(f"  {season}: no roster returned - positions stay as read off usage")
+        return {"roster": 0, "set": 0, "conflicts": 0}
+    changed = conflicts = 0
+    for p in db.query(LeaguePlayer).filter(LeaguePlayer.league == LEAGUE):
+        official = roster.get(str(p.ext_id))
+        if official is None:
+            continue
+        if p.position and p.position != official and p.position in ("QB", "RB", "WR", "TE") \
+                and official in ("QB", "RB", "WR", "TE"):
+            conflicts += 1                     # usage said one thing, the roster another: the roster wins
+        if p.position != official:
+            p.position = official
+            changed += 1
+    db.commit()
+    log(f"  {season}: roster positions for {changed} player(s) ({conflicts} differed from usage; roster used)")
+    return {"roster": len(roster), "set": changed, "conflicts": conflicts}
 
 
 def main():
@@ -195,7 +218,9 @@ def main():
         for season in seasons:
             seed_season(db, client, season)
             if not args.no_players:
-                seed_player_stats(db, client, season)
+                roster = src.parse_roster(client.get("/roster", year=season))
+                seed_player_stats(db, client, season, roster=roster)
+                seed_positions(db, client, season, roster=roster)
     except SignCheckFailed as exc:
         print(f"::error::{exc}")
         return 1

@@ -169,8 +169,15 @@ def _search_nba(db, q, team):
 
 def _search_generic(db, league, q, team, position):
     from gamelines.models import LeaguePlayer, LeagueTeam
+    from gamelines.soccer_identity import SOCCER_LEAGUES, is_soccer, player_league
     teams = {t.id: t for t in db.query(LeagueTeam).filter(LeagueTeam.league == league)}
-    query = db.query(LeaguePlayer).filter(LeaguePlayer.league == league, LeaguePlayer.team_id.isnot(None))
+    if is_soccer(league):
+        # One player across competitions: list him under this competition when
+        # his club plays in it, shown with this competition's team row.
+        by_ext = {t.ext_id: t for t in teams.values()}
+        ext_of = dict(db.query(LeagueTeam.id, LeagueTeam.ext_id).filter(LeagueTeam.league.in_(SOCCER_LEAGUES)))
+        teams = {tid: by_ext[ext] for tid, ext in ext_of.items() if ext in by_ext}
+    query = db.query(LeaguePlayer).filter(LeaguePlayer.league == player_league(league), LeaguePlayer.team_id.isnot(None))
     if q:
         query = query.filter(LeaguePlayer.name.ilike(f"%{q}%"))
     if position:
@@ -180,8 +187,10 @@ def _search_generic(db, league, q, team, position):
         t = teams.get(p.team_id)
         if team and (getattr(t, "abbr", "") or "").upper() != team.upper():
             continue
+        if is_soccer(league) and t is None:
+            continue                            # his club isn't in this competition
         out.append({"league": league, "id": p.id, "name": p.name, "position": p.position,
-                    "team_abbr": getattr(t, "abbr", None), "team_id": p.team_id,
+                    "team_abbr": getattr(t, "abbr", None), "team_id": getattr(t, "id", None) or p.team_id,
                     "team_name": getattr(t, "name", None), "team_color": getattr(t, "color", None),
                     "headshot_url": p.headshot_url if branding.headshots_enabled() else None,
                     "injury_status": None})
@@ -224,7 +233,8 @@ def player_detail(db, league: str, player_id) -> Optional[dict]:
     elif league in leagues.LEAGUES and leagues.get(league).storage == "gamelines":
         from gamelines.models import LeaguePlayer
         p = db.get(LeaguePlayer, int(player_id))
-        if p is None or p.league != league:
+        from gamelines.soccer_identity import player_league
+        if p is None or p.league != player_league(league):
             return None
         hits = [h for h in _search_generic(db, league, p.name, None, None) if h["id"] == p.id]
     else:

@@ -109,9 +109,13 @@ def _games_and_players(db, league, start_day, end_day):
     def name_of(g, side):
         return teams.get(g.home_team_id if side == "home" else g.away_team_id)
 
+    from gamelines.soccer_identity import club_team_ids, player_league
+
     def players_for(g):
+        # Soccer: one player across competitions, so his team row may be another competition's.
+        clubs = set(club_team_ids(db, league, g.home_team_id)) | set(club_team_ids(db, league, g.away_team_id))
         rows = (db.query(LeaguePlayer.id, LeaguePlayer.name)
-                .filter(LeaguePlayer.league == league, LeaguePlayer.team_id.in_([g.home_team_id, g.away_team_id])).all())
+                .filter(LeaguePlayer.league == player_league(league), LeaguePlayer.team_id.in_(list(clubs))).all())
         return [(r.id, r.name) for r in rows]
     return games, name_of, players_for
 

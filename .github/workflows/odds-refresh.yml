@@ -2,7 +2,8 @@ name: Odds refresh
 
 # Posted player-prop lines from The Odds API into prop_lines (backend/odds/).
 #
-# LEAGUES: player-prop lines for NFL, NBA, WNBA, NHL and MLB (ODDS_LEAGUES), plus
+# LEAGUES: player-prop lines for NFL, NBA, WNBA, NHL, MLB, CFB and six soccer
+# competitions (ODDS_LEAGUES; CFB and soccer added Dec 2026), plus
 # spreads/totals for NBA, WNBA, NHL, MLB and six soccer competitions
 # (ODDS_GAME_LINES; NFL and CFB get theirs free from nflverse / CFBD).
 #
@@ -24,6 +25,11 @@ name: Odds refresh
 # about to start; a game fetched in the last 3 hours is skipped.
 # Cost: one more fetch per game on its game day, ~+2K credits a month.
 # Markets (odds/markets.py DEFAULT_MARKETS, Oct 2026): NFL 7, NBA 9, NHL 4, MLB 6.
+# Dec 2026: CFB 4, soccer 4 per competition, both capped at 72 hours ahead.
+# Estimate: soccer ~60 matches a week x 4 markets x ~3 fetches = ~3K a month;
+# CFB bowl season ~40 games x 4 x 3 = ~0.5K total. Roughly +3.5K a month, so
+# ~16-20K with NFL+NBA+NHL: close to the 20K plan's ceiling. ODDS_DAILY_NEED
+# pacing protects game days; trim soccer to SHOTS/SHOTS_ON_TARGET if it runs hot.
 # 20K-plan estimate with the pre-game runs: NFL+NBA+NHL ~12K a month (worst
 # ~16K). SPRING (NBA+NHL+MLB at ~13 games a day) would run ~17K (worst well
 # over 20K) - before March, trim MLB/NBA markets or move to the $59 plan.
@@ -47,8 +53,8 @@ on:
   workflow_dispatch:
     inputs:
       leagues:
-        description: "Prop leagues, comma list (nfl, nba, wnba, mlb, nhl)"
-        default: "nfl,nba,wnba,mlb,nhl"
+        description: "Prop leagues, comma list (nfl, nba, wnba, mlb, nhl, cfb, epl, laliga, bundesliga, seriea, ligue1, ucl)"
+        default: "nfl,nba,wnba,mlb,nhl,cfb,epl,laliga,bundesliga,seriea,ligue1,ucl"
       hours:
         description: "Fetch games kicking off within this many hours"
         default: "168"
@@ -71,7 +77,7 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-      ODDS_LEAGUES: ${{ inputs.leagues || vars.ODDS_LEAGUES || 'nfl,nba,wnba,mlb,nhl' }}
+      ODDS_LEAGUES: ${{ inputs.leagues || vars.ODDS_LEAGUES || 'nfl,nba,wnba,mlb,nhl,cfb,epl,laliga,bundesliga,seriea,ligue1,ucl' }}
       # The pre-game crons look only a few hours ahead and refresh anything
       # older than 3 hours; the morning run keeps its once-a-day rule.
       ODDS_HOURS: ${{ inputs.hours || '168' }}

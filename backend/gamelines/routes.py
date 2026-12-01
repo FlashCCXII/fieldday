@@ -80,13 +80,18 @@ def board(league: str, days: int = Query(8, ge=1, le=21), db: Session = Depends(
 
 def _player(db, league, player_id):
     from gamelines.models import LeaguePlayer
-    p = db.query(LeaguePlayer).filter(LeaguePlayer.league == league, LeaguePlayer.id == player_id).first()
+    from gamelines.soccer_identity import player_league
+    p = db.query(LeaguePlayer).filter(LeaguePlayer.league == player_league(league), LeaguePlayer.id == player_id).first()
     if p is None:
         raise HTTPException(404, "Player not found.")
     return p
 
 
-def _opponent(g, team_id):
+def _opponent(g, team_id, db=None, league=None):
+    """The other side. Soccer: his club may be stored under another competition's row."""
+    if db is not None and league is not None:
+        from gamelines.soccer_identity import same_club
+        return g.away_team_id if same_club(db, league, g.home_team_id, team_id) else g.home_team_id
     return g.away_team_id if team_id == g.home_team_id else g.home_team_id
 
 
@@ -95,7 +100,7 @@ def player_summary(league: str, player_id: int, game_id: int, db: Session = Depe
     from gamelines import props
     lg = _league(league)
     g, p = _game(db, lg, game_id), _player(db, lg, player_id)
-    opp = _opponent(g, p.team_id)
+    opp = _opponent(g, p.team_id, db, lg)
     out = {}
     # Every offered market (defaults and "+ Add stat" ones), so an added
     # tile has its number.
@@ -126,7 +131,7 @@ def player_price(league: str, player_id: int, game_id: int, market: str,
     from odds import lookup as odds_lookup
     lg = _league(league)
     g, p = _game(db, lg, game_id), _player(db, lg, player_id)
-    out = props.price(db, lg, p.id, market, _opponent(g, p.team_id), line, direction)
+    out = props.price(db, lg, p.id, market, _opponent(g, p.team_id, db, lg), line, direction)
     if out is None:
         raise HTTPException(404, "No history to project that market from.")
     try:

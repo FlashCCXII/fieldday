@@ -96,12 +96,33 @@ check("usage = attempts + carries + catches", db.query(LeaguePlayerGameStat).fil
 again = cfb_seeder.seed_player_stats(db, FakeCFBD(), 2026, log=lambda *_: None)
 check("resumable: nothing re-fetched once stored", again["weeks"], 0)
 
+# --- official positions: CFBD's roster wins over usage ------------------------------------------
+check("roster parse: skill spots mapped, ATH skipped, others kept",
+      src.parse_roster([{"id": "1", "position": "QB"}, {"id": "2", "position": "FB"}, {"id": "3", "position": "ATH"},
+                        {"id": "4", "position": "LB"}]), {"1": "QB", "2": "RB", "4": "LB"})
+check("reconcile: roster first, usage only fills a gap", (src.reconcile("TE", "WR"), src.reconcile(None, "WR")), ("TE", "WR"))
+
+
+class RosterCFBD:
+    calls = 0
+
+    def get(self, path, **params):
+        RosterCFBD.calls += 1
+        assert path == "/roster"
+        return [{"id": "3", "position": "TE"}, {"id": "2", "position": "RB"}]
+
+
+pos = cfb_seeder.seed_positions(db, RosterCFBD(), 2026, log=lambda *_: None)
+db.refresh(wr)
+check("the roster corrects a usage guess (WR -> TE) and counts it", (wr.position, pos["conflicts"]), ("TE", 1))
+check("a player the roster doesn't list keeps his usage position", qb.position, "QB")
+
 # --- props ------------------------------------------------------------------------------------
 from gamelines import props  # noqa: E402
 
 check("QB markets: passing + rushing", "PASSING_YARDS" in props.markets_for("cfb", "QB") and
       "RUSHING_YARDS" in props.markets_for("cfb", "QB"), True)
-check("WR markets: receiving only", props.markets_for("cfb", "WR"), ["RECEIVING_YARDS", "RECEPTIONS"])
+check("WR/TE markets: receiving only", props.markets_for("cfb", "TE"), ["RECEIVING_YARDS", "RECEPTIONS"])
 p = props.project(db, "cfb", qb.id, "PASSING_YARDS", 2)
 check("projection from his last 10 games, recent weighted up (mean 245 -> ~254)", (p["games"], 245 < p["mean"] < 265), (8, True))
 w = props.project(db, "cfb", wr.id, "RECEPTIONS", 2)
@@ -110,6 +131,8 @@ game = db.get(LeagueGame, 99)
 r = props.roster(db, "cfb", game, 1, True)
 check("roster groups and primary flags", sorted((x["position_group"], x["is_primary"]) for x in r),
       [("passer", True), ("receiver", True), ("rusher", True)])
+w2 = props.project(db, "cfb", wr.id, "RECEPTIONS", 2)
+check("0-catch games still count after the position changed (filled at projection time)", w2["games"], 8)
 
 from core import leagues  # noqa: E402
 
