@@ -14,6 +14,9 @@
 # every boot. If this project ever needs a destructive or ordering-sensitive
 # change, that is the point to bring in Alembic rather than extend this file.
 
+import re
+from typing import Optional
+
 from sqlalchemy import text
 
 
@@ -203,6 +206,55 @@ BACKFILLS = [
 ]
 
 
+# What the database already has, read from the catalog (Dec 2026). Even "ADD COLUMN IF NOT EXISTS"
+# and "CREATE INDEX IF NOT EXISTS" take a table lock before finding there's nothing to do, so two
+# processes starting together - the two Projection snapshots jobs, an odds refresh during a Data
+# refresh - queued on each other's no-ops for the 5 s lock_timeout, statement after statement:
+# about a minute per start, and logs full of LockNotAvailable. Statements already applied are now
+# skipped; catalog reads take no table locks.
+_INDEX_NAME = re.compile(r"CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)", re.IGNORECASE)
+_LEAGUE_GAME_INDEX = "CREATE INDEX IF NOT EXISTS ix_bets_league_game ON bets (league, game_ref)"
+
+
+def _catalog(conn) -> Optional[dict]:
+    """Postgres: the columns, indexes, constraints and enum values already there. None elsewhere."""
+    if conn.dialect.name != "postgresql":
+        return None
+    rows = lambda sql: conn.execute(text(sql)).all()  # noqa: E731
+    return {
+        "columns": {(t, c) for t, c in rows("SELECT table_name, column_name FROM information_schema.columns "
+                                            "WHERE table_schema = current_schema()")},
+        "indexes": {n for (n,) in rows("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()")},
+        "constraints": {n for (n,) in rows("SELECT c.conname FROM pg_constraint c JOIN pg_namespace n "
+                                           "ON n.oid = c.connamespace WHERE n.nspname = current_schema()")},
+        "enum_values": {(t, v) for t, v in rows("SELECT t.typname, e.enumlabel FROM pg_enum e "
+                                                "JOIN pg_type t ON t.oid = e.enumtypid")},
+    }
+
+
+def pending(have: Optional[dict]):
+    """(statements, unique-index statements) that would change something; all of them when `have` is None."""
+    def index_needed(statement):
+        m = _INDEX_NAME.search(statement)
+        return have is None or m is None or m.group(1) not in have["indexes"]
+
+    statements = [
+        *(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c} {ct}"
+          for t, c, ct in ADDITIVE_COLUMNS if have is None or (t, c) not in have["columns"]),
+        *(f"ALTER TABLE {t} DROP CONSTRAINT IF EXISTS {c}"
+          for t, c in DROP_CONSTRAINTS if have is None or c in have["constraints"]),
+        *(s for s in INDEXES if index_needed(s)),
+        # IF NOT EXISTS on ADD VALUE needs Postgres 12+; both Render
+        # and the local docker-compose image are well past that.
+        *(f"ALTER TYPE {t} ADD VALUE IF NOT EXISTS '{v}'"
+          for t, v in ENUM_VALUES if have is None or (t, v) not in have["enum_values"]),
+        *([_LEAGUE_GAME_INDEX] if index_needed(_LEAGUE_GAME_INDEX) else []),
+        # After the columns exist, which the ALTERs above guarantee. Row-level, and a no-op once applied.
+        *BACKFILLS,
+    ]
+    return statements, [s for s in UNIQUE_INDEXES if index_needed(s)]
+
+
 def run_migrations(engine) -> None:
     """
     Apply additive schema fixes. Never raises - a failure here should surface as
@@ -231,20 +283,11 @@ def run_migrations(engine) -> None:
                 # (Oct 2026). A statement that can't get its lock in 5s is
                 # skipped and retried on the next boot/run.
                 conn.execute(text("SET lock_timeout = '5s'"))
-            statements = [
-                *(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c} {ct}"
-                  for t, c, ct in ADDITIVE_COLUMNS),
-                *(f"ALTER TABLE {t} DROP CONSTRAINT IF EXISTS {c}"
-                  for t, c in DROP_CONSTRAINTS),
-                *INDEXES,
-                # IF NOT EXISTS on ADD VALUE needs Postgres 12+; both Render
-                # and the local docker-compose image are well past that.
-                *(f"ALTER TYPE {t} ADD VALUE IF NOT EXISTS '{v}'"
-                  for t, v in ENUM_VALUES),
-                "CREATE INDEX IF NOT EXISTS ix_bets_league_game ON bets (league, game_ref)",
-                # After the columns exist, which the ALTERs above guarantee.
-                *BACKFILLS,
-            ]
+            try:
+                have = _catalog(conn)
+            except Exception:  # noqa: BLE001 - can't read the catalog: try everything, as before
+                have = None
+            statements, unique_indexes = pending(have)
             for statement in statements:
                 try:
                     conn.execute(text(statement))
@@ -253,7 +296,7 @@ def run_migrations(engine) -> None:
 
             # Separated because this one has a specific, actionable cause: a
             # database carrying duplicates from before the constraint existed.
-            for statement in UNIQUE_INDEXES:
+            for statement in unique_indexes:
                 try:
                     conn.execute(text(statement))
                 except Exception as e:
