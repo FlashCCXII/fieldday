@@ -1976,19 +1976,28 @@ def top_picks_route(
         hit = _TOP_PICKS_CACHE.get(key)
         return hit[1] if ttl and hit and _time.monotonic() - hit[0] < ttl else None
 
+    def keep(picks):
+        # Bounded: drop entries from previous days before adding a new one.
+        for old_key in [k for k in _TOP_PICKS_CACHE if k[3] != key[3]]:
+            _TOP_PICKS_CACHE.pop(old_key, None)
+        _TOP_PICKS_CACHE[key] = (_time.monotonic(), picks)
+
     found = cached()
     if found is not None:
         return found
     # One heavy computation at a time (core/heavy.py: the OOM kills, 1 Dec 2026).
     from core import heavy
+    stale = _TOP_PICKS_CACHE.get(key) if ttl else None
+    if stale is not None:
+        # Past its TTL: serve it now and rebuild behind this request.
+        heavy.in_background(f"top-picks:{key}", lambda s: keep(
+            get_top_picks(league=league, days=days, limit=limit, game_id=game_id, db=s)))
+        return stale[1]
     kind, picks = heavy.run(
         lambda: ("computed", get_top_picks(league=league, days=days, limit=limit, game_id=game_id, db=db)),
         recheck=lambda: (("cached", h) if (h := cached()) is not None else None))
     if kind == "computed" and ttl:
-        # Bounded: drop entries from previous days before adding a new one.
-        for old_key in [k for k in _TOP_PICKS_CACHE if k[3] != key[3]]:
-            _TOP_PICKS_CACHE.pop(old_key, None)
-        _TOP_PICKS_CACHE[key] = (_time.monotonic(), picks)
+        keep(picks)
     return picks
 
 

@@ -27,6 +27,15 @@ def _league(lg: str) -> str:
 
 
 def register(app, get_db, get_current_user):
+    # How each section rebuilds in the background when found stale (hub/cache.py).
+    cache.REFRESHERS.update({
+        "upcoming": lambda db, key: home.upcoming(db),
+        "picks": lambda db, key: home.top_picks(db),
+        "trends": lambda db, key: discovery.trends(db, key),
+        "popular": lambda db, key: discovery.popular(db, key),
+        "users": lambda db, key: discovery.users_board(db, key),
+    })
+
     @app.get("/hub/upcoming")
     def hub_upcoming(db=Depends(get_db)):
         return cache.get_or_compute(db, "upcoming", "all", lambda: home.upcoming(db))

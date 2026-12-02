@@ -19,6 +19,10 @@ from database.base import Base  # noqa: E402
 from database.db_updater import SessionLocal, engine  # noqa: E402
 from gamelines.models import LeaguePlayer  # noqa: E402
 from hub.cache import HubCache  # noqa: E402
+from core import heavy  # noqa: E402
+
+rebuilds = []
+heavy.spawn = rebuilds.append          # background rebuilds are recorded, not run
 
 PASS, FAIL = [], []
 
@@ -68,7 +72,20 @@ t0 = datetime(2026, 11, 2, 15, tzinfo=timezone.utc)
 c1 = store.ingest(db, "nba", rows, now=t0)
 check("first ingest: 3 new, 1 unmatched (the suspended rookie isn't in our table)", (c1["new"], c1["unmatched"]), (3, 1))
 check("nba: ESPN id is our player id", db.query(PA).filter_by(source_id="4701230").one().player_ref, "4701230")
-check("a change drops the cached picks", db.query(HubCache).filter_by(key="picks:all").count(), 0)
+hub_row = db.query(HubCache).filter_by(key="picks:all").one_or_none()
+check("a change that can move a pick: the cached board is kept, marked stale, and one rebuild queued",
+      (hub_row is not None, hub_row is not None and (datetime.now(timezone.utc) - hub_row.computed_at.replace(
+          tzinfo=timezone.utc)).days > 300, len(rebuilds)), (True, True, 1))
+fresh_at = datetime.now(timezone.utc)
+hub_row.computed_at = fresh_at
+db.commit()
+active = dict(rows[0], source_id="999001", player_name="Jalen Johnson", status="AVAILABLE", label="Active")
+store.ingest(db, "nba", [*rows, active], now=t0)
+check("an 'Active' entry (ESPN's NFL report adds and drops them most polls) leaves the cache alone",
+      (db.query(HubCache).filter_by(key="picks:all").one().computed_at.replace(tzinfo=timezone.utc) == fresh_at,
+       len(rebuilds)), (True, 1))
+db.query(PA).filter_by(source_id="999001").delete()
+db.commit()
 c2 = store.ingest(db, "nba", rows, now=t0)
 check("same report again writes nothing", (c2["unchanged"], db.query(PA).count()), (3, 3))
 upd = [dict(r, status="OUT", label="Out") if r["source_id"] == "4701230" else r for r in rows if r["source_id"] != "111"]

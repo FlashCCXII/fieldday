@@ -9,7 +9,9 @@ Each section has its own TTL, matched to how often its data changes:
                               odds workflow straight after it fetches)
     popular picks    15 min
     public users     60 min
-A request finding a fresh row returns it; a stale or missing one is computed
+A request finding a fresh row returns it. A stale one is returned too, and
+rebuilt in the background (core/heavy.in_background) when the caller says how
+(`refresh`), so no visitor waits on a rebuild. Only a missing one is computed
 then and stored. A failing compute returns the last stored payload (marked
 stale) rather than an error - the page section shows old data, never a 500.
 """
@@ -55,12 +57,20 @@ def store(db, key: str, value):
     return row
 
 
+# section -> refresh(db, key): how to rebuild one in the background. Filled by the
+# routes (hub/routes.py) so a stale read, and availability changes, can rebuild.
+REFRESHERS: dict = {}
+
+
 def get_or_compute(db, section: str, key: str, compute: Callable[[], dict], ttl: int = None) -> dict:
     ttl = TTL.get(section, 600) if ttl is None else ttl
     full = f"{section}:{key}"
     row = db.get(HubCache, full)
     if row is not None and _age(row) < ttl:
         return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat()}
+    if row is not None and section in REFRESHERS:
+        rebuild_soon(section, key, ttl)
+        return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat(), "stale": True}
 
     def fresh():
         # Another request may have computed it while this one queued.
@@ -84,3 +94,31 @@ def get_or_compute(db, section: str, key: str, compute: Callable[[], dict], ttl:
         return value
     row = store(db, full, value)
     return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat()}
+
+
+def rebuild_soon(section: str, key: str, ttl: int = None) -> bool:
+    """Rebuild one section in the background (once at a time per key), if it's still stale then."""
+    from core import heavy
+    refresh = REFRESHERS.get(section)
+    if refresh is None:
+        return False
+    ttl = TTL.get(section, 600) if ttl is None else ttl
+    full = f"{section}:{key}"
+
+    def work(db):
+        row = db.get(HubCache, full)
+        if row is not None and _age(row) < ttl:
+            return                                  # another process got there first
+        store(db, full, refresh(db, key))
+    # The home board takes a slot per league itself (hub/home.top_picks).
+    return heavy.in_background(f"hub:{full}", work, hold_slot=section != "picks")
+
+
+def mark_stale(db, prefix: str) -> int:
+    """Age every row under `prefix` past any TTL, keeping the payload to serve meanwhile."""
+    from datetime import timedelta
+    rows = db.query(HubCache).filter(HubCache.key.like(f"{prefix}%")).all()
+    for r in rows:
+        r.computed_at = _now() - timedelta(days=365)
+    db.commit()
+    return len(rows)

@@ -79,6 +79,11 @@ def ingest(db, league: str, entries: List[dict], now: Optional[datetime] = None,
     resolve = resolver(db, league)
     latest = latest_by_source(db, league)
     counts = {"new": 0, "changed": 0, "cleared": 0, "unmatched": 0, "unchanged": 0}
+    # Changes that can move a pick: out / uncertain / ok (status.classify). ESPN's NFL
+    # report adds and drops "Active" players most polls; those never touch a pick, and
+    # dropping the cache for them made someone wait on a rebuild every 10 minutes.
+    material = 0
+    from availability.status import classify
     seen = set()
     for e in entries:
         sid = e["source_id"]
@@ -98,6 +103,8 @@ def ingest(db, league: str, entries: List[dict], now: Optional[datetime] = None,
         if ref is None:
             counts["unmatched"] += 1
         counts["new" if prev is None or prev.cleared else "changed"] += 1
+        before = classify(None if prev is None or prev.cleared else prev.label)
+        material += ref is not None and classify(e.get("label")) != before
         db.add(PlayerAvailability(league=league, player_ref=ref, source=source, source_id=sid,
                                   player_name=e.get("player_name"), team=e.get("team"), status=e["status"],
                                   label=e.get("label"), reason=e.get("reason"), detail=e.get("detail"),
@@ -113,21 +120,26 @@ def ingest(db, league: str, entries: List[dict], now: Optional[datetime] = None,
                                   label="Available", reason=None, detail=None, comment=None, return_date=None,
                                   reported_at=now, fetched_at=now, cleared=True))
         counts["cleared"] += 1
+        material += prev.player_ref is not None and classify(prev.label) != "ok"
     db.commit()
-    if counts["new"] or counts["changed"] or counts["cleared"]:
+    if material:
         invalidate(db)
     return counts
 
 
 def invalidate(db):
-    """Drop cached pick lists so the next request uses the new statuses."""
+    """
+    Cached pick lists after a status change that can move a pick: the home board is
+    marked stale and rebuilt in the background now (its old copy is served for the
+    minute that takes), and this process's per-league lists are dropped.
+    """
     try:
-        from hub.cache import HubCache
-        db.query(HubCache).filter(HubCache.key.like("picks:%")).delete(synchronize_session=False)
-        db.commit()
+        from hub import cache
+        cache.mark_stale(db, "picks:")
+        cache.rebuild_soon("picks", "all")
     except Exception as exc:  # noqa: BLE001 - a stale cache is not worth failing an ingest over
         db.rollback()
-        print(f"⚠️  availability: couldn't drop cached picks: {type(exc).__name__}: {exc}")
+        print(f"⚠️  availability: couldn't refresh cached picks: {type(exc).__name__}: {exc}")
     try:
         import main
         main._TOP_PICKS_CACHE.clear()       # same process (the in-app poller)

@@ -74,7 +74,7 @@ release = threading.Event()
 def holder():
     with heavy.slot():
         hold.set()
-        release.wait(2)
+        release.wait(60)        # until the test releases it: `import main` below can take seconds under load
 
 
 th = threading.Thread(target=holder)
@@ -96,7 +96,7 @@ Base.metadata.create_all(engine)
 r = TestClient(main.app).get("/top-picks?league=nba&days=3&limit=5")
 check("the route answers 503 'busy', not a 500", (r.status_code, "Busy" in r.text), (503, True))
 release.set()
-th.join(2)
+th.join(10)
 heavy.WAIT_SECONDS = 90
 r = TestClient(main.app).get("/top-picks?league=nba&days=3&limit=5")
 check("slot free again: the route works", r.status_code, 200)

@@ -19,12 +19,16 @@ def top_picks(db, limit: int = PICKS_LIMIT) -> dict:
     The Picks page is where they're filtered by sport.
     """
     import main
+    from core import heavy
     out, sports, waiting = [], [], []
     for lg in leagues.live():
         if not lg.has_player_markets:
             continue
         try:
-            res = main.get_top_picks(league=lg.id, days=8, limit=25, game_id=None, db=db, with_waiting=True)
+            # A slot per league (a no-op inside an outer one): a background rebuild
+            # lets game pages in between leagues instead of holding the slot ~45 s.
+            with heavy.slot():
+                res = main.get_top_picks(league=lg.id, days=8, limit=25, game_id=None, db=db, with_waiting=True)
         except Exception as exc:  # noqa: BLE001
             db.rollback()
             print(f"⚠️  home picks {lg.id}: {type(exc).__name__}: {exc}")
