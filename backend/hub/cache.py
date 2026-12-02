@@ -45,9 +45,22 @@ def _age(row) -> float:
     return (_now() - _aware(row.computed_at)).total_seconds()
 
 
+# The build time travels inside the payload: mark_stale ages `computed_at` by a
+# year to force a rebuild, so the column can't say when the copy being served
+# was built, and the page's "Updated 4 min ago" read "8760 hr ago" (Dec 2026).
+BUILT = "_built_at"
+
+
+def _out(row, **extra) -> dict:
+    data = json.loads(row.payload)
+    built = data.pop(BUILT, None) if isinstance(data, dict) else None
+    return {**data, "computed_at": built or _aware(row.computed_at).isoformat(), **extra}
+
+
 def store(db, key: str, value):
     row = db.get(HubCache, key)
-    text = json.dumps(value, default=str)
+    stamped = {**value, BUILT: _now().isoformat()} if isinstance(value, dict) else value
+    text = json.dumps(stamped, default=str)
     if row is None:
         row = HubCache(key=key, payload=text, computed_at=_now())
         db.add(row)
@@ -67,17 +80,17 @@ def get_or_compute(db, section: str, key: str, compute: Callable[[], dict], ttl:
     full = f"{section}:{key}"
     row = db.get(HubCache, full)
     if row is not None and _age(row) < ttl:
-        return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat()}
+        return _out(row)
     if row is not None and section in REFRESHERS:
         rebuild_soon(section, key, ttl)
-        return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat(), "stale": True}
+        return _out(row, stale=True)
 
     def fresh():
         # Another request may have computed it while this one queued.
         db.expire_all()
         r = db.get(HubCache, full)
         if r is not None and _age(r) < ttl:
-            return "cached", {**json.loads(r.payload), "computed_at": _aware(r.computed_at).isoformat()}
+            return "cached", _out(r)
         return None
 
     # One heavy computation at a time (core/heavy.py: the OOM kills, 1 Dec 2026).
@@ -88,12 +101,12 @@ def get_or_compute(db, section: str, key: str, compute: Callable[[], dict], ttl:
         db.rollback()
         print(f"⚠️  hub {full}: {type(exc).__name__}: {exc}")
         if row is not None:
-            return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat(), "stale": True}
+            return _out(row, stale=True)
         raise
     if kind == "cached":
         return value
     row = store(db, full, value)
-    return {**json.loads(row.payload), "computed_at": _aware(row.computed_at).isoformat()}
+    return _out(row)
 
 
 def rebuild_soon(section: str, key: str, ttl: int = None) -> bool:

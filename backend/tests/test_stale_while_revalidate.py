@@ -48,8 +48,14 @@ check("the rebuild stores the new copy", json.loads(db.get(HubCache, "picks:all"
 check("the next read is fresh", cache.get_or_compute(db, "picks", "all", lambda: {"picks": ["x"]})["picks"], ["new"])
 check("a missing row is still computed in the request",
       cache.get_or_compute(db, "upcoming", "all", lambda: {"games": [1]})["games"], [1])
-check("mark_stale keeps the payload", (cache.mark_stale(db, "picks:"), json.loads(db.get(HubCache, "picks:all").payload)),
-      (1, {"picks": ["new"]}))
+built = cache.get_or_compute(db, "picks", "all", lambda: {"picks": ["x"]})["computed_at"]
+check("mark_stale keeps the payload", (cache.mark_stale(db, "picks:"), json.loads(db.get(HubCache, "picks:all").payload)["picks"]),
+      (1, ["new"]))
+stale = cache.get_or_compute(db, "picks", "all", lambda: {"picks": ["x"]})
+check("...and a stale copy still says when it was built, not a year ago", (stale["computed_at"], stale.get("stale")), (built, True))
+check("...and the stamp isn't in the payload served", "_built_at" in stale, False)
+queued.pop()()                         # the rebuild that stale read queued
+db.expire_all()
 cache.REFRESHERS["picks"] = lambda s, key: (_ for _ in ()).throw(RuntimeError("feed down"))
 cache.rebuild_soon("picks", "all")
 queued.pop()()
