@@ -17,7 +17,6 @@ __pycache__
 # Stale NBA CSV dumps - superseded by the hoopR parquet feed.
 backend/basketball/data/
 
-unused/
 analysis/__pycache__
 
 .env
