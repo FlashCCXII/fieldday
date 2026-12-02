@@ -121,6 +121,23 @@ GitHub: FlashCCXII/fieldday (private).
 - Daniel hit the rate limit (429) while testing lines: every off-ladder line
   was a request. Watch for it again now that lines price from the ladder.
 
+**CFB/soccer in Top Picks, Playbook, Play of the Day, Hot & Cold (2 Dec, open)**
+- Not in Top Picks/Playbook/POTD: `GAMELINES_PICK_MARKETS` in main.py only
+  has NHL/MLB/WNBA groups. CFB groups (passer, rusher, receiver) and soccer
+  (forward, midfielder, defender, keeper) are skipped. Proposed markets:
+  PASSING_YARDS; RUSHING_YARDS; RECEIVING_YARDS + RECEPTIONS; SHOTS +
+  SHOTS_ON_TARGET; SAVES.
+- Pushback given: CFB/soccer projections are unchecked against results.
+  Proposed a calibration check on the next snapshot (settled games, projected
+  vs actual hit rate by probability bin), on only if no worse than NHL. Daniel
+  hasn't chosen "now" vs "after the check" yet: ask.
+- Hot & Cold needs posted lines. None stored for CFB or soccer as of 1 Dec
+  22:00 UTC. CFB: championship games start 4 Dec 23:00, just past the 72h
+  window, so expect lines from 2 Dec. Soccer is unexplained: EPL (1-2 Dec) and
+  La Liga (2 Dec) were inside the window. Read the Odds refresh log's
+  `[epl]`/`[laliga]` lines: events listed, unmatched events, unmatched names,
+  or 0 lines (books don't offer them).
+
 **CFB refresh history (1 Dec)**
 - Two full runs hit the 90-minute limit. Cause: ORM rows expired at every
   weekly commit and were re-read one SELECT each (~1,000+ round trips a
