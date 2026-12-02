@@ -1,0 +1,95 @@
+"""CFB / soccer Top Picks calibration check (analysis/picks_calibration_check.py): who is replayed, the live filters, the rule."""
+import os
+import sys
+from datetime import date, timedelta
+
+DB = "/tmp/fieldday_picks_cal.db"
+os.environ["DATABASE_URL"] = f"sqlite:///{DB}"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if os.path.exists(DB):
+    os.remove(DB)
+
+from analysis import picks_calibration_check as pc  # noqa: E402
+from database.base import Base  # noqa: E402
+from database.db_updater import SessionLocal, engine  # noqa: E402
+from gamelines import props  # noqa: E402
+from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat, LeagueTeam  # noqa: E402
+
+PASS, FAIL = [], []
+
+
+def check(name, got, want):
+    (PASS if got == want else FAIL).append((name, got, want))
+
+
+# --- the live filters ----------------------------------------------------------------------------------
+sog = props.market("nhl", "SHOTS_ON_GOAL")
+form = lambda vals: [{"value": v} for v in vals]  # noqa: E731
+check("model well over recent form: an OVER, line from the last-10 average",
+      pc.replay_pick(sog, {"mean": 4.0, "var": 2.0, "recent_games": form([2.0] * 10)})[::2], ("OVER", 2.0))
+check("gap under 0.15 sd: no pick", pc.replay_pick(sog, {"mean": 2.1, "var": 4.0, "recent_games": form([2.0] * 10)}),
+      None)
+check("line under 0.5: no pick", pc.replay_pick(sog, {"mean": 1.0, "var": 1.0, "recent_games": form([0.2] * 10)}), None)
+check("an UNDER below 1.0 isn't offered", pc.replay_pick(sog, {"mean": 0.2, "var": 0.3, "recent_games": form([0.5] * 10)}),
+      None)
+strong = pc.replay_pick(sog, {"mean": 9.0, "var": 2.0, "recent_games": form([2.0] * 10)})
+check("probability capped by the live band (calibrated, at most 85)", strong is None or strong[1] <= 85, True)
+
+# --- who is replayed: primary players only, ranked on games BEFORE this one ------------------------------
+Base.metadata.create_all(engine)
+db = SessionLocal()
+db.add_all([LeagueTeam(id=1, league="nhl", ext_id="1", name="Aaa", abbr="AAA"),
+            LeagueTeam(id=2, league="nhl", ext_id="2", name="Bbb", abbr="BBB")])
+# Team 1: a starting goalie (usage 60) and a backup who plays one late game; team 2: one goalie.
+db.add_all([LeaguePlayer(id=10, league="nhl", ext_id="10", name="Starter", position="G", team_id=1),
+            LeaguePlayer(id=11, league="nhl", ext_id="11", name="Backup", position="G", team_id=1),
+            LeaguePlayer(id=20, league="nhl", ext_id="20", name="Other", position="G", team_id=2)])
+start = date(2025, 10, 5)
+for i in range(12):
+    d = start + timedelta(days=2 * i)
+    db.add(LeagueGame(id=100 + i, league="nhl", ext_id=str(100 + i), season=2025, game_date=d, home_team_id=1,
+                      away_team_id=2, home_score=3, away_score=2, completed=True))
+    goalie = 11 if i == 11 else 10
+    db.add(LeaguePlayerGameStat(league="nhl", game_id=100 + i, player_id=goalie, team_id=1, usage=60,
+                                stats={"saves": 25}))
+    db.add(LeaguePlayerGameStat(league="nhl", game_id=100 + i, player_id=20, team_id=2, usage=60, stats={}))
+db.commit()
+picked = pc.sample(db, "nhl", seed=0)
+who = {(p[1], p[5]) for p in picked}
+check("the starter is primary in his games", (10, 105) in who, True)
+check("the backup's one start isn't replayed (he wasn't primary going in)", any(p[1] == 11 for p in picked), False)
+check("a team's first game has no history to rank on", any(p[5] == 100 for p in picked), False)
+rows, filled = pc.collect(db, "nhl", [p for p in picked if p[1] == 20], log=lambda *_: None)
+check("nothing recorded counts as 0 (and is counted)", (filled == len(rows), all(r["zero_filled"] for r in rows)),
+      (True, True))
+db.close()
+
+# --- the rule --------------------------------------------------------------------------------------------
+
+
+def rows_for(league, n_games, claimed, hit_rate):
+    out = []
+    for g in range(n_games):
+        for k in range(4):
+            out.append({"cluster": [league, 1, g], "market": "M", "prob": claimed,
+                        "hit": int((g * 4 + k) % 100 < hit_rate), "direction": "OVER"})
+    return out
+
+
+nhl = rows_for("nhl", 500, 60, 58)
+res = pc.evaluate({"cfb": rows_for("cfb", 500, 60, 57), "soccer": rows_for("epl", 500, 60, 40), "nhl": nhl})
+check("overconfidence = claimed - hit", round(res["nhl"]["overconf"], 1), 2.0)
+check("as good as NHL: on", pc.decision(res["cfb"]), "ON: goes into Top Picks")
+check("20 points worse: off", pc.decision(res["soccer"]), "off: more overconfident than NHL")
+few = [{"cluster": ["cfb", 1, g], "market": "M", "prob": 60, "hit": g % 2, "direction": "OVER"}
+       for g in range(8) for _ in range(4)]           # whole games hit or miss: 50%, very noisy
+small = pc.evaluate({"cfb": few, "nhl": nhl})
+check("a handful of games: underpowered, not 'worse'", pc.decision(small["cfb"]), "off: underpowered")
+check("report renders", "| cfb |" in pc.report(res), True)
+
+print(f"\n{'=' * 60}")
+for n, g, w in FAIL:
+    print(f"FAIL {n}: got {g!r}, want {w!r}")
+print(f"{len(PASS)} passed, {len(FAIL)} failed")
+os.remove(DB)
+sys.exit(1 if FAIL else 0)

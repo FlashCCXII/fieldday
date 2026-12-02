@@ -729,3 +729,77 @@ games of the whole side, and the shrinkage didn't make up for it here. The NFL
 version earned its place on NFL data. That doesn't carry over. The "Allows
 the Nth-most …" line ships with V0's numbers (the whole side, last 10), so
 every sport now shows the NFL-style context.
+
+## CFB and soccer in Top Picks: calibration check (pre-registered 2 Dec 2026, before any run)
+
+**Why.**
+- Top Picks, Playbook and Play of the Day skip CFB and soccer because
+  `GAMELINES_PICK_MARKETS` (main.py) has no CFB or soccer groups.
+- Their projections haven't been checked against results. NHL is the
+  benchmark: it runs on the same generic engine and is already live.
+
+**What is replayed.** The live pick rules from `_gamelines_top_picks`, as of
+each game date, on settled games:
+- Primary players only: within his team and position group, ranked by usage
+  over the team's last 10 settled games before this one (last season's games
+  count 0.25), top N by `props.PRIMARY`. He must have appeared in the game
+  (a box-score row), because a prop on a player who doesn't play is void.
+- The result: a player who appeared with nothing recorded for the market
+  counts as 0, which is how a book settles it. The number of such rows is
+  reported.
+- The projection is `props.project(..., as_of=game date)`, the live V0
+  engine. It needs 5+ earlier games.
+- The line is the last-10 average rounded to a half point, as live picks use
+  with no posted line. CFB and soccer have no stored lines, and NHL uses the
+  same rule here so the leagues compare like for like.
+- The live filters: line ≥ 0.5, gap ≥ 0.15 sd, the favoured side from
+  over_prob, `top_picks.calibrated`, the side is offered, and a probability
+  of 52–85%.
+- Markets. CFB: passer PASSING_YARDS, rusher RUSHING_YARDS, receiver
+  RECEIVING_YARDS and RECEPTIONS. Soccer: forward, midfielder and defender
+  SHOTS and SHOTS_ON_TARGET, keeper SAVES. NHL: its live markets, skater
+  SHOTS_ON_GOAL and POINTS, goalie SAVES.
+
+**Data.**
+- **Source: the stats snapshot exported 2 Dec 2026 01:29 UTC.** Its CFB and
+  soccer tables haven't been used for any analysis.
+- Three groups. CFB, games from 2024-08-01. Soccer, all six competitions
+  pooled (whatever the backfill has loaded). NHL, games from 2025-10-01.
+- Up to 3,000 random primary player-games per group (seed 0).
+
+**Metric (primary): overconfidence.**
+- The mean claimed probability minus the hit rate, in points, over every
+  pick that passes the filters.
+- Δ = the group's overconfidence minus NHL's.
+
+**Uncertainty.**
+- 2,000 resamples of team-games per group, cluster = (league, team, game),
+  seed 0. The groups are resampled independently.
+- 95% CI of Δ and MDE = 2.8 × SE.
+
+**Rule, per group (CFB, soccer).**
+- On if the upper 95% bound of Δ is at most 5 points, meaning not more than
+  5 points more overconfident than NHL.
+- Otherwise off. If the MDE is above 5 points, it's reported as
+  underpowered, not as worse.
+
+**What each outcome leads to.**
+- **CFB passes:** passer PASSING_YARDS, rusher RUSHING_YARDS, receiver
+  RECEIVING_YARDS and RECEPTIONS go into `GAMELINES_PICK_MARKETS`.
+- **Soccer passes:** forward, midfielder and defender SHOTS and
+  SHOTS_ON_TARGET, keeper SAVES go in, for all six competitions.
+- **Fails:** stays off. The by-market and by-bin results show where, and a
+  fix gets its own plan.
+- **Underpowered:** stays off. The next check uses only games settled after
+  this snapshot's export, with the same rule, so it isn't a re-run.
+
+**Reported too (secondary):** each group's overconfidence with its CI, hit
+rate by claimed-probability bin (52–59, 60–64, 65–69, 70–74, 75–79, 80–85)
+and overconfidence by market.
+
+**Known limits, stated before the run.**
+- CFBD lists a player only under stat categories he recorded something in,
+  so a CFB game where a primary player recorded nothing at all has no row
+  and isn't in the sample. That flatters CFB overs slightly.
+- Historical rosters aren't stored, so primary comes from usage only, not
+  the current-roster filter live CFB and NHL use.
