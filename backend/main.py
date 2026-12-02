@@ -17,7 +17,7 @@ from typing import List, Optional
 from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import asc, desc, func, or_, text
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 # Built frontend, copied here by the Docker build (see Dockerfile). Absent in
@@ -211,6 +211,38 @@ async def get_current_user(
 # The HTML shell names the current build's files, so it's checked every time (a deploy shows at once).
 SHELL_HEADERS = {"Cache-Control": "no-cache"}
 
+# The app's top-level routes (frontend/src/App.jsx). Any other path is the client's "send it home".
+APP_ROUTES = {"players", "teams", "discover", "about", "terms", "privacy", "responsible-gaming", "play-of-the-day",
+              "playbook", "games", "matchups", "picks", "projections", "past-weeks", "my-picks", "community", "u",
+              "settings"}
+_SHELL: dict = {}
+
+
+def shell_html(path: str) -> HTMLResponse:
+    """
+    index.html with this route's own canonical link. The static one named the home page on
+    every route (Dec 2026), which tells search engines every page is a copy of home. Unknown
+    paths keep the home page's.
+    """
+    import html as _html
+    import re as _re
+    from core import canonical_host as _ch
+    if "html" not in _SHELL:
+        with open(os.path.join(FRONTEND_DIST, "index.html"), encoding="utf-8") as fh:
+            _SHELL["html"] = fh.read()
+    parts = [p for p in (path or "").split("/") if p]
+    own = parts and parts[0] in APP_ROUTES
+    url = f"https://{_ch.canonical_host() or 'www.fielddayplays.com'}/{'/'.join(parts) if own else ''}"
+    page = _re.sub(r'<link rel="canonical" href="[^"]*"\s*/?>',
+                   f'<link rel="canonical" href="{_html.escape(url, quote=True)}" />', _SHELL["html"], count=1)
+    return HTMLResponse(page, headers=SHELL_HEADERS)
+
+
+def looks_like_a_file(path: str) -> bool:
+    """/wp-admin/install.php, /robots.txt: a file that isn't there is a 404, not the app (no route has a dot)."""
+    import re as _re
+    return bool(_re.search(r"\.[A-Za-z0-9]{1,8}$", path or ""))
+
 
 # --- Root ---
 @app.get("/")
@@ -218,7 +250,7 @@ def read_root():
     # In the single-service deployment the built frontend is served here
     # instead; this JSON response is the API-only fallback for local dev.
     if FRONTEND_DIST and os.path.isfile(os.path.join(FRONTEND_DIST, "index.html")):
-        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"), headers=SHELL_HEADERS)
+        return shell_html("")
     return {"message": "Welcome to the Field Day Plays API"}
 
 # --- Health Check (used by Render, see DEPLOYMENT.md) ---
@@ -2756,7 +2788,9 @@ if os.path.isdir(FRONTEND_DIST):
         # Guard against path traversal via ../ in the URL.
         if candidate.startswith(FRONTEND_DIST) and os.path.isfile(candidate):
             return FileResponse(candidate)
-        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"), headers=SHELL_HEADERS)
+        if looks_like_a_file(full_path):
+            raise HTTPException(status_code=404, detail="Not found")
+        return shell_html(full_path)
 
     print(f"✅ Serving frontend from {FRONTEND_DIST}")
 else:

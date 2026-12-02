@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /me
+Disallow: /my-picks
+Disallow: /settings
+Disallow: /community
+Disallow: /u/
+
+Sitemap: https://www.fielddayplays.com/sitemap.xml
