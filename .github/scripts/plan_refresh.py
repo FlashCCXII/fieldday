@@ -10,7 +10,11 @@ the two agree: every job cron in the registry is scheduled in the workflow,
 and every job the plan can emit has a command there.
 
 Usage (from the workflow):
-    python plan_refresh.py --cron "<github.event.schedule>" [--target all|nfl|nba|nfl-injuries]
+    python plan_refresh.py --cron "<github.event.schedule>" [--target all|nfl|nba|nfl-injuries|results]
+
+--target results (cron-job.org, through the evening and night): only the
+leagues with games waiting on a score (backend/core/results_due.py). Nothing
+waiting plans nothing, and the run ends after this step.
 
 Writes to $GITHUB_OUTPUT (or stdout):
     jobs=nfl:results nba:results      league:job pairs, in run order
@@ -29,7 +33,18 @@ sys.path.insert(0, os.path.abspath(BACKEND))
 DAILY_CRON = "0 9 * * *"
 
 
-def plan(cron=None, target=None, today=None):
+def _due_now():
+    from core import results_due
+    from database.db_updater import SessionLocal
+    db = SessionLocal()
+    try:
+        return results_due.due(db)
+    finally:
+        db.close()
+
+
+def plan(cron=None, target=None, today=None, due=None):
+    """`due`: the leagues with games waiting on a result, for target "results" (read from the database if None)."""
     from core import leagues
 
     today = today or date.today()
@@ -37,7 +52,11 @@ def plan(cron=None, target=None, today=None):
     jobs = []
 
     if target:
-        if target == "all":
+        if target == "results":
+            waiting = _due_now() if due is None else set(due)
+            jobs = [(lg.id, j.name) for lg in live for j in lg.jobs
+                    if j.cadence == "daily" and j.name == "results" and lg.id in waiting]
+        elif target == "all":
             jobs = [(lg.id, j.name) for lg in live for j in lg.jobs if j.cadence == "daily"]
         elif target.endswith("-injuries"):
             jobs = [(target.split("-")[0], "injuries")]
@@ -80,7 +99,9 @@ def main():
     args = parser.parse_args()
 
     result = plan(cron=args.cron or None, target=args.target or None)
-    if not result["jobs"]:
+    if not result["jobs"] and args.target == "results":
+        print("::notice::No games waiting on a result - nothing to load.")
+    elif not result["jobs"]:
         print(f"::error::No jobs planned for cron={args.cron!r} target={args.target!r}")
         return 1
 

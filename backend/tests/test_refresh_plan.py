@@ -48,6 +48,12 @@ check("manual 'all' matches daily", plan(target="all")["jobs"], daily["jobs"])
 check("manual single league", plan(target="nba")["jobs"], ["nba:results"])
 check("planned leagues never run", any(j.split(":")[0] in ("worldcup", "euro")
                                        for j in daily["jobs"]), False)
+EVERY = {lg.id for lg in leagues.live()}
+check("results: only the leagues with games waiting", plan(target="results", due={"nba", "epl"})["jobs"],
+      ["nba:results", "epl:results"])
+check("results: nothing waiting plans nothing (the run stops after planning)",
+      plan(target="results", due=set())["jobs"], [])
+check("results settles picks", plan(target="results", due={"nhl"})["settle"], True)
 
 print("--- workflow <-> registry ---")
 registry_crons = {j.cron for lg in leagues.live() for j in lg.jobs if j.cadence == "cron"}
@@ -56,9 +62,10 @@ check("every registry cron is scheduled in the workflow",
 check("every workflow cron plans at least one job",
       [c for c in scheduled if not plan(cron=c)["jobs"]], [])
 all_jobs = {j for c in scheduled for j in plan(cron=c)["jobs"]}
-all_jobs |= {j for t in targets for j in plan(target=t)["jobs"]}
+all_jobs |= {j for t in targets for j in plan(target=t, due=EVERY)["jobs"]}
 check("every job the plan can emit has a command", sorted(all_jobs - commands), [])
-check("every manual target is plannable", [t for t in targets if not plan(target=t)["jobs"]], [])
+check("every manual target is plannable", [t for t in targets if not plan(target=t, due=EVERY)["jobs"]], [])
+check("results is a manual target (cron-job.org dispatches it)", "results" in targets, True)
 
 print(f"\n{'=' * 60}")
 for name, got, want in FAIL:

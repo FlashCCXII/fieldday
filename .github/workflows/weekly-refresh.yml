@@ -39,6 +39,18 @@ name: Data refresh
 #
 # Game-day INACTIVES (90 minutes before kickoff) come too late for any of this
 # and aren't in the nflverse feed on that timescale.
+#
+# RESULTS THROUGH THE NIGHT (Dec 2026): the 09:00 daily run was the only time
+# box scores landed, and GitHub's scheduler ran it 9+ hours late on 2 Dec, so
+# picks on last night's games sat pending into the afternoon. cron-job.org
+# (America/Chicago, the same account and token as the Odds refresh jobs) POSTs
+#   https://api.github.com/repos/FlashCCXII/fieldday/actions/workflows/weekly-refresh.yml/dispatches
+#   {"ref": "main", "inputs": {"target": "results"}}
+# at 16:30 (European evening matches), 21:45, 23:45, 01:45 and 04:30, plus
+# Sundays at 15:45 and 19:30 (NFL early and late windows). Each run loads only
+# the leagues with a game that should be over and has no score
+# (backend/core/results_due.py), then settles picks. A quiet night is one
+# query: no source API calls, and the run stops after planning.
 on:
   schedule:
     - cron: "0 9 * * *"        # daily: full refresh + settle bets
@@ -49,7 +61,7 @@ on:
       target:
         description: "What to refresh (leagues come from backend/core/leagues.py)"
         type: choice
-        options: [all, nfl, cfb, nba, wnba, mlb, nhl, epl, nfl-injuries]
+        options: [all, results, nfl, cfb, nba, wnba, mlb, nhl, epl, nfl-injuries]
         default: all
       mode:
         description: "auto = refresh the current season; full = rebuild every season"
@@ -121,6 +133,7 @@ jobs:
 
       - name: Reseed
         working-directory: backend
+        if: steps.plan.outputs.jobs != ''
         run: |
           # Incremental by default: one season, written in place, nothing
           # deleted. A full rebuild re-downloads six seasons of play-by-play
@@ -159,6 +172,7 @@ jobs:
 
       - name: Verify the data landed
         working-directory: backend
+        if: steps.plan.outputs.jobs != ''
         # Reads the database directly rather than trusting the seeder's own
         # output. A seed that "succeeds" while writing nothing is this
         # project's signature failure - it has happened through a wrong
@@ -196,7 +210,7 @@ jobs:
       - name: Check the app agrees
         # The database can be right while the app reads a different one. This
         # is the only step that proves the two are the same database.
-        if: always()
+        if: always() && steps.plan.outputs.jobs != ''
         env:
           APP_URL: ${{ secrets.APP_URL }}
         run: |
