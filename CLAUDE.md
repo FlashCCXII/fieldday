@@ -98,18 +98,22 @@ GitHub: FlashCCXII/fieldday (private).
 - After building: say what changed and what he needs to do (push, which workflow
   to run), briefly.
 
-## Open threads (keep this current; last updated 1 Dec 2026)
+## Open threads (keep this current; last updated 2 Dec 2026)
 
 **Waiting on Daniel**
 - Render auto-deploys after CI checks pass (autoDeployTrigger checksPass).
   fb928e0 went live 1 Dec 23:59 UTC with everything before it. Commits
   8c651ed and 4bf97a5 passed Tests but never got a deploy of their own; if a
   green commit doesn't deploy again, check Render's events for it.
-- Push b3dcdbd (props ladder + projection speed).
-- Data refresh → epl (full) until the soccer backfill finishes. Then Data
-  snapshot, for the line-pull test. (CFB is complete: 2023-2026, all 13
-  weeks of 2026, current teams set; 1,968 players whose last game was before
-  2026 still have a team, on a 2026 roster or an FCS team.)
+- Push b3dcdbd onwards: props ladder + speed, soccer team aliases (93cad6a),
+  CFB in Top Picks (c501c24). Aliases should land before the 2 Dec 15:00 UTC
+  morning Odds refresh.
+- Data refresh → epl (full) until the soccer backfill finishes (on 2 Dec:
+  EPL, La Liga, Bundesliga to date, Serie A 9 matches, Ligue 1 and UCL none).
+  CFB is complete: 2023-2026.
+- **Line-pull test data is here.** Daniel's manual snapshot (exported
+  2026-12-02 01:31 UTC) is the first after the 30 Nov pre-registration, so
+  line_pull_test.py runs on it, once. Not run yet.
 
 **Generic props speed + ladder (1 Dec, b3dcdbd)**
 - The ladder (props.ladder) is centred on the projection, up to 241 rungs.
@@ -121,22 +125,44 @@ GitHub: FlashCCXII/fieldday (private).
 - Daniel hit the rate limit (429) while testing lines: every off-ladder line
   was a request. Watch for it again now that lines price from the ladder.
 
-**CFB/soccer in Top Picks, Playbook, Play of the Day, Hot & Cold (2 Dec, open)**
-- Not in Top Picks/Playbook/POTD: `GAMELINES_PICK_MARKETS` in main.py only
-  has NHL/MLB/WNBA groups. CFB groups (passer, rusher, receiver) and soccer
-  (forward, midfielder, defender, keeper) are skipped. Proposed markets:
-  PASSING_YARDS; RUSHING_YARDS; RECEIVING_YARDS + RECEPTIONS; SHOTS +
-  SHOTS_ON_TARGET; SAVES.
-- Pushback given: CFB/soccer projections are unchecked against results.
-  Proposed a calibration check on the next snapshot (settled games, projected
-  vs actual hit rate by probability bin), on only if no worse than NHL. Daniel
-  hasn't chosen "now" vs "after the check" yet: ask.
-- Hot & Cold needs posted lines. None stored for CFB or soccer as of 1 Dec
-  22:00 UTC. CFB: championship games start 4 Dec 23:00, just past the 72h
-  window, so expect lines from 2 Dec. Soccer is unexplained: EPL (1-2 Dec) and
-  La Liga (2 Dec) were inside the window. Read the Odds refresh log's
-  `[epl]`/`[laliga]` lines: events listed, unmatched events, unmatched names,
-  or 0 lines (books don't offer them).
+**CFB/soccer in Top Picks, Playbook, Play of the Day (2 Dec)**
+- Calibration check pre-registered and run (plan doc;
+  analysis/picks_calibration_check.py). It replays the live pick rules as of
+  each settled game against the last-10-average line.
+- **CFB passed → on** (c501c24): passer PASSING_YARDS, rusher RUSHING_YARDS,
+  receiver RECEIVING_YARDS + RECEPTIONS. Live on the snapshot: 25 picks for
+  the championship games, 19.5 s cold.
+- **Soccer underpowered → off.** Upper bound +5.1 vs a 5.0 margin. The next
+  check uses only games settled after 2026-12-02 01:31 UTC and drops pushes
+  (amendment fixed in the plan). The script needs a settled-after filter and
+  the graded metric before then. Run it once soccer has ~2x the data
+  (MDE 7.2 now).
+- Found after the run: the script counted pushes as misses. With pushes
+  dropped, as the site grades, every group claims ~4-6 points more than it
+  hits (CFB +6.2, soccer +4.3, NHL +6.4). That's the known dispersion issue
+  (top_picks.calibrated only corrects above 70%), and it's live for NHL too.
+  Worth its own plan.
+- The model's under probability P(X ≤ line) counts a push as an under win on
+  whole-number lines, and the site grades pushes as void. Generic picks use
+  `_half_point(recent_avg)`, so about half the lines are whole numbers.
+
+**Odds for soccer/CFB (2 Dec diagnosis)**
+- No soccer lines were stored because no run had both soccer included AND a
+  window reaching a match. The 15:00 UTC morning run (72h for soccer) on 1 Dec
+  predates 1a78c6e, which added the leagues. Midday is 4h and pre-game 8h.
+- The one soccer match in a window (Ipswich @ Coventry, 18:00 run) returned
+  0 lines for 0 credits, so `us_dfs` posted nothing for it. Read the 2 Dec
+  15:00 run per match. Credits drop and there are lines: works. Credits flat:
+  DFS books don't carry soccer props (needs another region, more credits).
+  Credits drop but there are 0 lines: check unmatched names.
+- Team aliases (odds/matching.py TEAM_ALIASES) cover the 8 clubs the logs
+  showed. UCL short names likely to miss in January: København, Union SG,
+  Slavia Praha, Olympiakos, FK Kairat, Paphos FC. Add them from the log's
+  "? no game for" lines, not by guessing.
+- Odds refresh: two runs (30 Nov 22:00, 1 Dec 18:00) were cancelled at 15
+  min in the "Warm home + discovery" step (normally 5-6 min). Lines were
+  already saved. 1 Dec 18:01 also had lock timeouts on league_games
+  migrations, likely the long CFB Data refresh. Watch it.
 
 **CFB refresh history (1 Dec)**
 - Two full runs hit the 90-minute limit. Cause: ORM rows expired at every
