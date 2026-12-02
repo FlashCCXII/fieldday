@@ -87,10 +87,17 @@ monitoring.init()
 # saved PICK. The product says picks (item 23a); user-facing strings must too.
 
 # FastAPI app
+# The interactive API docs map every endpoint for anyone who asks; production serves none of them
+# (Dec 2026 audit). On locally; API_DOCS=1 turns them on anywhere, API_DOCS=0 off.
+API_DOCS = (os.getenv("API_DOCS") or ("0" if os.getenv("RENDER") else "1")).strip() == "1"
+
 app = FastAPI(
     title="Field Day Plays API",
     description="API for calculating sports betting projections.",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url="/docs" if API_DOCS else None,
+    redoc_url="/redoc" if API_DOCS else None,
+    openapi_url="/openapi.json" if API_DOCS else None,
 )
 
 # CORS
