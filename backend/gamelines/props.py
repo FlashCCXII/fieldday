@@ -216,16 +216,58 @@ def nb_over(mean: float, var: float, line: float) -> float:
     return max(0.0, min(1.0, 1 - cum))
 
 
+LADDER_MAX_POINTS = 241        # same cap as the NFL ladder (core/projection_math.py)
+
+
+def _over_probs(spec: Optional[dict], mean: float, var: float, lines: List[float]) -> List[float]:
+    """over_prob for every line, with one pass over a count's distribution
+    (same terms in the same order as nb_over, so a rung equals a single-line price)."""
+    if (spec and spec.get("dist") == "normal") or mean <= 0:
+        return [over_prob(spec, mean, var, ln) for ln in lines]
+    top = int(math.floor(max(lines)))
+    if top < 0:
+        return [1.0 for _ in lines]
+    cum, total = [], 0.0
+    if var <= mean * 1.02:
+        term = math.exp(-mean)
+        for i in range(top + 1):
+            if i:
+                term *= mean / i
+            total += term
+            cum.append(total)
+    else:
+        r = mean * mean / (var - mean)
+        p = r / (r + mean)
+        term = math.exp(r * math.log(p))
+        for i in range(top + 1):
+            if i:
+                term *= (i - 1 + r) / i * (1 - p)
+            total += term
+            cum.append(total)
+    out = []
+    for ln in lines:
+        k = int(math.floor(ln))
+        out.append(1.0 if k < 0 else max(0.0, min(1.0, 1 - cum[k])))
+    return out
+
+
 def ladder(mean: float, var: float, spec: Optional[dict] = None):
+    """
+    Rungs every 1.0 on .5 lines, centred on the projection out to about 3 sd.
+
+    FIXED 1 Dec 2026: the ladder started at mean - 3 sd and stopped after 40
+    rungs. Fine for shots or hits, but a yardage market (sd ~50) never got
+    near its mean: Arch Manning's passing yards (projection 191) offered a
+    "fair line" of 78.5, the highest rung it had, and every realistic line
+    fell off the ladder into a request each.
+    """
     sd = math.sqrt(max(var, mean, 1e-9))
-    lo = max(0.5, math.floor(mean - 3 * sd) + 0.5)
-    hi = max(lo + 2, math.ceil(mean + 3 * sd) + 0.5)
-    lines = []
-    x = lo
-    while x <= hi and len(lines) < 40:
-        lines.append(x)
-        x += 1.0
-    probs = [over_prob(spec, mean, var, ln) for ln in lines]
+    centre = math.floor(mean) + 0.5
+    half = min(LADDER_MAX_POINTS // 2, int(math.ceil(3 * sd)))
+    lo = max(0.5, centre - half)
+    hi = max(lo + 2, centre + half)
+    lines = [lo + i for i in range(int(round(hi - lo)) + 1)]
+    probs = _over_probs(spec, mean, var, lines)
     best = min(range(len(lines)), key=lambda i: (abs(probs[i] - 0.5), lines[i]))
     return {"fair_line": lines[best], "fair_p_over": round(probs[best], 3), "start": lines[0], "step": 1.0,
             "over_pct": [as_likelihood(p)["percentage"] for p in probs],
@@ -234,6 +276,60 @@ def ladder(mean: float, var: float, spec: Optional[dict] = None):
 
 # --- data --------------------------------------------------------------------------
 
+# --- speed (1 Dec 2026) -------------------------------------------------------------
+# A CFB player's projection summary took ~11 s cold and ~3 s warm on a laptop
+# (several times that on the 0.5-CPU server): every market re-read the same
+# rows. "His last games", "what the opponent conceded" and the league
+# averages are now read once per request for all markets, and the two
+# league-wide reads (averages, opponent table) are shared across requests for
+# an hour. The numbers are unchanged; tests/test_props_speed.py checks that.
+_SHARED: Dict[tuple, tuple] = {}
+_SHARED_TTL = 3600
+_SHARED_LOCK = __import__("threading").Lock()
+
+
+def clear_caches():
+    """Drop the cross-request caches (tests that change data mid-run; nothing else needs it)."""
+    with _SHARED_LOCK:
+        _SHARED.clear()
+
+
+def _shared(key: tuple, live: bool, build):
+    """build() once per key: for an hour when live, for good when it's an as-of (backtest) date.
+    One build at a time, so two requests that miss together don't both pay for it."""
+    import time as _t
+    hit = _SHARED.get(key)
+    if hit and (not live or _t.time() - hit[0] < _SHARED_TTL):
+        return hit[1]
+    with _SHARED_LOCK:
+        hit = _SHARED.get(key)
+        if hit and (not live or _t.time() - hit[0] < _SHARED_TTL):
+            return hit[1]
+        val = build()
+        if len(_SHARED) > 64:
+            _SHARED.clear()
+        _SHARED[key] = (_t.time(), val)
+        return val
+
+
+def _today():
+    from core.clock import sports_today
+    return sports_today()
+
+
+@session_memo
+def _position(db, player_id) -> Optional[str]:
+    from gamelines.models import LeaguePlayer
+    return db.query(LeaguePlayer.position).filter(LeaguePlayer.id == player_id).scalar()
+
+
+@session_memo
+def _abbrs(db, league) -> dict:
+    from gamelines.models import LeagueTeam
+    return dict(db.query(LeagueTeam.id, LeagueTeam.abbr).filter(LeagueTeam.league.in_(stat_leagues(league))).all())
+
+
+@session_memo
 def _recent(db, league, player_id, before: Optional[date], limit=40):
     from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
     # Soccer: every competition's matches (one player across EPL, UCL...).
@@ -244,30 +340,40 @@ def _recent(db, league, player_id, before: Optional[date], limit=40):
     return q.order_by(desc(LeagueGame.game_date)).limit(limit).all()
 
 
-@session_memo
+def _league_avgs(db, league, before) -> Dict[str, Optional[float]]:
+    """Every market's mean per TEAM-GAME (what one side's players produce) from one read."""
+    from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
+
+    def build():
+        q = (db.query(S.game_id, S.team_id, S.stats).join(LeagueGame, LeagueGame.id == S.game_id)
+             .filter(S.league.in_(stat_leagues(league)), LeagueGame.home_score.isnot(None)))
+        if before is not None:
+            q = q.filter(LeagueGame.game_date < before)
+        rows = q.order_by(desc(LeagueGame.game_date)).limit(6000).all()
+        specs = MARKETS[league]
+        per = {m: {} for m in specs}
+        for gid, tid, stats in rows:
+            st = stats or {}
+            for m, spec in specs.items():
+                v = value(spec, st)
+                if v is not None:
+                    d = per[m]
+                    d[(gid, tid)] = d.get((gid, tid), 0.0) + v
+        return {m: (sum(d.values()) / len(d) if d else None) for m, d in per.items()}
+
+    return _shared(("avg", league, before, _today() if before is None else None), before is None, build)
+
+
 def _league_avg(db, league, mkey, before) -> Optional[float]:
     """Mean per TEAM-GAME of what one side's players of this group produce."""
-    from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
-    spec = MARKETS[league][mkey]
-    q = (db.query(S.game_id, S.team_id, S.stats).join(LeagueGame, LeagueGame.id == S.game_id)
-         .filter(S.league.in_(stat_leagues(league)), LeagueGame.home_score.isnot(None)))
-    if before is not None:
-        q = q.filter(LeagueGame.game_date < before)
-    rows = q.order_by(desc(LeagueGame.game_date)).limit(6000).all()
-    per = {}
-    for gid, tid, stats in rows:
-        v = value(spec, stats or {})
-        if v is not None:
-            per[(gid, tid)] = per.get((gid, tid), 0.0) + v
-    return sum(per.values()) / len(per) if per else None
+    return _league_avgs(db, league, before).get(mkey)
 
 
 @session_memo
-def _opponent_allowed(db, league, mkey, opp_team_id, before):
-    """(mean per game conceded to this group by opp_team_id, games)."""
+def _opponent_rows(db, league, opp_team_id, before):
+    """The opponent's last OPP_GAMES games and what the other side recorded in them (every market)."""
     from sqlalchemy import or_
     from gamelines.models import LeagueGame, LeaguePlayerGameStat as S
-    spec = MARKETS[league][mkey]
     club = club_team_ids(db, league, opp_team_id)   # soccer: the club in every competition
     gq = (db.query(LeagueGame.id).filter(LeagueGame.league.in_(stat_leagues(league)), LeagueGame.home_score.isnot(None),
                                           or_(LeagueGame.home_team_id.in_(club),
@@ -276,9 +382,18 @@ def _opponent_allowed(db, league, mkey, opp_team_id, before):
         gq = gq.filter(LeagueGame.game_date < before)
     gids = [g for (g,) in gq.order_by(desc(LeagueGame.game_date)).limit(OPP_GAMES).all()]
     if not gids:
-        return None, 0
-    rows = (db.query(S.game_id, S.stats).filter(S.league.in_(stat_leagues(league)), S.game_id.in_(gids),
+        return []
+    return (db.query(S.game_id, S.stats).filter(S.league.in_(stat_leagues(league)), S.game_id.in_(gids),
                                                 ~S.team_id.in_(club)).all())
+
+
+@session_memo
+def _opponent_allowed(db, league, mkey, opp_team_id, before):
+    """(mean per game conceded to this group by opp_team_id, games)."""
+    spec = MARKETS[league][mkey]
+    rows = _opponent_rows(db, league, opp_team_id, before)
+    if not rows:
+        return None, 0
     per = {}
     for gid, stats in rows:
         v = value(spec, stats or {})
@@ -299,8 +414,7 @@ def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Option
         # CFBD lists a player only under categories he recorded something in:
         # a receiver's 0-catch game reads as 0, not as a game that didn't happen.
         from gamelines.cfb_source import fill_zeros
-        from gamelines.models import LeaguePlayer
-        pos = db.query(LeaguePlayer.position).filter(LeaguePlayer.id == player_id).scalar()
+        pos = _position(db, player_id)
         fill = lambda stats: fill_zeros(stats, pos)  # noqa: E731
     games = []
     for st, g in rows:
@@ -330,8 +444,7 @@ def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Option
     mode = opp_mode or OPP_MODE.get(league, "team")
     if opponent_team_id is not None:
         if mode == "position":
-            from gamelines.models import LeaguePlayer
-            pos = db.query(LeaguePlayer.position).filter(LeaguePlayer.id == player_id).scalar()
+            pos = _position(db, player_id)
             factor, opp_note = position_factor(db, league, mkey, spec, opponent_team_id, as_of,
                                                pos_bucket(league, pos, spec["group"]))
         else:
@@ -344,8 +457,7 @@ def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Option
                 opp_note = f"opponent allows {raw:.0%} of the league average"
         if context:
             try:
-                from gamelines.models import LeaguePlayer
-                pos = db.query(LeaguePlayer.position).filter(LeaguePlayer.id == player_id).scalar()
+                pos = _position(db, player_id)
                 defense_context = context_line(db, league, mkey, spec, opponent_team_id, as_of,
                                                pos_bucket(league, pos, spec["group"]) if mode == "position" else None)
             except Exception:  # noqa: BLE001 - a missing context line never fails a projection
@@ -353,8 +465,7 @@ def project(db, league: str, player_id: int, mkey: str, opponent_team_id: Option
     mean = mean * factor if spec.get("dist") == "normal" else max(0.0, mean * factor)
     # Counts: at least Poisson spread. Continuous markets keep their own.
     var = var * factor * factor if spec.get("dist") == "normal" else max(var * factor * factor, mean)
-    from gamelines.models import LeagueTeam
-    abbr = dict(db.query(LeagueTeam.id, LeagueTeam.abbr).filter(LeagueTeam.league.in_(stat_leagues(league))).all())
+    abbr = _abbrs(db, league)
     strip = []
     for st, g, v in games:
         home = g.home_team_id == st.team_id
@@ -438,26 +549,24 @@ def pos_bucket(league: str, position: Optional[str], group: str) -> Optional[str
     return group
 
 
-_TABLES: Dict[tuple, tuple] = {}
-_TABLE_TTL = 600
-
-
 def opponent_table(db, league: str, mkey: str, spec: dict, before: Optional[date]) -> dict:
     """
     For every team: what it conceded per game in this market, by position bucket
     (last OPP_POS_GAMES, decayed) and to the whole side (last OPP_GAMES, flat),
     plus the league averages. Soccer counts a club's matches in every competition.
-    Cached per (league, market, date): live for 10 minutes, a backtest per day.
+    Every market is built in one read (opponent_tables) and shared across
+    requests: for an hour live, for good at a backtest date.
     """
-    import time as _t
+    end = before or _today()
+    tables = _shared(("opp", league, end), before is None, lambda: _build_opponent_tables(db, league, end))
+    return tables.get(mkey.upper()) or {"teams": {}, "pos_avg": {}, "team_avg": None,
+                                        "team_key": tables.get("_team_key") or (lambda tid: tid)}
+
+
+def _build_opponent_tables(db, league: str, end: date) -> dict:
+    """One pass over the last OPP_WINDOW_DAYS of player lines -> opponent_table() for every market."""
     from datetime import timedelta
-    from sqlalchemy import func
     from gamelines.models import LeagueGame, LeaguePlayer, LeaguePlayerGameStat as S, LeagueTeam
-    end = before or __import__("core.clock", fromlist=["sports_today"]).sports_today()
-    key = (league, mkey, end)
-    hit = _TABLES.get(key)
-    if hit and (before is not None or _t.time() - hit[0] < _TABLE_TTL):
-        return hit[1]
     comps = stat_leagues(league)
     soccer = league in SOCCER_LEAGUES
     club = {}
@@ -468,23 +577,42 @@ def opponent_table(db, league: str, mkey: str, spec: dict, before: Optional[date
     if league == "cfb":
         from gamelines.cfb_source import fill_zeros
         fill = fill_zeros
+    specs = MARKETS.get(league, {})
+    groups = {m: sp["group"] for m, sp in specs.items()}
     rows = (db.query(S.game_id, S.team_id, S.stats, LeaguePlayer.position, LeagueGame.game_date,
                      LeagueGame.home_team_id, LeagueGame.away_team_id)
             .join(LeagueGame, LeagueGame.id == S.game_id).join(LeaguePlayer, LeaguePlayer.id == S.player_id)
             .filter(S.league.in_(comps), LeagueGame.home_score.isnot(None), LeagueGame.game_date < end,
-                    LeagueGame.game_date >= end - timedelta(days=OPP_WINDOW_DAYS)).all())
-    per = {}            # (conceding team key, game) -> {"date", bucket: sum, "_all": sum}
+                    LeagueGame.game_date >= end - timedelta(days=OPP_WINDOW_DAYS))
+            .yield_per(5000))                  # streamed: a CFB window is ~100,000 lines
+    per = {m: {} for m in specs}   # market -> (conceding team key, game) -> {"date", bucket: sum, "_all": sum}
+    # value() inlined (same arithmetic, same order): ~100,000 lines x every market.
+    compiled = [(m, tuple(sp["stats"]), tuple(sp["stats"].items()), groups[m]) for m, sp in specs.items()]
+    buckets_of = {}
     for gid, tid, stats, pos, gdate, home, away in rows:
         st = fill(stats or {}, pos) if fill else (stats or {})
-        v = value(spec, st)
-        if v is None:
-            continue
         conceding = tkey(away if tid == home else home)
-        rec = per.setdefault((conceding, gid), {"date": gdate})
-        b = pos_bucket(league, pos, spec["group"])
-        if b is not None:
-            rec[b] = rec.get(b, 0.0) + v
-        rec["_all"] = rec.get("_all", 0.0) + v
+        for m, keys, items, grp in compiled:
+            for k in keys:
+                if k in st:
+                    break
+            else:
+                continue
+            v = float(sum(w * float(st.get(k) or 0) for k, w in items))
+            rec = per[m].setdefault((conceding, gid), {"date": gdate})
+            bk = (pos, grp)
+            if bk not in buckets_of:
+                buckets_of[bk] = pos_bucket(league, pos, grp)
+            b = buckets_of[bk]
+            if b is not None:
+                rec[b] = rec.get(b, 0.0) + v
+            rec["_all"] = rec.get("_all", 0.0) + v
+    out = {m: _summarise_table(p, tkey) for m, p in per.items()}
+    out["_team_key"] = tkey
+    return out
+
+
+def _summarise_table(per: dict, tkey) -> dict:
     by_team = {}
     for (team, gid), rec in per.items():
         by_team.setdefault(team, []).append(rec)
@@ -501,12 +629,8 @@ def opponent_table(db, league: str, mkey: str, spec: dict, before: Optional[date
             pos_avg_parts[b] += [r.get(b, 0.0) for r in recs]
         all_parts += [r.get("_all", 0.0) for r in recs]
         out[team] = entry
-    table = {"teams": out, "pos_avg": {b: (sum(v) / len(v) if v else None) for b, v in pos_avg_parts.items()},
-             "team_avg": (sum(all_parts) / len(all_parts)) if all_parts else None, "team_key": tkey}
-    if len(_TABLES) > 64:
-        _TABLES.clear()
-    _TABLES[key] = (_t.time(), table)
-    return table
+    return {"teams": out, "pos_avg": {b: (sum(v) / len(v) if v else None) for b, v in pos_avg_parts.items()},
+            "team_avg": (sum(all_parts) / len(all_parts)) if all_parts else None, "team_key": tkey}
 
 
 def position_factor(db, league, mkey, spec, opp_team_id, before, bucket):
