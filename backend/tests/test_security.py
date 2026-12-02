@@ -111,6 +111,15 @@ check("XFF: the LAST hop (proxy-added), never the client-written first",
       security.client_ip(sc([("x-forwarded-for", "6.6.6.6, 5.5.5.5")])), "5.5.5.5")
 check("no headers -> socket", security.client_ip(sc([])), "10.0.0.1")
 check("static files aren't limited", (security.bucket_for("GET", "/assets/index-abc.js"), security.bucket_for("GET", "/favicon.svg")), (None, None))
+check("expensive reads have their own, tighter bucket",
+      [security.bucket_for("GET", p) for p in ("/top-picks", "/leagues/nba/games/12", "/leagues/epl/players/5/summary",
+                                               "/projections/summary", "/nfl/projections/summary/team",
+                                               "/team-projections/summary", "/history/week")], ["heavy"] * 7)
+check("...and cheap ones don't count against it",
+      [security.bucket_for("GET", p) for p in ("/hub/top-picks", "/leagues/nba/schedule", "/history/weeks", "/leagues")],
+      ["read"] * 4)
+check("the heavy limit sits between writes and reads", security.LIMITS["write"] < security.LIMITS["heavy"] < security.LIMITS["read"],
+      True)
 
 # --- input caps ------------------------------------------------------------------------------------
 base = {"sport": "BASKETBALL", "prop_type": "PTS", "line": 20.5, "direction": "OVER", "is_home": True, "opponent_team_id": 1}

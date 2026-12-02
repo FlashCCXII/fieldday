@@ -1954,6 +1954,18 @@ _TOP_PICKS_CACHE: dict = {}
 WINDY_OVER_HOLD_MPH = 20.0   # forecast/game wind above this: no featured passing/receiving OVERs
 
 
+# The route computes the longest list it serves and slices it (select() is greedy, so the first
+# 25 of 100 are the 25), and the window falls into two buckets: the slate is the next two days with
+# games, so the window only matters when those are more than 8 days out. Before (Dec 2026) every
+# `days` x `limit` pair was its own cache key and its own computation - 3,000 per league per day -
+# in the one heavy slot: a few requests a minute with new values kept Top Picks busy for everyone.
+TOP_PICKS_MAX_LIMIT = 100
+
+
+def _top_picks_window(days: int, game_id) -> int:
+    return 8 if days <= 8 and game_id is None else 30
+
+
 def _top_picks_ttl() -> int:
     try:
         return max(0, int(os.getenv("TOP_PICKS_CACHE_SECONDS", "600")))
@@ -1970,6 +1982,7 @@ def top_picks_route(
     db: Session = Depends(get_db),
 ):
     ttl = _top_picks_ttl()
+    want, days, limit = limit, _top_picks_window(days, game_id), TOP_PICKS_MAX_LIMIT
     # game_id LAST so the day-eviction below (k[3]) still reads the date.
     key = (league, days, limit, clock.sports_today().isoformat(), game_id)
     def cached():
@@ -1984,7 +1997,7 @@ def top_picks_route(
 
     found = cached()
     if found is not None:
-        return found
+        return found[:want]
     # One heavy computation at a time (core/heavy.py: the OOM kills, 1 Dec 2026).
     from core import heavy
     stale = _TOP_PICKS_CACHE.get(key) if ttl else None
@@ -1992,13 +2005,13 @@ def top_picks_route(
         # Past its TTL: serve it now and rebuild behind this request.
         heavy.in_background(f"top-picks:{key}", lambda s: keep(
             get_top_picks(league=league, days=days, limit=limit, game_id=game_id, db=s)))
-        return stale[1]
+        return stale[1][:want]
     kind, picks = heavy.run(
         lambda: ("computed", get_top_picks(league=league, days=days, limit=limit, game_id=game_id, db=db)),
         recheck=lambda: (("cached", h) if (h := cached()) is not None else None))
     if kind == "computed" and ttl:
         keep(picks)
-    return picks
+    return picks[:want]
 
 
 def get_top_picks(

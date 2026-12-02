@@ -11,6 +11,9 @@ Request-level protections (Oct 2026 security pass). install(app) adds, in order:
    notices; tight enough that a script hammering us gets 429 + Retry-After.
        money/generation  POST /billing/*, /slips/generate     20 / min
        other writes      POST/PUT/PATCH/DELETE                90 / min
+       expensive reads   GET Top Picks, projection summaries 120 / min
+                         and game pages (HEAVY_READS): a cache miss is
+                         seconds of work in the one heavy slot (core/heavy.py)
        reads             GET                                 600 / min
    Never limited: the Stripe webhook (Stripe retries; it's signature-checked),
    /health, and static files (/assets/..., /brand/..., anything with a file
@@ -45,9 +48,11 @@ from starlette.responses import JSONResponse
 
 MAX_BODY_BYTES = 1_000_000
 WINDOW = 60.0
-LIMITS = {"sensitive": 20, "write": 90, "read": 600}
+LIMITS = {"sensitive": 20, "write": 90, "heavy": 120, "read": 600}
 SENSITIVE_PREFIXES = ("/billing/checkout", "/billing/portal", "/billing/sync", "/slips/generate")
 EXEMPT_PATHS = {"/billing/webhook", "/health"}
+HEAVY_READS = re.compile(r"^/(top-picks|projections/summary|team-projections/summary|nfl/projections/summary"
+                         r"|history/week$|leagues/[^/]+/(games/[^/]+$|players/[^/]+/summary))")
 _MAX_KEYS = 50_000
 
 
@@ -73,7 +78,7 @@ def bucket_for(method: str, path: str):
     if method in ("POST", "PUT", "PATCH", "DELETE"):
         return "sensitive" if path.startswith(SENSITIVE_PREFIXES) else "write"
     if method in ("GET", "HEAD"):
-        return "read"
+        return "heavy" if HEAVY_READS.match(path) else "read"
     return None
 
 

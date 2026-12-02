@@ -63,17 +63,25 @@ from core import clock  # noqa: E402
 
 real = main.get_top_picks
 computed = []
-main.get_top_picks = lambda league, days, limit, game_id, db: computed.append(league) or [f"{league}-{len(computed)}"]
-key = ("nhl", 8, 25, clock.sports_today().isoformat(), None)
+main.get_top_picks = lambda league, days, limit, game_id, db: (computed.append((league, days, limit))
+                                                               or [f"{league}-{len(computed)}-{i}" for i in range(limit)])
+key = ("nhl", 8, main.TOP_PICKS_MAX_LIMIT, clock.sports_today().isoformat(), None)
 main._TOP_PICKS_CACHE.clear()
-check("first visit computes", (main.top_picks_route(league="nhl", days=8, limit=25, game_id=None, db=db), queued),
-      (["nhl-1"], []))
+first = main.top_picks_route(league="nhl", days=8, limit=25, game_id=None, db=db)
+check("first visit computes the longest list and serves the slice asked for",
+      (len(first), first[0], computed, queued), (25, "nhl-1-0", [("nhl", 8, main.TOP_PICKS_MAX_LIMIT)], []))
+check("other limits and windows up to 8 days share it (no new computation)",
+      ([len(main.top_picks_route(league="nhl", days=d, limit=n, game_id=None, db=db)) for d, n in ((3, 5), (8, 100), (1, 12))],
+       len(computed)), ([5, 100, 12], 1))
+check("a longer window is its own (one) list", (main.top_picks_route(league="nhl", days=21, limit=10, game_id=None, db=db)[0],
+                                               computed[-1][1]), ("nhl-2-0", 30))
+computed[:] = computed[:1]
 main._TOP_PICKS_CACHE[key] = (main._TOP_PICKS_CACHE[key][0] - 10_000, main._TOP_PICKS_CACHE[key][1])
 check("past its TTL: served at once, rebuild queued",
-      (main.top_picks_route(league="nhl", days=8, limit=25, game_id=None, db=db), len(queued), len(computed)),
-      (["nhl-1"], 1, 1))
+      (main.top_picks_route(league="nhl", days=8, limit=25, game_id=None, db=db)[0], len(queued), len(computed)),
+      ("nhl-1-0", 1, 1))
 queued.pop()()
-check("the rebuild replaces it", main.top_picks_route(league="nhl", days=8, limit=25, game_id=None, db=db), ["nhl-2"])
+check("the rebuild replaces it", main.top_picks_route(league="nhl", days=8, limit=25, game_id=None, db=db)[0], "nhl-2-0")
 main.get_top_picks = real
 db.close()
 
