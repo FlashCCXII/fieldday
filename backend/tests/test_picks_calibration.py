@@ -25,11 +25,12 @@ def check(name, got, want):
 # --- the live filters ----------------------------------------------------------------------------------
 sog = props.market("nhl", "SHOTS_ON_GOAL")
 form = lambda vals: [{"value": v} for v in vals]  # noqa: E731
-check("model well over recent form: an OVER, line from the last-10 average",
-      pc.replay_pick(sog, {"mean": 4.0, "var": 2.0, "recent_games": form([2.0] * 10)})[::2], ("OVER", 2.0))
-check("gap under 0.15 sd: no pick", pc.replay_pick(sog, {"mean": 2.1, "var": 4.0, "recent_games": form([2.0] * 10)}),
+check("model well over recent form: an OVER, at the .5 line nearest the last-10 average (the live rule)",
+      pc.replay_pick(sog, {"mean": 4.0, "var": 2.0, "recent_games": form([2.0] * 10)})[::2], ("OVER", 2.5))
+check("gap under 0.15 sd: no pick", pc.replay_pick(sog, {"mean": 2.45, "var": 4.0, "recent_games": form([2.0] * 10)}),
       None)
-check("line under 0.5: no pick", pc.replay_pick(sog, {"mean": 1.0, "var": 1.0, "recent_games": form([0.2] * 10)}), None)
+check("no recent production, no line: no pick",
+      pc.replay_pick(sog, {"mean": 1.0, "var": 1.0, "recent_games": form([0.0] * 10)}), None)
 check("an UNDER below 1.0 isn't offered", pc.replay_pick(sog, {"mean": 0.2, "var": 0.3, "recent_games": form([0.5] * 10)}),
       None)
 strong = pc.replay_pick(sog, {"mean": 9.0, "var": 2.0, "recent_games": form([2.0] * 10)})

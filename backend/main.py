@@ -1893,11 +1893,6 @@ TOP_PICK_MAX_PROBABILITY = 85
 TOP_PICK_MIN_GAP_SDS = 0.15
 
 
-def _half_point(value: float) -> float:
-    """Round to the nearest half, the way a book posts a prop."""
-    return round(value * 2) / 2
-
-
 def _current_slate(matchups, sport):
     """
     Narrow a look-ahead window to the slate being played NOW.
@@ -2143,7 +2138,7 @@ def get_top_picks(
                 if posted:
                     line, line_book = float(posted[0]["line"]), posted[0]["book"]
                 else:
-                    line, line_book = _half_point(recent), None
+                    line, line_book = top_picks.stand_in_line(recent), None
                     if not top_picks.is_bookable_line(prop, line):
                         continue
                 # Far from the BOOK's line: the book likely knows something we
@@ -2266,8 +2261,11 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
     if game_id is not None:
         matchups = [m for m in matchups if m.game_id == game_id]
     else:
-        # The current slate: the first two days with games.
-        dates = sorted({m.game_date for m in matchups if m.home_score is None})[:2]
+        # The current slate: the first two days with games still to start. Not just
+        # "no score yet": games in progress, or yesterday's not yet settled, filled
+        # both days and emptied the list (NHL, 1 Dec 2026: 30 Nov unsettled + 1 Dec live).
+        dates = sorted({m.game_date for m in matchups
+                        if m.home_score is None and not clock.has_started(m.start_at)})[:2]
         matchups = [m for m in matchups if m.game_date in dates]
     try:
         posted_lines = odds_lookup.preload(db, league)
@@ -2296,7 +2294,7 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
                 if posted:
                     line, line_book = float(posted[0]["line"]), posted[0]["book"]
                 elif recent_avg:
-                    line, line_book = _half_point(recent_avg), None
+                    line, line_book = top_picks.stand_in_line(recent_avg), None
                 else:
                     continue
                 if line_book and line_gap.level(mean, line) == "major":

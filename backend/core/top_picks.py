@@ -48,6 +48,7 @@ often enough for the live list to recommend an OVER the model itself rated at
 favours, and the pick needs at least MIN_PROBABILITY on that side.
 """
 
+import math
 from dataclasses import dataclass
 from typing import Iterable, List, Optional
 
@@ -118,6 +119,18 @@ def is_bookable_role(league: str, group: Optional[str], depth_rank: Optional[int
     if depth_rank > NFL_BOOKABLE_DEPTH[group]:
         return False
     return (usage or 0) >= NFL_MIN_SNAPS[group]
+
+
+def stand_in_line(recent_avg: float) -> float:
+    """
+    The line used when no book has posted one: the .5 line nearest recent form
+    (never below 0.5), the way DFS apps post them. The nearest-half rounding it
+    replaced (2 Dec 2026) made whole-number lines, so a result on the line was a
+    push the site grades as void, while the probability counted it as an under
+    win: "shots under 1.0" at 79% led the EPL list. The archive's stand-in line
+    (history/archive.py) and the props ladder were already .5.
+    """
+    return max(0.5, math.floor(recent_avg) + 0.5)
 
 
 def is_bookable_line(market: str, line: float) -> bool:

@@ -112,7 +112,7 @@ def replay_pick(spec, p):
     avg = sum(recent) / len(recent) if recent else None
     if not avg:
         return None
-    line = round(avg * 2) / 2
+    line = top_picks.stand_in_line(avg)               # the live rule (nearest half until 2 Dec 2026)
     if line < 0.5:
         return None
     if abs((mean - line) / sd) < MIN_GAP_SDS:

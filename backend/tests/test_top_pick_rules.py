@@ -50,6 +50,10 @@ check("NBA starter on garbage minutes does not", tp.is_bookable_role("nba", None
 print("2. line floors")
 check("6.5 receiving yards is not a real prop", tp.is_bookable_line("RECEIVING_YARDS", 6.5), False)
 check("19.5 receiving yards is", tp.is_bookable_line("RECEIVING_YARDS", 19.5), True)
+check("no posted line: the .5 line nearest recent form, as DFS apps post them",
+      [tp.stand_in_line(x) for x in (0.8, 1.2, 2.3, 2.8, 61.2, 248.3)], [0.5, 1.5, 2.5, 2.5, 61.5, 248.5])
+check("never a whole number, so never a push", all(tp.stand_in_line(x / 10) % 1 == 0.5 for x in range(0, 3000)), True)
+check("never below 0.5", tp.stand_in_line(0.0), 0.5)
 check("1.0 receptions is not", tp.is_bookable_line("RECEPTIONS", 1.0), False)
 check("passing TDs 0.5 is", tp.is_bookable_line("PASSING_TDS", 0.5), True)
 check("a market with no floor passes", tp.is_bookable_line("SOMETHING_NEW", 0.5), True)

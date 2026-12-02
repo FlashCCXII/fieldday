@@ -110,8 +110,8 @@ print("--- the line comes from recent form, not the projection ---")
 # This is the whole design. If line == projection then P(over) is ~50% for
 # every pick and the ranking is meaningless.
 for p in picks:
-    check(f"line is the rounded recent average ({p.player_name} {p.prop})",
-          p.line, round(p.recent_avg * 2) / 2)
+    check(f"line is the .5 line nearest the recent average ({p.player_name} {p.prop})",
+          p.line, __import__("core.top_picks").top_picks.stand_in_line(p.recent_avg))
 check("at least one line differs from its projection",
       any(abs(p.line - p.projected) > 0.4 for p in picks), True)
 
