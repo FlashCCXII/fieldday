@@ -782,15 +782,13 @@ def get_all_teams(request: Request, db: Session = Depends(get_db)):
 # --- Football Data ---
 @app.get("/nfl/players", response_model=List[NFLPlayerBase])
 def get_all_nfl_players(db: Session = Depends(get_db)):
-    players = db.query(NFLPlayer).all()
-    print(f"🔍 Found {len(players)} NFL players in database")
-    return players
+    # The positions with player props (NFL_PROP_POSITIONS, below). The projection page's picker was
+    # sent every player we hold (6,528 - linemen, defensive backs - 540 KB) and kept these (Dec 2026).
+    return db.query(NFLPlayer).filter(NFLPlayer.position.in_(NFL_PROP_POSITIONS)).all()
 
 @app.get("/nfl/teams", response_model=List[NFLTeamBase])
 def get_all_nfl_teams(db: Session = Depends(get_db)):
-    teams = db.query(NFLTeam).all()
-    print(f"🔍 Found {len(teams)} NFL teams in database")
-    return teams
+    return db.query(NFLTeam).all()
 
 # --- Schedule & matchups ---------------------------------------------------
 #
