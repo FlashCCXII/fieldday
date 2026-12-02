@@ -1,3 +1,7 @@
+> **Being replaced.** The redesign direction is The Sheet, chosen 2 Dec 2026 and specified in
+> `DESIGN.md` at the repo root. This file describes the live UI until that ships; new UI work
+> follows `DESIGN.md`.
+
 # Field Day design system
 
 A small system: a palette, a type scale, one icon set, a logo, and a handful of

@@ -39,6 +39,8 @@ GitHub: FlashCCXII/fieldday (private).
 - `backend/history/archive.py`: projection snapshots (what the model said, when) + settling.
 - `backend/analysis/`: studies, backtests, model checks. `backend/database/`: seeders, snapshot export.
 - `frontend/src/`: `pages/`, `components/`, `copy/index.js` (all user-facing text), `hooks/`, `utils/`.
+- `DESIGN.md` (repo root): the redesign's design rules, The Sheet (chosen 2 Dec 2026).
+  New UI follows it. `docs/DESIGN-SYSTEM.md` describes the old UI until the redesign ships.
 - `docs/`: `ABSENCE-ANALYSIS-PLAN.md` (pre-registered studies and results),
   `UX-AUDIT.md` (checklist), `DESIGN-SYSTEM.md`, audits.
 
@@ -101,8 +103,11 @@ GitHub: FlashCCXII/fieldday (private).
 ## Open threads (keep this current; last updated 2 Dec 2026, evening)
 
 **Waiting on Daniel**
-- **Audit Phase 2 is committed** (f9a265e..804947d, 23 commits, ranked list in
-  the Phase 1 report). Phase 3 (design directions, no code) waits for his go-ahead.
+- **Audit Phase 3 done:** Daniel chose direction A, The Sheet, and `DESIGN.md` holds it.
+  Phase 4 (the redesign build) waits for his go-ahead. First needs his OK for two font
+  packages (Archivo variable with width, IBM Plex Mono), and confirmation that the logo
+  mark prints in Ink (the magenta retires). Comparison page:
+  https://claude.ai/artifact/8165D2j3YLQLkitPXB1A4r
   Redesign items left for Phase 4: navigation (Top Picks and Games aren't in
   it), Home order (picks below 16 games), the footer layout shift, Players
   page, Hot & Cold as its own tab, leaderboard into Discover, team props
