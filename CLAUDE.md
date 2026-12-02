@@ -109,14 +109,14 @@ GitHub: FlashCCXII/fieldday (private).
   /hot-cold as its own page, and Home ("Today's sheet": play rows with the
   highlighter, Form, Games by league, Your picks). Shared parts live in
   components/sheet/ and utils/sheet.js. Every other page has the new tokens and
-  fonts but its old layout until its stage. Waiting on Daniel: look at Home, and
-  pick the logo (A Ink, or B the top pennant in highlighter; B's tile would stay
-  Ink at night). Then: Top plays, Games and the game page (team props visible),
+  fonts but its old layout until its stage. Daniel's notes on Home (done,
+  e09493e): Play of the Day is its own card at the top; Over/Under written out
+  (never o4.5); the "Ours" column is "Expected"; logo is Ink (icons regenerated).
+  Waiting on Daniel: a look at the revised Home. Then: Top plays, Games and the game page (team props visible),
   Hot & Cold board, Playbook, Players ("Tonight's players"), Discover with the
   leaderboard, Past weeks, the rest. Open question for the Top plays page:
   everything there is a featured pick, so decide what gets the highlighter.
-  public/brand/mark.svg and the app icons still have the magenta mark until the
-  logo is picked. Preview with live data: a scratch Vite config proxying GETs to
+  Preview with live data: a scratch Vite config proxying GETs to
   the public site (VITE_API_URL=/prodapi), screenshots over the DevTools protocol
   (headless Chrome won't lay out narrower than ~500px from the command line).
 - **cron-job.org results jobs** (America/Chicago, same token as the odds
@@ -126,7 +126,8 @@ GitHub: FlashCCXII/fieldday (private).
   Until then, results land only with the 09:00 UTC run. **Not firing as of 2 Dec
   20:30 UTC:** no workflow_dispatch run since 00:15 UTC, and the 8 NBA games of
   1 Dec were still unscored (the 06:34 UTC daily run came before the NBA source
-  had them). Check each job's history on cron-job.org (status code, response).
+  had them). Daniel says fixed (~21:10 UTC). Confirm a workflow_dispatch
+  results run appears from 22:30 UTC (16:30 CT) on.
 - **Archive prune** (history.archive prune): dry-run first via the Projection
   snapshots workflow action "prune", then "prune-apply" ONLY with Daniel's OK.
   159,597 of 326,123 rows (~100 MB) on 2 Dec. No disk autoscaling (his call).
