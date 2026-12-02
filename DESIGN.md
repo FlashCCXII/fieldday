@@ -113,8 +113,9 @@ Rules:
   characters.
 - **Number formats:**
   - Lines: "Over 44.5", "Under 1.5", written out.
-  - Expected (our projection): one decimal (`59.4`), two under 3 (`0.82`).
-    The column is called "Expected", the word the stat strip already uses.
+  - Projected (our number): one decimal (`59.4`), two under 3 (`0.82`).
+    The column and the stat strip both say "Projected" (Daniel, 2 Dec: the
+    word bettors know from the apps).
   - Chance: `76%`.
   - Spreads: `DET −7.5`, with a real minus sign.
   - Totals: `216.5`.
@@ -152,11 +153,8 @@ hover effects on rows beyond the `elevated` fill.
 ## Components
 
 **Masthead.** Field Day mark (Ink), the date, and the freshness stamp
-("Updated 4 min ago", from the response's `computed_at` or `X-Computed-At`). If
-`/status` reports results more than 6 hours late for a league, a one-line note
-under it says so ("NBA results from last night are late. Picks will settle
-when they land."). NFL gets 12 hours, since its box scores land the next
-morning.
+("Updated 4 min ago", from the response's `computed_at` or `X-Computed-At`). No
+late-results note (Daniel, 2 Dec).
 
 **Section tabs** (sports). Text tabs, with a count where it helps ("NBA 12").
 The selected tab is Ink bold with a 3px Rule Blue underline. They scroll
@@ -167,7 +165,7 @@ right ("3 marked", "last 10 vs the line"), and the heavy rule under it.
 
 **Play row** (the core part, used on every page that lists picks):
 ```
-[no.] Player (type-row)                          [expected]  [chance]
+[no.] Player (type-row)                         [projected]  [chance]
       [TEAM] Over 4.5 rebounds, vs OPP               type-figure, right-aligned
 ```
 - The pick is written out under the name, the side in its pen.
@@ -185,7 +183,7 @@ the sheet (Daniel, 2 Dec: it should stand out, not hide in the list):
 - a 1.5px Ink border on Paper, 4 radius;
 - the player's name in highlighter (it is the day's top play);
 - the pick written out, the team and opponent, and the chance in `type-stat`;
-- averaging, expected and whose line in agate;
+- averaging, projected and whose line in agate;
 - Add to slip (or the result once settled, with its check or cross);
 - "How it's picked" opens the rules and the past record.
 It isn't repeated in the Top plays list.

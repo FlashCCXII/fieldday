@@ -75,27 +75,6 @@ export function minutesSince(iso, now = new Date()) {
   return Number.isNaN(t) ? null : Math.max(0, Math.floor((now.getTime() - t) / 60000));
 }
 
-// How late a league's results can be before the sheet says so. NFL box
-// scores land the next morning, so it gets longer (DESIGN.md, "Masthead").
-const LATE_HOURS = { nfl: 12 };
-
-/** League ids from GET /status whose results are later than they should be. */
-export function lateLeagues(status, now = new Date()) {
-  return Object.entries(status?.leagues ?? {})
-    .filter(([id, s]) => {
-      if (!s?.results_waiting || !s.results_due_since) return false;
-      const hours = (now.getTime() - new Date(s.results_due_since).getTime()) / 3600000;
-      return hours > (LATE_HOURS[id] ?? 6);
-    })
-    .map(([id]) => id);
-}
-
-/** "NBA", "NBA and La Liga", "NBA, NHL and La Liga". */
-export function joinNames(names) {
-  if (names.length < 2) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
 const posted = (p) => Boolean(p.line_book);
 
 /**

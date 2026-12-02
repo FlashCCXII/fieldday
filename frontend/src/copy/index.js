@@ -175,7 +175,7 @@ export const COPY = {
   // The stat strip (item 25b): labelled numbers, not sentences.
   strip: {
     averaging: "Averaging",
-    expected: "Expected",
+    expected: "Projected",
     line: "Line",
     chance: (p) => `${p}% chance`,
     side: (d) => (d === "OVER" ? "Over" : "Under"),
@@ -195,15 +195,14 @@ export const COPY = {
     noPlays: "No top plays right now. They show up once lines are posted.",
     loadFailed: "We couldn't load this. Try again in a minute.",
     allForm: "All of Hot & Cold",
-    columns: { expected: "Expected", chance: "Chance" },
+    columns: { projected: "Projected", chance: "Chance" },
     formMarket: (market, line) => `${market}, line ${line}`,
     topPlay: "Top play",
     updated: (mins) => (mins < 1 ? "Updated just now"
       : mins < 60 ? `Updated ${mins} min ago`
       : `Updated ${Math.floor(mins / 60)} hr ago`),
-    late: (names) => `${names} results are late. Picks will settle when they land.`,
-    why: (avg, ours, line) => `Averaging ${avg}. We expect ${ours} against a line of ${line}.`,
-    whyNoAvg: (ours, line) => `We expect ${ours} against a line of ${line}.`,
+    why: (avg, ours, line) => `Averaging ${avg}. We project ${ours} against a line of ${line}.`,
+    whyNoAvg: (ours, line) => `We project ${ours} against a line of ${line}.`,
     bookLine: (book) => `${book} line`,
     ourLine: "Our line. No app has posted one yet.",
     addToSlip: "Add to slip",
@@ -263,7 +262,7 @@ export const GLOSSARY = {
   line: { label: "Line", help: "The number to beat." },
   averaging: { label: "Averaging", help: "His average over his last 10 games." },
   averagingNba: { label: "Averaging", help: "His average over his last 15 games." },
-  expected: { label: "Expected", help: "What we expect from him in this game." },
+  expected: { label: "Projected", help: "Our projection for him in this game." },
 };
 
 /** "Averaging" means a different window per sport (backend recent_games). */

@@ -140,7 +140,7 @@ describe("copy templates (25d snapshots)", () => {
   it("pick title and stat strip words", () => {
     expect(pickTitle({ player_name: "Anthony Black", direction: "UNDER", line: 4, statLabel: "Assists", probability: 79 }))
       .toBe("Anthony Black · Under 4 assists · 79% chance");
-    expect([COPY.strip.averaging, COPY.strip.expected, COPY.strip.line]).toEqual(["Averaging", "Expected", "Line"]);
+    expect([COPY.strip.averaging, COPY.strip.expected, COPY.strip.line]).toEqual(["Averaging", "Projected", "Line"]);
     expect(GLOSSARY.line.help).toBe("The number to beat.");
   });
 

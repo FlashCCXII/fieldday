@@ -1,6 +1,6 @@
 // How the sheet writes numbers and times, and which plays Home leads with.
 import { describe, expect, it } from "vitest";
-import { chanceText, dayWord, formMarks, homePlays, joinNames, lateLeagues, lineText, marketWord, minutesSince,
+import { chanceText, dayWord, formMarks, homePlays, lineText, marketWord, minutesSince,
          opponentText, oursText, sheetTime } from "../utils/sheet.js";
 import { COPY } from "../copy/index.js";
 import { gameStatus } from "../utils/games.js";
@@ -35,19 +35,6 @@ describe("times", () => {
     expect(minutesSince(new Date(now.getTime() - 4 * 60000).toISOString(), now)).toBe(4);
     expect([COPY.sheet.updated(0), COPY.sheet.updated(4), COPY.sheet.updated(130)])
       .toEqual(["Updated just now", "Updated 4 min ago", "Updated 2 hr ago"]);
-  });
-
-  it("late results: 6 hours, NFL 12", () => {
-    const at = (h) => new Date(now.getTime() - h * 3600000).toISOString();
-    const status = { leagues: {
-      nba: { results_waiting: 8, results_due_since: at(18) },
-      nfl: { results_waiting: 2, results_due_since: at(9) },
-      nhl: { results_waiting: 0, results_due_since: null },
-      laliga: { results_waiting: 1, results_due_since: at(1) },
-    } };
-    expect(lateLeagues(status, now)).toEqual(["nba"]);
-    expect(joinNames(["NBA", "NHL", "La Liga"])).toBe("NBA, NHL and La Liga");
-    expect(COPY.sheet.late("NBA")).toBe("NBA results are late. Picks will settle when they land.");
   });
 });
 

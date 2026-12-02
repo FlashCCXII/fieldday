@@ -1,6 +1,6 @@
 // src/pages/HomePage.jsx - "Today's sheet" (DESIGN.md, "Pages").
 //
-//   the date and how fresh the numbers are (and a note if results are late)
+//   the date and how fresh the numbers are
 //   sport tabs
 //   Play of the Day, its own card
 //   Top plays     the marked rows
@@ -25,7 +25,7 @@ import DirectionTag from "../components/data/DirectionTag.jsx";
 import { SportChips } from "../components/filters/FilterBar.jsx";
 import { ComparePanel, RecordLine } from "../components/picks/PickRecord.jsx";
 import { useLeagues } from "../hooks/useLeagues.js";
-import { useAllTopPicks, usePlayOfDay, useStatus, useTrends, useUpcomingAll } from "../hooks/useHub.js";
+import { useAllTopPicks, usePlayOfDay, useTrends, useUpcomingAll } from "../hooks/useHub.js";
 import { useBets } from "../hooks/useBets.js";
 import { useNow } from "../hooks/useNow.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
@@ -33,7 +33,7 @@ import { marketLabel } from "../design/icons.js";
 import { pickStats } from "../utils/pickStats.js";
 import { windowOf } from "../utils/trends.js";
 import { startDate } from "../utils/games.js";
-import { dateline, homePlays, joinNames, lateLeagues, minutesSince } from "../utils/sheet.js";
+import { dateline, homePlays, minutesSince } from "../utils/sheet.js";
 import { cn } from "../utils/cn.js";
 import { COPY } from "../copy/index.js";
 
@@ -70,11 +70,7 @@ function potdAsPick(p, teamColor) {
 }
 
 function Dateline({ computedAt, now }) {
-  const status = useStatus();
-  const { leagues } = useLeagues();
   const mins = minutesSince(computedAt, now);
-  const names = Object.fromEntries(leagues.map((l) => [l.id, l.short_name]));
-  const late = lateLeagues(status.data, now).map((id) => names[id] ?? id.toUpperCase());
   return (
     <header className="mb-4 space-y-1">
       <p className="type-agate flex justify-between gap-3">
@@ -83,12 +79,6 @@ function Dateline({ computedAt, now }) {
         {mins != null && mins < 1440 ? <span>{C.updated(mins)}</span> : null}
       </p>
       <h1 className="type-title">{C.title}</h1>
-      {late.length ? (
-        <p role="status" className="flex items-baseline gap-1.5 pt-1 text-sm font-medium text-warning">
-          <span aria-hidden="true" className="font-mono font-bold">!</span>
-          {C.late(joinNames(late))}
-        </p>
-      ) : null}
     </header>
   );
 }

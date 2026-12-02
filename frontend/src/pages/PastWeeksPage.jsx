@@ -52,7 +52,7 @@ function Chip({ c }) {
 /** Item 25b strip: "Points · Expected 22 · Had 18 · Line 20.5 [OVER] 64%". */
 function Detail({ c }) {
   const had = c.outcome === "dnp" ? "Didn't play" : c.actual == null ? "Not played yet" : null;
-  const bits = [["Expected", round(c.expected)], had ? null : ["Had", round(c.actual)], c.line != null ? ["Line", c.line] : null]
+  const bits = [["Projected", round(c.expected)], had ? null : ["Had", round(c.actual)], c.line != null ? ["Line", c.line] : null]
     .filter(Boolean);
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted">
