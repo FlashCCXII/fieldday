@@ -110,7 +110,8 @@ GitHub: FlashCCXII/fieldday (private).
 - **cron-job.org results jobs** (America/Chicago, same token as the odds
   jobs): POST weekly-refresh.yml dispatches {"ref":"main","inputs":{"target":
   "results"}} at 16:30, 21:45, 23:45, 01:45, 04:30 daily, plus Sundays 15:45
-  and 19:30. Until then, results land only with the 09:00 UTC run.
+  and 19:45 (three jobs: 21:45/23:45/01:45, 04:30/16:30, Sun 15:45/19:45).
+  Until then, results land only with the 09:00 UTC run.
 - **Archive prune** (history.archive prune): dry-run first via the Projection
   snapshots workflow action "prune", then "prune-apply" ONLY with Daniel's OK.
   159,597 of 326,123 rows (~100 MB) on 2 Dec. No disk autoscaling (his call).

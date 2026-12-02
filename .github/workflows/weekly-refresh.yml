@@ -47,7 +47,8 @@ name: Data refresh
 #   https://api.github.com/repos/FlashCCXII/fieldday/actions/workflows/weekly-refresh.yml/dispatches
 #   {"ref": "main", "inputs": {"target": "results"}}
 # at 16:30 (European evening matches), 21:45, 23:45, 01:45 and 04:30, plus
-# Sundays at 15:45 and 19:30 (NFL early and late windows). Each run loads only
+# Sundays at 15:45 and 19:45 (NFL early and late windows). Three jobs:
+# 21:45/23:45/01:45 daily, 04:30/16:30 daily, Sundays 15:45/19:45. Each run loads only
 # the leagues with a game that should be over and has no score
 # (backend/core/results_due.py), then settles picks. A quiet night is one
 # query: no source API calls, and the run stops after planning.
