@@ -30,7 +30,7 @@ function matchupLabel(m) {
 
 function matchupHint(m) {
   const status = gameStatus(m);
-  if (status === "final") return `${formatStart(m, true) || "Final"} · Final`;
+  if (status === "final") return `${formatStart(m, true) || "Final"}, Final`;
   if (status === "live") return "Live now";
   if (status === "pending") return "Result pending";
   return formatStart(m, true);
@@ -64,7 +64,7 @@ export default function MatchupSubjectPicker({
     if (!roster.data) return [];
     return [...roster.data.away_players, ...roster.data.home_players].map((p) => ({
       ...p,
-      hint: [p.team_abbr, p.position].filter(Boolean).join(" · "),
+      hint: [p.team_abbr, p.position].filter(Boolean).join(", "),
     }));
   }, [roster.data]);
 
@@ -173,7 +173,7 @@ export default function MatchupSubjectPicker({
           <span className="text-content">
             {subject.is_home ? matchup.away_team_name : matchup.home_team_name}
           </span>
-          {matchup.game_date ? ` · ${matchup.game_date}` : ""}
+          {matchup.game_date ? `, ${matchup.game_date}` : ""}
         </p>
       ) : null}
     </div>

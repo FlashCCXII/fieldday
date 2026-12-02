@@ -13,11 +13,11 @@ import { cn } from "../../utils/cn.js";
 
 const fmt = (v) => (v == null || Number.isNaN(Number(v)) ? "-" : Number(v).toFixed(1).replace(/\.0$/, ""));
 
+/** The side as the sheet writes it: the word, in its pen (DESIGN.md, "Color"). */
 export function SidePill({ direction, className }) {
   const over = direction === "OVER";
   return (
-    <span className={cn("inline-flex items-center rounded px-1.5 py-0.5 text-2xs font-bold uppercase tracking-wide",
-                        over ? "bg-positive/15 text-positive" : "bg-accent/15 text-accent-text", className)}>
+    <span className={cn("text-sm font-semibold", over ? "text-over" : "text-under", className)}>
       {over ? "Over" : "Under"}
     </span>
   );
@@ -30,17 +30,16 @@ export default function StatStrip({ pick, showSide = true, showChance = true, ti
     [COPY.strip.line, fmt(pick.line), tips ? "line" : null],
   ];
   return (
-    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-xs", className)}>
-      {items.map(([label, value, term], i) => (
-        <span key={label} className="inline-flex items-center text-muted">
-          {i ? <span aria-hidden="true" className="mr-2 text-subtle">·</span> : null}
-          {label}&nbsp;<span className="tnum font-semibold text-content">{value}</span>
+    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1", className)}>
+      {items.map(([label, value, term]) => (
+        <span key={label} className="inline-flex items-center">
+          <span className="type-agate">{label}</span>&nbsp;<span className="font-mono text-sm font-semibold tnum text-content">{value}</span>
           {term ? <InfoTip term={term} /> : null}
         </span>
       ))}
       {showSide ? <SidePill direction={pick.direction} /> : null}
       {showChance && pick.probability != null ? (
-        <span className="tnum font-semibold text-accent-text">{COPY.strip.chance(pick.probability)}</span>
+        <span className="font-mono text-sm font-semibold tnum text-content">{COPY.strip.chance(pick.probability)}</span>
       ) : null}
     </div>
   );

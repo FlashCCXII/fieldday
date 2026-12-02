@@ -111,12 +111,12 @@ export function formatTotal(game) {
 export function gameMeta(game, { withDate = false } = {}) {
   const status = gameStatus(game);
   if (status === "final") {
-    return `Final · ${game.away_score}–${game.home_score}`;
+    return `Final, ${game.away_score}–${game.home_score}`;
   }
-  const when = status === "live" ? `Live · started ${clock12(startDate(game))}`
+  const when = status === "live" ? `Live, started ${clock12(startDate(game))}`
     : status === "pending" ? "Result pending"
     : formatStart(game, withDate);
-  return [when, formatSpread(game), formatTotal(game)].filter(Boolean).join(" · ");
+  return [when, formatSpread(game), formatTotal(game)].filter(Boolean).join(", ");
 }
 
 /** Whole days from today to an ISO date (negative = past), or null. */

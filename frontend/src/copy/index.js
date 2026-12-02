@@ -31,6 +31,8 @@ export const COPY = {
   },
   slip: {
     title: "Pick Slip",
+    empty: "Your Pick Slip is empty",
+    emptyHint: "Open a play and tap Add to slip. It lands here.",
     open: (n) => `Open Pick Slip (${n} ${n === 1 ? "pick" : "picks"})`,
     collapse: "Collapse Pick Slip",
     collapsed: "Pick Slip (collapsed)",
@@ -56,7 +58,7 @@ export const COPY = {
     deleteConfirm: "Delete this pick from your history?",
     pending: (n) => `${n} pending`,
     record: ({ won, lost, push }) =>
-      [`${won} won`, `${lost} lost`, push ? `${push} pushed` : null].filter(Boolean).join(" · "),
+      [`${won} won`, `${lost} lost`, push ? `${push} pushed` : null].filter(Boolean).join(", "),
     filterLabel: "Filter picks",
     calendarBy: "Show picks by",
     byResult: "Result day",
@@ -421,8 +423,8 @@ export const GLOSSARY = {
 /** "Averaging" means a different window per sport (backend recent_games). */
 export const averagingTerm = (league) => (league === "nba" ? "averagingNba" : "averaging");
 
-/** "Anthony Black · Under 4 assists · 79% chance" (item 25c). */
+/** "Anthony Black, Under 4 assists, 79% chance" (item 25c). */
 export function pickTitle({ player_name, direction, line, statLabel, probability }) {
   return [player_name, `${COPY.strip.side(direction)} ${line} ${statLabel.toLowerCase()}`,
-          probability != null ? COPY.strip.chance(probability) : null].filter(Boolean).join(" · ");
+          probability != null ? COPY.strip.chance(probability) : null].filter(Boolean).join(", ");
 }

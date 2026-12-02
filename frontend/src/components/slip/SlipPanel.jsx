@@ -14,7 +14,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { Trash2, X } from "lucide-react";
 
 import Button from "../ui/Button.jsx";
-import PlayerAvatar from "../data/PlayerAvatar.jsx";
 import TeamBadge from "../data/TeamBadge.jsx";
 import { DirectionToggle } from "../data/DirectionTag.jsx";
 import { useBetSlip } from "../../contexts/BetSlipContext.jsx";
@@ -25,7 +24,7 @@ import ConsistencyBadge from "../data/ConsistencyBadge.jsx";
 import { directionLabels, isMoneyline, isYesNo } from "../../utils/spread.js";
 import { PLACED_BOOKS, preferredBook, rememberBook } from "../../utils/books.js";
 import { useSubmitSlip } from "../../hooks/useSubmitSlip.js";
-import { marketLabel, statIcon } from "../../design/icons.js";
+import { marketLabel } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
 import { selectionHref, useExpectedHits } from "./slipUtils.js";
 import { COPY } from "../../copy/index.js";
@@ -68,70 +67,62 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
     onProbability(selection.key, reported);
   }, [selection.key, reported, onProbability]);
 
-  const Icon = statIcon(selection.prop);
-
   return (
     <li className="border-t border-line px-4 py-3 first:border-t-0">
       <div className="flex items-start gap-3">
-        <button type="button" onClick={() => onOpen(selection)} className="shrink-0 rounded-full"
+        <button type="button" onClick={() => onOpen(selection)} className="mt-0.5 w-9 shrink-0"
                 aria-label={`Open ${selection.subjectName}`}>
-          {selection.kind === "team" ? (
-            <TeamBadge brand={selection.teamBrand} abbr={selection.teamAbbr} size="md" />
-          ) : (
-            <PlayerAvatar name={selection.subjectName} headshotUrl={selection.headshotUrl}
-                          teamColor={selection.teamColor} size="md" />
-          )}
+          <TeamBadge brand={selection.kind === "team" ? selection.teamBrand
+                       : selection.teamColor ? { abbr: selection.teamAbbr, color: selection.teamColor } : null}
+                     abbr={selection.teamAbbr} size="sm" />
         </button>
         <div className="min-w-0 flex-1">
           <button type="button" onClick={() => onOpen(selection)}
-                  className="type-row block max-w-full truncate text-left hover:text-accent-text">
+                  className="type-row block max-w-full truncate text-left hover:underline">
             {selection.subjectName}
           </button>
-          <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted">
-            <Icon className="h-3 w-3 shrink-0 text-subtle" aria-hidden="true" />
-            {marketLabel(selection.prop)}
-          </p>
+          <p className="type-table mt-0.5 truncate">{marketLabel(selection.prop)}</p>
           {selection.matchupLabel ? (
-            <p className="mt-0.5 truncate text-2xs text-subtle">{selection.matchupLabel}</p>
+            <p className="type-agate mt-0.5 truncate">{selection.matchupLabel}</p>
           ) : null}
           <ConsistencyBadge consistency={consistency} compact className="mt-0.5" />
         </div>
         <div className="shrink-0 text-right">
           {numericLine == null && !isMoneyline(selection.prop) ? (
-            <span className="text-2xs text-subtle">needs a line</span>
+            <span className="type-agate">needs a line</span>
           ) : pending ? (
             <span className="skeleton inline-block h-5 w-10 rounded" aria-hidden="true" />
           ) : (
-            <span className={cn("type-stat-md", pct == null ? "text-subtle" : "text-content")}
+            <span className={cn("font-mono text-xl font-semibold tnum", pct == null ? "text-subtle" : "text-content")}
                   title={pct != null ? `${pct}% chance to hit` : undefined}>
               {pct ?? "—"}
-              {pct != null ? <span className="text-xs text-subtle">%</span> : null}
+              {pct != null ? <span className="text-sm text-subtle">%</span> : null}
             </span>
           )}
         </div>
         <button type="button" onClick={() => onRemove(selection.key)}
                 aria-label={`Remove ${selection.subjectName} ${marketLabel(selection.prop)}`}
-                className="-mr-1 rounded-md p-1 text-subtle hover:bg-elevated hover:text-negative">
-          <X className="h-4 w-4" aria-hidden="true" />
+                className="-mr-2 -mt-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-subtle hover:bg-elevated hover:text-negative">
+          <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
 
       {isMoneyline(selection.prop) ? (
-        <p className="mt-1.5 pl-[3.25rem] text-xs font-semibold text-content">To win</p>
-      ) : <div className="mt-2.5 flex items-center justify-between gap-2 pl-[3.25rem]">
+        <p className="mt-1.5 pl-12 text-sm font-semibold text-content">To win</p>
+      ) : <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pl-12">
         <DirectionToggle size="sm" value={selection.direction} labels={directionLabels(selection.prop)}
                          onChange={(direction) => onChange(selection.key, { direction })} />
         {isYesNo(selection.prop) ? null : <div className="flex items-center gap-2">
           {custom ? (
             <button type="button" onClick={() => onChange(selection.key, { line: String(posted) })}
-                    className="rounded bg-elevated px-1.5 text-2xs font-semibold text-muted hover:text-accent-text"
+                    className="text-xs font-semibold text-accent-text hover:underline"
                     title={COPY.slip.customLineHint(posted)}>
               {COPY.slip.customLine}
             </button>
           ) : null}
           {fairLine != null && numericLine !== fairLine ? (
             <button type="button" onClick={() => onChange(selection.key, { line: String(fairLine) })}
-                    className="tnum rounded px-1 text-2xs text-subtle hover:text-accent-text"
+                    className="font-mono text-xs text-accent-text hover:underline"
                     title="Our 50/50 line">
               fair {selection.prop === "SPREAD" && fairLine > 0 ? `+${fairLine}` : fairLine}
             </button>
@@ -174,52 +165,51 @@ export default function SlipPanel({ onNavigate, className }) {
 
   if (!slip.count) {
     return (
-      <div className={cn("px-4 py-6 text-center", className)}>
+      <div className={cn("px-4 py-6", className)}>
         {confirmation ? (
-          <p role="status" className="mb-2 text-sm font-medium text-positive">
+          <p role="status" className="mb-3 text-[0.9375rem] font-semibold text-positive">
             {confirmation}{" "}
             <Link to="/my-picks" onClick={onNavigate} className="text-accent-text hover:underline">{COPY.slip.viewMine}</Link>
           </p>
         ) : null}
-        <p className="type-row">Your slip is empty</p>
-        <p className="type-body mt-1">Tap + on any pick, or open a player, to add it here.</p>
+        <p className="type-row">{COPY.slip.empty}</p>
+        <p className="type-body mt-1 text-sm">{COPY.slip.emptyHint}</p>
       </div>
     );
   }
 
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
-      <div className="flex items-center justify-between gap-3 px-4 py-3">
+      <div className="flex items-center justify-between gap-3 border-b-[1.5px] border-line-strong px-4 py-3">
         <div>
-          <p className="type-overline">{COPY.slip.title}</p>
-          <p className="tnum mt-0.5 text-sm text-muted">
-            <span className="font-semibold text-content">{slip.count}</span>{" "}
-            {slip.count === 1 ? "pick" : "picks"}
+          <h2 className="type-section">{COPY.slip.title}</h2>
+          <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-muted">
+            <span><span className="font-mono font-semibold tnum text-content">{slip.count}</span>{" "}
+            {slip.count === 1 ? "pick" : "picks"}</span>
             {expected.known ? (
-              <>
-                {" · "}
-                <span className="font-semibold text-content">{expected.sum.toFixed(1)}</span> expected{" "}
+              <span>
+                <span className="font-mono font-semibold tnum text-content">{expected.sum.toFixed(1)}</span> expected{" "}
                 {expected.sum.toFixed(1) === "1.0" ? "hit" : "hits"}
                 {expected.known < slip.count ? <span className="text-subtle"> (so far)</span> : null}
-              </>
+              </span>
             ) : null}
           </p>
         </div>
         <button type="button" onClick={slip.clear}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-subtle hover:bg-elevated hover:text-content">
-          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                className="inline-flex min-h-11 items-center gap-1 rounded px-2 text-sm font-semibold text-muted hover:bg-elevated hover:text-content">
+          <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           Clear
         </button>
       </div>
 
-      <ul className="min-h-0 flex-1 overflow-y-auto border-t border-line">
+      <ul className="min-h-0 flex-1 overflow-y-auto">
         {slip.list.map((s) => (
           <SlipRow key={s.key} selection={s} onChange={slip.update} onRemove={slip.remove}
                    onOpen={open} onProbability={report} />
         ))}
       </ul>
 
-      <div className="space-y-2 border-t border-line px-4 py-3">
+      <div className="space-y-3 border-t-[1.5px] border-line-strong px-4 py-3">
         {error ? <p role="alert" className="text-sm text-negative">{error}</p> : null}
         {!isAuthenticated ? (
           <p className="text-sm text-muted">{COPY.slip.signIn}</p>
@@ -231,7 +221,7 @@ export default function SlipPanel({ onNavigate, className }) {
         <label className="flex items-center justify-between gap-3 text-sm text-muted">
           <span>Placed on</span>
           <select value={book} onChange={(e) => chooseBook(e.target.value)}
-                  className="min-w-0 rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content">
+                  className="min-h-11 min-w-0 rounded border border-content bg-canvas px-2 text-base text-content">
             <option value="">Not saying</option>
             {PLACED_BOOKS.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>

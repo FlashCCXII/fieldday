@@ -92,9 +92,9 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
           </div>
           <p className="mt-1.5 truncate text-xs text-subtle">
             {bet.is_home ? "vs" : "@"} {bet.opponent_name || "—"}
-            {bet.game_date ? ` · ${formatDay(bet.game_date, true)}` : ""}
-            {bet.placed_book ? ` · ${bet.placed_book}` : ""}
-            {bet.settled_by === "manual" ? " · set manually" : ""}
+            {bet.game_date ? `, ${formatDay(bet.game_date, true)}` : ""}
+            {bet.placed_book ? `, ${bet.placed_book}` : ""}
+            {bet.settled_by === "manual" ? ", set manually" : ""}
             {/* Say when the game was MATCHED rather than chosen, so a wrong
                 match is noticeable and can be overridden below. */}
             {bet.game_link_source?.startsWith("inferred") ? "" : ""}
@@ -105,8 +105,8 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
           {bet.model_p_hit != null ? (
             <p className="tnum mt-0.5 text-2xs text-muted">
               {COPY.picks.ourChanceThen(Math.round(bet.model_p_hit))}
-              {bet.model_projection != null ? ` · projected ${bet.model_projection}` : ""}
-              {bet.market_line != null ? ` · posted ${bet.market_line}${bet.market_book ? ` (${bookName(bet.market_book)})` : ""}` : ""}
+              {bet.model_projection != null ? `, projected ${bet.model_projection}` : ""}
+              {bet.market_line != null ? `, posted ${bet.market_line}${bet.market_book ? ` (${bookName(bet.market_book)})` : ""}` : ""}
             </p>
           ) : null}
         </div>
@@ -185,7 +185,7 @@ function slipSummary(slip) {
   if (slip.result === "WON" && slip.legs_counted < slip.legs) {
     parts.push(`counted ${slip.legs_counted} (ties and voids don't count)`);
   }
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export function SlipGroup({ slip, readOnly = false, onDeleted, actions }) {
@@ -210,7 +210,7 @@ export function SlipGroup({ slip, readOnly = false, onDeleted, actions }) {
       >
         <Layers className="h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="type-row">Slip{placed ? ` · ${placed}` : ""}</p>
+          <p className="type-row">Slip{placed ? `, ${placed}` : ""}</p>
           <p className="tnum truncate text-xs text-muted">{slipSummary(slip)}</p>
         </div>
         <StatusBadge status={slip.result} />

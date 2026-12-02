@@ -4,27 +4,27 @@
 // and lost distinguishable without telling green from red.
 
 import React from "react";
+import { Check, Minus, X } from "lucide-react";
 import { STATUS } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
 
-const TONE = {
-  positive: "bg-positive/12 text-positive border-positive/25",
-  negative: "bg-negative/12 text-negative border-negative/25",
-  neutral: "bg-elevated text-muted border-line",
+// DESIGN.md, "Results": won is a Pen Green check, lost a Pen Red cross, push
+// or void an Ink dash, pending the word in `subtle`. Always with the word.
+const MARK = {
+  WON: { icon: Check, cls: "text-positive" },
+  LOST: { icon: X, cls: "text-negative" },
+  PUSH: { icon: Minus, cls: "text-content" },
+  VOID: { icon: Minus, cls: "text-content" },
+  PENDING: { icon: null, cls: "text-subtle font-medium" },
 };
 
 export default function StatusBadge({ status, className }) {
   const s = STATUS[status] || STATUS.PENDING;
-  const Icon = s.icon;
+  const m = MARK[status] || MARK.PENDING;
+  const Icon = m.icon;
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-semibold",
-        TONE[s.tone],
-        className
-      )}
-    >
-      <Icon className="h-3 w-3" aria-hidden="true" />
+    <span className={cn("inline-flex items-center gap-1 text-sm font-semibold", m.cls, className)}>
+      {Icon ? <Icon className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /> : null}
       {s.label}
     </span>
   );

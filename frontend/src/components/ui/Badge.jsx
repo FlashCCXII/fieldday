@@ -2,19 +2,20 @@
 import React from "react";
 import { cn } from "../../utils/cn.js";
 
+// Square and outlined, no tinted fill (DESIGN.md: color is pen work).
 const TONES = {
-  neutral: "bg-elevated text-muted border-line",
-  positive: "bg-positive/12 text-positive border-positive/25",
-  negative: "bg-negative/12 text-negative border-negative/25",
-  warning: "bg-warning/12 text-warning border-warning/25",
-  accent: "bg-accent/12 text-accent-text border-accent/25",
+  neutral: "text-muted border-line",
+  positive: "text-positive border-positive",
+  negative: "text-negative border-negative",
+  warning: "text-warning border-warning",
+  accent: "text-accent-text border-accent",
 };
 
 export default function Badge({ tone = "neutral", className, children }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2 py-0.5 text-2xs font-semibold",
+        "inline-flex items-center rounded-sm border px-1.5 text-xs font-semibold",
         TONES[tone],
         className
       )}

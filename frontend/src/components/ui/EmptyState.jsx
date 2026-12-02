@@ -2,24 +2,15 @@
 import React from "react";
 import { cn } from "../../utils/cn.js";
 
-export default function EmptyState({ icon: Icon, title, description, action, tone = "neutral", className }) {
+// DESIGN.md, "Empty states and errors": one plain sentence saying what's
+// missing and what to do next, under a rule. No icons or illustrations; the
+// `icon` prop is accepted and ignored so existing callers don't change.
+export default function EmptyState({ title, description, action, tone = "neutral", className }) {
   return (
-    <div className={cn("flex flex-col items-center px-6 py-12 text-center", className)}>
-      {Icon ? (
-        <div
-          className={cn(
-            "mb-3 flex h-10 w-10 items-center justify-center rounded-full",
-            tone === "negative" ? "bg-negative/12 text-negative" : "bg-elevated text-subtle"
-          )}
-        >
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </div>
-      ) : null}
-      <p className="text-sm font-medium text-content">{title}</p>
-      {description ? (
-        <p className="mt-1 max-w-sm text-sm text-muted">{description}</p>
-      ) : null}
-      {action ? <div className="mt-4">{action}</div> : null}
+    <div className={cn("space-y-1 border-t-[1.5px] border-line-strong py-4", className)}>
+      <p className={cn("type-row", tone === "negative" && "text-negative")}>{title}</p>
+      {description ? <p className="type-body max-w-prose text-sm">{description}</p> : null}
+      {action ? <div className="pt-2">{action}</div> : null}
     </div>
   );
 }

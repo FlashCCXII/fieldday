@@ -17,7 +17,7 @@ export function RecordLine({ stats, className }) {
     <p className={cn("tnum text-sm text-content", className)}>
       {stats.won || stats.lost || stats.push ? COPY.picks.record(stats) : null}
       {stats.pending ? (
-        <span className="text-muted">{stats.won || stats.lost || stats.push ? " · " : ""}{COPY.picks.pending(stats.pending)}</span>
+        <span className="ml-3 text-muted">{COPY.picks.pending(stats.pending)}</span>
       ) : null}
     </p>
   );
@@ -29,12 +29,12 @@ export function ComparePanel({ stats }) {
   return (
     <div className="text-xs">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
-              className="inline-flex items-center gap-1 font-semibold text-muted hover:text-content">
+              className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-accent-text hover:underline">
         {COPY.picks.compareTitle}
         <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
       </button>
       {open ? (
-        <div className="mt-1.5 space-y-1 rounded-lg border border-line bg-surface p-3 text-muted">
+        <div className="mt-1.5 space-y-1 border-l-[3px] border-line pl-3 text-sm text-muted">
           <p className="tnum text-content">
             {COPY.picks.compare({ n: stats.judged, avg: Math.round(stats.avg), hit: Math.round(stats.hit) })}
           </p>
