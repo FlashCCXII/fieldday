@@ -15,10 +15,11 @@ import { Search, Users, X } from "lucide-react";
 import Modal from "../ui/Modal.jsx";
 import Button from "../ui/Button.jsx";
 import SportIcon from "../brand/SportIcon.jsx";
+import { chipClass } from "../filters/chip.js";
 import { cn } from "../../utils/cn.js";
 
 const toggle = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-const chipCls = "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold";
+const chipCls = "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded border px-2.5 text-sm font-semibold";
 
 // Ticking one side clears the other: a player can't be both in and out.
 function setSide(f, set, k, side, inKey, outKey) {
@@ -94,7 +95,7 @@ export default function PlayerTeamPicker({ f, set, pool, leagues }) {
         {chips.map(([key, k, text, inc]) => (
           <button key={`${key}:${k}`} type="button" onClick={() => set({ [key]: f[key].filter((x) => x !== k) })}
                   aria-label={`Remove ${text}`}
-                  className={cn(chipCls, inc ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted line-through decoration-1")}>
+                  className={cn(chipCls, inc ? "border-content text-content" : "border-line text-muted line-through decoration-1")}>
             {text} <X className="h-3 w-3" aria-hidden="true" />
           </button>
         ))}
@@ -103,11 +104,10 @@ export default function PlayerTeamPicker({ f, set, pool, leagues }) {
       <Modal open={open} onClose={() => setOpen(false)} title="Players & teams"
              description="Tick to include or keep out. Changes apply as you go." bodyClassName="p-0">
         <div className="space-y-3 border-b border-line p-4">
-          <div role="tablist" aria-label="Players or teams" className="flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
+          <div role="tablist" aria-label="Players or teams" className="flex gap-4 border-b border-line">
             {[["players", `Players (${opts.players.length})`], ["teams", `Teams (${opts.teams.length})`]].map(([v, l]) => (
               <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => { setTab(v); setQ(""); }}
-                      className={cn("flex-1 rounded-md px-3 py-1.5 text-sm font-medium",
-                                    tab === v ? "bg-accent text-accent-fg" : "text-muted hover:text-content")}>{l}</button>
+                      className={chipClass(tab === v)}>{l}</button>
             ))}
           </div>
           <label className="flex items-center gap-2 rounded-md border border-line bg-canvas px-2">

@@ -26,8 +26,8 @@ const sel = "rounded-md border border-line bg-canvas px-2 py-1.5 text-sm text-co
 function SportHeader({ id, name, onAll, onNone }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-subtle">
-        <SportIcon league={id} size={12} title="" /> {name}
+      <p className="type-row flex items-center gap-1.5">
+        <SportIcon league={id} size={14} title="" /> {name}
       </p>
       <span className="flex gap-3 text-xs font-semibold">
         <button type="button" onClick={onAll} className="text-accent-text hover:underline">Select all</button>
@@ -70,9 +70,9 @@ export function GamesButton({ f, set, groups }) {
                 {g.games.map(([k, { label, day }]) => {
                   const on = !off.has(k);
                   return (
-                    <label key={k} className={cn("flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2",
-                                                 on ? "border-accent/60 bg-accent/5" : "border-line opacity-60")}>
-                      <input type="checkbox" checked={on} onChange={() => setOff([k], !on)} className="h-4 w-4 accent-accent"
+                    <label key={k} className={cn("flex min-h-12 cursor-pointer items-center gap-3 border-b border-line px-1 py-2",
+                                                 !on && "opacity-60")}>
+                      <input type="checkbox" checked={on} onChange={() => setOff([k], !on)} className="h-5 w-5 accent-[rgb(var(--fd-content))]"
                              aria-label={`${label} ${shortDay(day)}`} />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-semibold text-content">{label}</span>

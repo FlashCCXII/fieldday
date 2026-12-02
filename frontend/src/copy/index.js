@@ -89,7 +89,7 @@ export const COPY = {
     usersSignIn: "Sign in to see other people's picks",
     usersNone: "No qualifying pickers yet",
   },
-  auth: { signInBlurb: "Save your picks and see how they did." },
+  auth: { signInBlurb: "Save your picks and see how they did.", signIn: "Sign in" },
   plan: {
     freeBlurb: "Projections, picks and pick tracking.",
     pitch: "Field Pass gives you unlimited Playbook slips and more stats.",
@@ -105,6 +105,8 @@ export const COPY = {
   },
   // Playbook (items 24, 24g). Plain words only (item 25).
   playbook: {
+    perPick: "per pick",
+    ourLine: "our line",
     title: "Playbook",
     subtitle: "Builds a slip from strong picks.",
     signIn: "Sign in to use Playbook",

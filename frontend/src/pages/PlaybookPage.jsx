@@ -13,13 +13,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronDown, Lock, LockOpen, Minus, Plus, RefreshCw, Shuffle, WandSparkles, X } from "lucide-react";
+import { ChevronDown, Lock, LockOpen, Minus, Plus, RefreshCw, Shuffle, X } from "lucide-react";
 
-import Card from "../components/ui/Card.jsx";
 import Button from "../components/ui/Button.jsx";
-import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
-import SportIcon from "../components/brand/SportIcon.jsx";
+import AuthModal from "../components/AuthModal.jsx";
+import TeamBadge from "../components/data/TeamBadge.jsx";
 import { SportChips } from "../components/filters/FilterBar.jsx";
 import StatStrip from "../components/picks/StatStrip.jsx";
 import PlayerTeamPicker from "../components/playbook/PlayerTeamPicker.jsx";
@@ -30,7 +29,8 @@ import { useAuth } from "../contexts/AuthContext.jsx";
 import { useBetSlip } from "../contexts/BetSlipContext.jsx";
 import { useLeagues } from "../hooks/useLeagues.js";
 import { useAllTopPicks } from "../hooks/useHub.js";
-import { marketLabel } from "../design/icons.js";
+import { DIRECTION_CLASSES, marketLabel } from "../design/icons.js";
+import { lineText, marketWord, opponentText } from "../utils/sheet.js";
 import { COPY } from "../copy/index.js";
 import { HELPLINE } from "../config/legal.js";
 import { cn } from "../utils/cn.js";
@@ -48,8 +48,9 @@ const DEFAULTS = {
 const REMEMBER = ["sports", "legs", "min_chance", "window", "side", "max_per_game", "one_per_team", "posted_only", "min_games",
   "exclude_markets", "must_players", "never_players", "include_teams", "exclude_teams"];
 
-const chip = (on) => cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold",
-  on ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content");
+// The minimum-chance choice: Ink boxes, the chosen one filled (DESIGN.md, "Filters").
+const chip = (on) => cn("inline-flex min-h-11 min-w-14 shrink-0 items-center justify-center rounded border border-content px-3 font-mono text-sm font-semibold",
+                        on ? "bg-content text-canvas" : "text-content hover:bg-elevated");
 const toggle = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 function loadSettings() {
@@ -91,33 +92,36 @@ function toUrl(cur, f) {
   return next;
 }
 
-function Leg({ leg, locked, tips, onLock, onSwap, onRemove }) {
+/** One pick on the slip, as a sheet row: the pick written out in its pen, then lock, swap, remove. */
+function Leg({ leg, rank, locked, tips, onLock, onSwap, onRemove }) {
+  const icon = "inline-flex h-11 w-11 items-center justify-center rounded hover:bg-elevated";
   return (
-    <li className="flex items-start gap-3 border-t border-line px-4 py-3 first:border-t-0">
-      <SportIcon league={leg.league} size={16} title="" className="mt-0.5 shrink-0 text-subtle" />
+    <li className="flex items-start gap-2 py-3">
+      <span className="w-6 shrink-0 pt-0.5 font-mono text-[0.8125rem] font-semibold text-accent-text">{rank}</span>
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="truncate text-sm font-semibold text-content">
-          {leg.player_name}
-          <span className="ml-1.5 text-xs font-normal text-subtle">{leg.team_abbr} · {leg.matchup}</span>
+        <p className="flex min-w-0 items-center gap-1.5">
+          <span className="type-row truncate">{leg.player_name}</span>
+          <TeamBadge brand={leg.team_color ? { abbr: leg.team_abbr, color: leg.team_color } : null} abbr={leg.team_abbr} size="xs" />
         </p>
-        <p className="tnum text-sm text-content">
-          {COPY.strip.side(leg.direction)} {leg.line} {marketLabel(leg.prop).toLowerCase()}
-          {!leg.line_book ? <span className="ml-1.5 rounded bg-elevated px-1 text-2xs text-subtle">our line</span> : null}
+        <p className="type-table">
+          <span className={cn("font-semibold", DIRECTION_CLASSES[leg.direction]?.text)}>{lineText(leg.direction, leg.line)}</span>{" "}
+          <span className="text-content">{marketWord(marketLabel(leg.prop))}</span>
+          {leg.matchup ? `, ${opponentText(leg.matchup, leg.team_abbr, leg.is_home)}` : ""}
+          {!leg.line_book ? <span className="type-agate ml-2">{T.ourLine}</span> : null}
         </p>
         <StatStrip pick={leg} tips={tips} />
       </div>
-      <div className="flex shrink-0 gap-0.5">
+      <div className="flex shrink-0 -mr-2 -mt-1.5">
         <button type="button" onClick={onLock} aria-pressed={locked} title={locked ? T.unlock : T.lock}
-                aria-label={locked ? T.unlock : T.lock}
-                className={cn("rounded-md p-1.5 hover:bg-elevated", locked ? "text-accent-text" : "text-subtle")}>
-          {locked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
+                aria-label={locked ? T.unlock : T.lock} className={cn(icon, locked ? "text-content" : "text-subtle")}>
+          {locked ? <Lock className="h-4 w-4" strokeWidth={2.25} /> : <LockOpen className="h-4 w-4" strokeWidth={1.75} />}
         </button>
-        <button type="button" onClick={onSwap} title={T.swap} aria-label={T.swap} className="rounded-md p-1.5 text-subtle hover:bg-elevated">
-          <Shuffle className="h-4 w-4" />
+        <button type="button" onClick={onSwap} title={T.swap} aria-label={T.swap} className={cn(icon, "text-subtle hover:text-content")}>
+          <Shuffle className="h-4 w-4" strokeWidth={1.75} />
         </button>
         <button type="button" onClick={onRemove} title={T.remove} aria-label={T.remove}
-                className="rounded-md p-1.5 text-subtle hover:bg-elevated hover:text-negative">
-          <X className="h-4 w-4" />
+                className={cn(icon, "text-subtle hover:text-negative")}>
+          <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
       </div>
     </li>
@@ -128,31 +132,38 @@ function ResultHead({ result }) {
   const [details, setDetails] = useState(false);
   const n = result.legs.length;
   return (
-    <div className="space-y-1.5 border-b border-line px-4 py-3">
-      <p className="type-row text-content">{result.summary}</p>
-      <p className="text-sm text-content">
-        {T.avgChance(result.avg_chance)}
-        <span aria-hidden="true" className="mx-2 text-subtle">·</span>
-        {T.expected(result.expected_hits, n)}
+    <div className="space-y-1.5 border-b-[1.5px] border-line-strong pb-3">
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="type-section">{result.summary}</h2>
+        {/* The slip's number, big (DESIGN.md, "Slip"): the average chance per pick. */}
+        <p className="shrink-0 text-right">
+          <span className="type-stat block">{result.avg_chance}%</span>
+          <span className="type-agate">{T.perPick}</span>
+        </p>
+      </div>
+      <p className="flex flex-wrap gap-x-4 text-[0.9375rem] text-content">
+        <span>{T.avgChance(result.avg_chance)}</span>
+        <span>{T.expected(result.expected_hits, n)}</span>
       </p>
       <button type="button" onClick={() => setDetails((v) => !v)} aria-expanded={details}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-content">
+              className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-accent-text hover:underline">
         {T.details} <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", details && "rotate-180")} aria-hidden="true" />
       </button>
       {details ? (
-        <div className="space-y-0.5 text-xs text-muted">
+        <div className="space-y-0.5 text-sm text-muted">
           <p>{T.allHit(result.all_hit, n)}</p>
           {result.same_game ? <p>{T.sameGame}</p> : null}
-          <p className="text-subtle">{T.slipCode(result.seed)}</p>
+          <p className="type-agate">{T.slipCode(result.seed)}</p>
         </div>
       ) : null}
       {result.too_few ? (
-        <p className="text-xs font-semibold text-warning">
+        <p className="flex items-baseline gap-1.5 text-sm font-medium text-warning">
+          <span aria-hidden="true" className="font-mono font-bold">!</span>
           {T.tooFew(result.too_few.have, result.wanted, result.too_few.loosen.join(", or ") || "loosen a filter")}
         </p>
       ) : null}
-      {result.notes?.map((note) => <p key={note} className="text-xs text-muted">{note}</p>)}
-      {result.skipped_new ? <p className="text-xs text-muted">{T.skippedNew(result.skipped_new, result.min_games)}</p> : null}
+      {result.notes?.map((note) => <p key={note} className="text-sm text-muted">{note}</p>)}
+      {result.skipped_new ? <p className="text-sm text-muted">{T.skippedNew(result.skipped_new, result.min_games)}</p> : null}
     </div>
   );
 }
@@ -178,6 +189,7 @@ export default function PlaybookPage() {
   }, [f, setParams]);
   const groups = useSportGroups(picks, f.sports, leagues);
 
+  const [authOpen, setAuthOpen] = useState(false);
   const [locked, setLocked] = useState([]);
   const [recent, setRecent] = useState([]);          // key lists of the last few slips shown
   const [saved, setSaved] = useState(false);
@@ -212,26 +224,38 @@ export default function PlaybookPage() {
 
   const header = <PageHeader title={T.title} subtitle={T.subtitle} />;
   if (!isAuthenticated) {
-    return <div>{header}<Card><EmptyState icon={WandSparkles} title={T.signIn} description={T.signInHint} /></Card></div>;
+    return (
+      <div>
+        {header}
+        <div className="space-y-3 border-t-[1.5px] border-line-strong py-4">
+          <div>
+            <p className="type-row">{T.signIn}</p>
+            <p className="type-body mt-1 text-sm">{T.signInHint}</p>
+          </div>
+          <Button onClick={() => setAuthOpen(true)}>{COPY.auth.signIn}</Button>
+          <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-3xl space-y-8">
       {header}
-      <Card className="space-y-4 p-4">
+      <section aria-label={T.generate} className="space-y-4">
         <SportChips leagues={sports} value={f.sports} onChange={(v) => set({ sports: v })} multi empty={(id) => !hasPicks(id)} />
 
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
           <div className="space-y-1.5">
-            <p className="text-xs font-semibold text-content">{T.picks}</p>
-            <div className="inline-flex items-center rounded-lg border border-line">
-              <button type="button" aria-label="Fewer picks" onClick={() => set({ legs: Math.max(2, f.legs - 1) })} className="p-2 text-subtle hover:text-content"><Minus className="h-4 w-4" /></button>
-              <span className="tnum w-8 text-center font-semibold text-content" aria-live="polite">{f.legs}</span>
-              <button type="button" aria-label="More picks" onClick={() => set({ legs: Math.min(8, f.legs + 1) })} className="p-2 text-subtle hover:text-content"><Plus className="h-4 w-4" /></button>
+            <p className="type-agate">{T.picks}</p>
+            <div className="inline-flex items-center overflow-hidden rounded border border-content">
+              <button type="button" aria-label="Fewer picks" onClick={() => set({ legs: Math.max(2, f.legs - 1) })} className="inline-flex h-11 w-11 items-center justify-center text-content hover:bg-elevated"><Minus className="h-4 w-4" strokeWidth={1.75} /></button>
+              <span className="inline-flex h-11 w-10 items-center justify-center border-x border-content font-mono text-base font-semibold tnum text-content" aria-live="polite">{f.legs}</span>
+              <button type="button" aria-label="More picks" onClick={() => set({ legs: Math.min(8, f.legs + 1) })} className="inline-flex h-11 w-11 items-center justify-center text-content hover:bg-elevated"><Plus className="h-4 w-4" strokeWidth={1.75} /></button>
             </div>
           </div>
           <div className="space-y-1.5">
-            <p id="chance-label" className="text-xs font-semibold text-content">{T.chanceLabel}</p>
+            <p id="chance-label" className="type-agate">{T.chanceLabel}</p>
             <div role="radiogroup" aria-labelledby="chance-label" className="flex gap-1.5">
               {CHANCES.map((c) => (
                 <button key={c} type="button" role="radio" aria-checked={f.min_chance === c} onClick={() => set({ min_chance: c })}
@@ -249,40 +273,46 @@ export default function PlaybookPage() {
         <PlayerTeamPicker f={f} set={set} pool={picks} leagues={leagues} />
 
         <Button onClick={() => { setLocked([]); build(); }} loading={gen.isPending} className="w-full sm:w-auto">
-          <WandSparkles className="h-4 w-4" aria-hidden="true" /> {T.generate}
+          {T.generate}
         </Button>
-      </Card>
+      </section>
 
       {gen.isError ? (
-        <Card><EmptyState icon={WandSparkles} tone="negative" title={T.failed} description={gen.error?.message}
-                          action={/Field Pass/.test(gen.error?.message ?? "")
-                            ? <Link to="/settings" className="text-sm font-semibold text-accent-text hover:underline">See Field Pass</Link> : null} /></Card>
+        <div className="space-y-1 border-t-[1.5px] border-line-strong py-4">
+          <p className="type-row text-negative">{T.failed}</p>
+          {gen.error?.message ? <p className="type-body text-sm">{gen.error.message}</p> : null}
+          {/Field Pass/.test(gen.error?.message ?? "")
+            ? <Link to="/settings" className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-text hover:underline">See Field Pass</Link> : null}
+        </div>
       ) : result ? (
         result.legs.length ? (
-          <Card className="overflow-hidden">
+          // The slip: a Paper sheet (DESIGN.md, "Slip").
+          <section aria-label={T.title} className="rounded border-[1.5px] border-line-strong bg-surface p-4 sm:p-5">
             <ResultHead result={result} />
-            <ul>
+            <ol className="divide-y divide-line border-b border-line">
               {result.legs.map((l, i) => (
-                <Leg key={l.key} leg={l} tips={i === 0} locked={locked.includes(l.key)} onLock={() => setLocked((cur) => toggle(cur, l.key))}
+                <Leg key={l.key} leg={l} rank={i + 1} tips={i === 0} locked={locked.includes(l.key)} onLock={() => setLocked((cur) => toggle(cur, l.key))}
                      onSwap={() => changeLeg(l.key, false)} onRemove={() => changeLeg(l.key, true)} />
               ))}
-            </ul>
-            <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
-              <Button variant="secondary" size="sm" onClick={regenerate} loading={gen.isPending}>
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {locked.length ? T.regenerateRest : T.regenerate}
+            </ol>
+            <div className="flex flex-wrap items-center gap-3 pt-4">
+              <Button onClick={save} disabled={saved}>{saved ? T.added : T.addAll}</Button>
+              <Button variant="secondary" onClick={regenerate} loading={gen.isPending}>
+                <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> {locked.length ? T.regenerateRest : T.regenerate}
               </Button>
-              <Button size="sm" onClick={save} disabled={saved}>{saved ? T.added : T.addAll}</Button>
-              {result.remaining_today != null ? <span className="ml-auto text-2xs text-subtle">{T.left(result.remaining_today)}</span> : null}
+              {result.remaining_today != null ? <span className="type-agate ml-auto">{T.left(result.remaining_today)}</span> : null}
             </div>
-          </Card>
+          </section>
         ) : (
-          <Card><EmptyState icon={WandSparkles} title={T.noneFit}
-                            description={result.too_few?.loosen?.length ? `Try to ${result.too_few.loosen.join(", or ")}.` : T.noneFitHint} /></Card>
+          <div className="border-t-[1.5px] border-line-strong py-4">
+            <p className="type-row">{T.noneFit}</p>
+            <p className="type-body mt-1 text-sm">{result.too_few?.loosen?.length ? `Try to ${result.too_few.loosen.join(", or ")}.` : T.noneFitHint}</p>
+          </div>
         )
       ) : (
-        <Card className="p-4"><p className="type-body">{T.intro}</p></Card>
+        <p className="type-body border-t-[1.5px] border-line-strong pt-4">{T.intro}</p>
       )}
-      <p className="px-1 text-2xs text-subtle">
+      <p className="type-agate">
         {T.footer} Gambling problem? Call or text {HELPLINE.name}.
       </p>
     </div>
