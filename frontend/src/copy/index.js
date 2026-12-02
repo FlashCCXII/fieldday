@@ -66,6 +66,12 @@ export const COPY = {
     signInToTrack: "Sign in to set a line and save this pick.",
     visibility: "Who can see your picks",
   },
+  games: {
+    offseason: "Offseason",
+    // "Back in March. The last results are below." (no date known: just the last results)
+    backIn: (month, hasResults) => [month ? `Back in ${month}.` : null, hasResults ? "The last results are below." : null]
+      .filter(Boolean).join(" "),
+  },
   home: {
     yourPicks: "Your picks",
     settledShowHere: "Settled picks show up here.",

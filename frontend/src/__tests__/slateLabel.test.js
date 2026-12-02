@@ -28,3 +28,17 @@ describe("slateLabel", () => {
     expect(slateLabel([], "epl", "soccer")).toBe(null);
   });
 });
+
+describe("offseason", () => {
+  it("names the month the season comes back", async () => {
+    const { seasonMonth } = await import("../utils/league.js");
+    expect(seasonMonth("2027-03-20")).toBe("March");
+    expect(seasonMonth(null)).toBe(null);
+  });
+  it("says when it's back and that the last results follow", async () => {
+    const { COPY } = await import("../copy/index.js");
+    expect(COPY.games.backIn("March", true)).toBe("Back in March. The last results are below.");
+    expect(COPY.games.backIn(null, true)).toBe("The last results are below.");
+    expect(COPY.games.backIn("May", false)).toBe("Back in May.");
+  });
+});

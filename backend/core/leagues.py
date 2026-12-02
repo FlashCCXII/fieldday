@@ -85,6 +85,14 @@ class League:
             return start <= today <= end
         return today >= start or today <= end        # wraps the new year
 
+    def season_starts(self, on: date) -> Optional[date]:
+        """The next season's first day, or None while one is on (the Games page's "Back in March")."""
+        if self.in_season(on):
+            return None
+        (sm, sd), _ = self.season
+        start = date(on.year, sm, sd)
+        return start if start > on else date(on.year + 1, sm, sd)
+
     @property
     def has_player_markets(self) -> bool:
         return "player" in self.markets

@@ -61,3 +61,10 @@ export function rememberLeague(league) {
     /* not remembering is fine */
   }
 }
+
+/** "March" from a season start date "2027-03-20" (league payload `season_starts`), or null. */
+export function seasonMonth(iso) {
+  const [y, m] = String(iso ?? "").split("-").map(Number);
+  if (!y || !m) return null;
+  return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long" });
+}

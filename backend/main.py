@@ -1105,6 +1105,7 @@ def list_leagues():
             "sport": lg.sport,
             "storage": lg.storage,
             "in_season": lg.in_season(today),
+            "season_starts": (lambda d: d.isoformat() if d else None)(lg.season_starts(today)),
             "markets": list(lg.markets),
         }
         for lg in leagues.live()

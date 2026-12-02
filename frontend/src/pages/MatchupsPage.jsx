@@ -16,6 +16,8 @@ import PageHeader from "../components/layout/PageHeader.jsx";
 import { useSchedule } from "../hooks/useSchedule.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { formatDay, slateLabel, isFarSlate, daysUntil, localDayKey } from "../utils/games.js";
+import { seasonMonth } from "../utils/league.js";
+import { COPY } from "../copy/index.js";
 
 export default function MatchupsPage({ league }) {
   const meta = useLeagueMeta(league);
@@ -37,12 +39,17 @@ export default function MatchupsPage({ league }) {
   // scheduled - say so rather than letting finished games look upcoming.
   const allFinal = (data?.length ?? 0) > 0 && data.every((m) => m.is_final);
 
+  // Out of season the backend still returns the last slate: label the page by the season, not
+  // by that slate's date ("Fri, Oct 23" over MLB in December).
+  const offseason = meta.in_season === false;
   const header = (
     <PageHeader
       overline={meta.short_name}
-      title={slateLabel(data, league, meta.sport) || "Games"}
+      title={offseason ? COPY.games.offseason : slateLabel(data, league, meta.sport) || "Games"}
       subtitle={
-        allFinal
+        offseason
+          ? COPY.games.backIn(seasonMonth(meta.season_starts), (data?.length ?? 0) > 0)
+          : allFinal
           ? "Nothing scheduled - here are the latest results."
           : isFarSlate(data)
             ? `Next games in ${daysUntil(data.find((g) => !g.is_final).game_date)} days.`
