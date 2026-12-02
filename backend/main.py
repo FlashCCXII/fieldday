@@ -208,13 +208,17 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+# The HTML shell names the current build's files, so it's checked every time (a deploy shows at once).
+SHELL_HEADERS = {"Cache-Control": "no-cache"}
+
+
 # --- Root ---
 @app.get("/")
 def read_root():
     # In the single-service deployment the built frontend is served here
     # instead; this JSON response is the API-only fallback for local dev.
     if FRONTEND_DIST and os.path.isfile(os.path.join(FRONTEND_DIST, "index.html")):
-        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
+        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"), headers=SHELL_HEADERS)
     return {"message": "Welcome to the Field Day Plays API"}
 
 # --- Health Check (used by Render, see DEPLOYMENT.md) ---
@@ -2728,10 +2732,23 @@ playbook_routes.register(app, get_db, get_current_user)
 # every API route above is checked before this catch-all. Anything left over is
 # either a real build asset or a client-side route like /history, which must
 # return index.html so a browser refresh doesn't 404.
+class _HashedAssets(StaticFiles):
+    """
+    Vite names every build file by a hash of its contents, so a file never changes under its
+    name: browsers and Cloudflare can keep it a year. Without a header of ours they got
+    Cloudflare's default 4 hours (Dec 2026), so returning visitors re-fetched the 215 KB bundle
+    and a cold edge cache gave a 5.7 s largest paint against 2.2 s warm.
+    """
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 if os.path.isdir(FRONTEND_DIST):
     assets_dir = os.path.join(FRONTEND_DIST, "assets")
     if os.path.isdir(assets_dir):
-        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+        app.mount("/assets", _HashedAssets(directory=assets_dir), name="assets")
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def serve_spa(full_path: str):
@@ -2739,7 +2756,7 @@ if os.path.isdir(FRONTEND_DIST):
         # Guard against path traversal via ../ in the URL.
         if candidate.startswith(FRONTEND_DIST) and os.path.isfile(candidate):
             return FileResponse(candidate)
-        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
+        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"), headers=SHELL_HEADERS)
 
     print(f"✅ Serving frontend from {FRONTEND_DIST}")
 else:
