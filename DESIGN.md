@@ -97,8 +97,8 @@ Two families, clearly different:
 
 | Token | Face | Phone | Desktop | Use |
 |---|---|---|---|---|
-| `type-title` | Archivo 900, width 125, -0.015em | 28/30 | 40/42 | Page title ("Today's sheet") |
-| `type-section` | Archivo 800, width 112 | 18/22 | 22/26 | Section head ("Top plays") |
+| `type-title` | Archivo 900, width 125, -0.015em | 28/30 | 40/42 | Page title ("Today's Sheet") |
+| `type-section` | Archivo 800, width 112 | 18/22 | 22/26 | Section head ("Top Plays") |
 | `type-row` | Archivo 700, width 90 | 15/20 | 16/22 | Player or game in a row |
 | `type-body` | Archivo 400, width 100 | 15/22 | 16/24 | Sentences, explanations |
 | `type-table` | Archivo 400, width 90 | 13/18 | 14/20 | Market and team under a name |
@@ -107,8 +107,15 @@ Two families, clearly different:
 | `type-stat` | Plex Mono 600 | 28/30 | 36/38 | The big number on a detail page |
 
 Rules:
-- **Sentence case everywhere.** No all-caps labels and no tracked-out caps
-  above headings.
+- **Feature names are proper nouns, in title case wherever they appear**,
+  mid-sentence too (Daniel, 2 Dec): Today's Sheet, Top Plays, Play of the Day,
+  Hot & Cold, Past Weeks, My Picks, Playbook, Pick Slip, Team Props, Game
+  Radar, Discover, Popular Picks, Top Pickers, Leaderboard.
+- **Page titles and section heads are title case** ("Top Plays in This Game",
+  "Waiting on News").
+- **Everything else is sentence case:** sentences, buttons ("Add to slip"),
+  filters, notes, statuses ("Waiting on news" as a player's status). No
+  all-caps labels and no tracked-out caps above headings.
 - **Headings get `text-wrap: balance`.** Running text stays under about 65
   characters.
 - **Number formats:**
@@ -178,7 +185,7 @@ right ("3 marked", "last 10 vs the line"), and the heavy rule under it.
   - the posted line's book;
   - any caution;
   - Add to slip.
-**Play of the day.** Its own card at the top of Home, the one boxed thing on
+**Play of the Day.** Its own card at the top of Home, the one boxed thing on
 the sheet (Daniel, 2 Dec: it should stand out, not hide in the list):
 - a 1.5px Ink border on Paper, 4 radius;
 - the player's name in highlighter (it is the day's top play);
@@ -186,7 +193,7 @@ the sheet (Daniel, 2 Dec: it should stand out, not hide in the list):
 - averaging, projected and whose line in agate;
 - Add to slip (or the result once settled, with its check or cross);
 - "How it's picked" opens the rules and the past record.
-It isn't repeated in the Top plays list.
+It isn't repeated in the Top Plays list.
 
 **Form line** (Hot & Cold). The player, his team, the market and line, and
 "9 of 10". Under it, 10 marks in mono, oldest first. A filled dot `●` is a
@@ -197,7 +204,7 @@ projection.
 
 **Game row.** "MEM @ DET", the time, the spread and the total in mono,
 right-aligned. Tapping opens the game page. On the game page, team props are a
-visible section ("Team props") next to the players, not a button.
+visible section ("Team Props") next to the players, not a button.
 
 **Tables wider than a phone.** The first column (player) is frozen, and the
 rest scroll sideways inside their own container. Never the page.
@@ -239,8 +246,8 @@ total chance is in `type-stat`.
   selected tab is Ink with a Rule Blue bar on top.
 - Desktop: the same five as text links in the masthead, which stays on
   screen as you scroll.
-- More: My picks, Top plays, Players, Teams, Discover (popular picks and the
-  leaderboard), Past weeks, About, Settings.
+- More: My Picks, Top Plays, Players, Teams, Discover (Popular Picks and the
+  Leaderboard), Past Weeks, About, Settings.
 - Icons are lucide at 1.75 stroke, always with a label.
 
 **Empty states and errors.** One plain sentence saying what's missing and what
@@ -249,15 +256,15 @@ went wrong and how to fix it. No illustrations.
 
 ## Pages
 
-- **Home, "Today's sheet":**
+- **Home, "Today's Sheet":**
   - the masthead;
   - sport tabs;
-  - Play of the day, its own card;
-  - Top plays (the marked rows: 8, then "See all");
+  - Play of the Day, its own card;
+  - Top Plays (the marked rows: 8, then "See all");
   - Form (the top Hot & Cold lines);
   - today's Games;
   - Your picks, for signed-in users only, after the games.
-- **Top plays:** every featured pick, with filters, under a head per game
+- **Top Plays:** every featured pick, with filters, under a head per game
   day (posted lines first within a day). Every row is a top play, so every
   row is marked: the yellow means the same thing on every page. The list is
   held to a readable width (about 768px) on desktop.
@@ -265,9 +272,9 @@ went wrong and how to fix it. No illustrations.
   only), with the round in each league's own word ("Week 13", "Matchweek
   15", "Matchday 6"). Out of season: "Offseason" and when it's back.
 - **Game page:** the score line (both teams, records, the time, the posted
-  spread and total), then this game's top plays and the team props (side by
+  spread and total), then this game's Top Plays and Team Props (side by
   side on desktop), then both rosters.
-  - Team props is a table: each team's points, the winner, the margin and the
+  - Team Props is a table: each team's points, the winner, the margin and the
     total, ours next to the posted line. A row opens the team view (chances,
     every team market, Add to slip).
   - Roster rows: position in agate, the name, any injury status in pen.
@@ -276,7 +283,7 @@ went wrong and how to fix it. No illustrations.
 - **Players:** "Tonight's players", search first, each with his best row.
   Alphabetical rosters move into the team pages.
 - **Discover:** popular picks and the leaderboard.
-- **Past weeks:** the track record as a results sheet, with every number
+- **Past Weeks:** the track record as a results sheet, with every number
   carrying its sample size.
 
 ## Accessibility
@@ -313,5 +320,5 @@ went wrong and how to fix it. No illustrations.
   `--fd-highlight`, `--fd-hot`, `--fd-cold` and the deep pens for the
   highlighter, and retire `brand-bright` and `blush` as their uses are
   replaced. `over` and `under` stay as names, now on the pens.
-- **Order:** Home and the play row first, then Top plays, Games and the game
+- **Order:** Home and the play row first, then Top Plays, Games and the game
   page, Hot & Cold, Playbook, then the rest.

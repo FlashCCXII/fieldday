@@ -23,7 +23,7 @@ import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { useUserSettings } from "../hooks/useUserSettings.js";
 import { SidePill } from "../components/picks/StatStrip.jsx";
 import { marketLabel } from "../design/icons.js";
-import { GLOSSARY } from "../copy/index.js";
+import { COPY, GLOSSARY } from "../copy/index.js";
 import { cn } from "../utils/cn.js";
 
 // Sports with player projections (backend history/routes.py SUPPORTED).
@@ -170,12 +170,12 @@ export default function PastWeeksPage({ league }) {
     ...g, shown: showAll ? g.players : g.players.filter((p) => p.top),
   })).filter((g) => g.shown.length), [data.data, showAll]);
 
-  const header = <PageHeader overline={meta.short_name} title="Past weeks"
+  const header = <PageHeader overline={meta.short_name} title={COPY.nav.pastWeeks}
                              subtitle="What we expected before each game, next to what happened." />;
 
   if (!SUPPORTED.includes(league)) {
     return (<div>{header}<Card><EmptyState icon={History} title="Player sports only"
-              description="Past weeks covers the sports with player projections - NFL, NBA, WNBA, MLB and NHL." /></Card></div>);
+              description="Past Weeks covers the sports with player projections - NFL, NBA, WNBA, MLB and NHL." /></Card></div>);
   }
   if (weeks.isLoading) return <div>{header}<div className="skeleton h-64 rounded-card" /></div>;
   if (!list.length) {

@@ -16,7 +16,7 @@ import { cn } from "../utils/cn.js";
 import { chipClass } from "../components/filters/chip.js";
 import { COPY } from "../copy/index.js";
 
-const TABS = [["popular", "Popular picks"], ["users", COPY.discover.users]];
+const TABS = [["popular", "Popular Picks"], ["users", COPY.discover.users]];
 
 function Chips({ value, onChange, options, label }) {
   return (

@@ -127,7 +127,7 @@ function Swatch({ name, use, tick }) {
 // --- Type ---------------------------------------------------------------------
 const TYPE_ROLES = [
   ["type-title", "Hero", "Barlow Condensed 700, uppercase", "Sunday slate"],
-  ["type-section", "Section", "Barlow Condensed 700, uppercase", "Top picks"],
+  ["type-section", "Section", "Barlow Condensed 700, uppercase", "Top Plays"],
   ["type-stat-xl", "Stat XL", "Barlow Condensed 700, tabular", "274.5"],
   ["type-stat-lg", "Stat L", "Barlow Condensed 700, tabular", "68%"],
   ["type-stat-md", "Stat M", "Barlow Condensed 700, tabular", "5.5"],

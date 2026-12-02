@@ -14,8 +14,8 @@ export default function AboutPage() {
         <p>Field Day projects player and team stats for the NFL, NBA, NHL, MLB, college football and soccer, prices
           any line you give it, and keeps track of your picks - settling them automatically from the box scores.</p>
         <p>Every projection comes from each player's recent games, adjusted for the opponent, home and away, injuries
-          and his role. Past weeks shows how those projections did against what actually happened.</p>
-        <p>Chances are our best guess, not a promise. Trends, popular picks and other people's records show the
+          and his role. Past Weeks shows how those projections did against what actually happened.</p>
+        <p>Chances are our best guess, not a promise. Hot & Cold, Popular Picks and other people's records show the
           past. They don't predict the future. Bet responsibly. If gambling stops being fun, stop.</p>
         <p><Link to="/past-weeks" className="font-semibold text-accent-text hover:underline">See how accurate we've been</Link></p>
       </Card>

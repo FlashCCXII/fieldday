@@ -21,7 +21,7 @@ export default function ResponsibleGamingPage() {
       <Section title="Projections aren't promises">
         <p>
           {SITE} gives probabilities, not certainties. A 65% pick loses about one time in three, and losing streaks are
-          normal even when the numbers are right. Our <Link to="/past-weeks" className="font-semibold text-accent-text hover:underline">Past weeks</Link> page shows how our
+          normal even when the numbers are right. Our <Link to="/past-weeks" className="font-semibold text-accent-text hover:underline">Past Weeks</Link> page shows how our
           projections actually did, misses included.
         </p>
       </Section>

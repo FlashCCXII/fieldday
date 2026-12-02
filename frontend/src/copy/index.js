@@ -14,30 +14,30 @@ export const COPY = {
     today: "Today",
     games: "Games",
     hotCold: "Hot & Cold",
-    topPlays: "Top plays",
+    topPlays: "Top Plays",
     more: "More",
     home: "Home",
     players: "Players",
     teams: "Teams",
-    myPicks: "My picks",
+    myPicks: "My Picks",
     playbook: "Playbook",
     discover: "Discover",
-    pastWeeks: "Past weeks",
+    pastWeeks: "Past Weeks",
     leaderboard: "Leaderboard",
     profile: "Profile",
     settings: "Settings",
     about: "About",
   },
   slip: {
-    title: "Pick slip",
-    open: (n) => `Open pick slip (${n} ${n === 1 ? "pick" : "picks"})`,
-    collapse: "Collapse pick slip",
-    collapsed: "Pick slip (collapsed)",
+    title: "Pick Slip",
+    open: (n) => `Open Pick Slip (${n} ${n === 1 ? "pick" : "picks"})`,
+    collapse: "Collapse Pick Slip",
+    collapsed: "Pick Slip (collapsed)",
     signIn: "Sign in to save these picks.",
     save: "Save picks",
     saved: (n) => `Saved ${n} ${n === 1 ? "pick" : "picks"}.`,
     saveFailed: "Couldn't save these picks.",
-    viewMine: "View my picks",
+    viewMine: "View My Picks",
     customLine: "custom line",
     customLineHint: (posted) => `Posted line ${posted}. Tap to use it.`,
   },
@@ -64,7 +64,7 @@ export const COPY = {
     compare: ({ n, avg, hit }) => `${n} settled picks. Our average chance: ${avg}%. Hit: ${hit}%.`,
     compareWhy: "A 60% pick still misses about 4 in 10. This only means something over many picks.",
     ourChanceThen: (p) => `Our chance then: ${p}%`,
-    viewMine: "View my picks",
+    viewMine: "View My Picks",
     lost: "this pick lost",
     trackedNoGame: "Pick saved. Set the result yourself once it's played.",
     trackFailed: "Couldn't save this pick.",
@@ -79,13 +79,13 @@ export const COPY = {
     count: (n) => `${n} ${n === 1 ? "game" : "games"}`,
   },
   home: {
-    yourPicks: "Your picks",
+    yourPicks: "Your Picks",
     settledShowHere: "Settled picks show up here.",
     trackYourPicks: "Save your picks",
-    hotUsers: "Hot pickers",
+    hotUsers: "Hot Pickers",
   },
   discover: {
-    users: "Top pickers",
+    users: "Top Pickers",
     usersSignIn: "Sign in to see other people's picks",
     usersNone: "No qualifying pickers yet",
   },
@@ -161,7 +161,7 @@ export const COPY = {
   // Injury news (item 27d).
   availability: {
     waiting: "Waiting on news",
-    sectionTitle: "Waiting on news",
+    sectionTitle: "Waiting on News",
     sectionHint: "Strong picks on hold. We'll know soon if these players are in.",
     potdWaiting: "His status isn't settled yet. Waiting on news.",
     potdOut: "He's been ruled out. If he doesn't play, this pick won't count.",
@@ -183,8 +183,8 @@ export const COPY = {
   },
   // The Sheet (DESIGN.md): Home and the parts every page shares.
   sheet: {
-    title: "Today's sheet",
-    topPlays: "Top plays",
+    title: "Today's Sheet",
+    topPlays: "Top Plays",
     marked: (n) => `${n} marked`,
     seeAll: (n) => `See all ${n}`,
     seeAllPlain: "See all",
@@ -193,7 +193,7 @@ export const COPY = {
     games: "Games",
     nextGames: "Next 7 days",
     noGames: "No games in the next 7 days.",
-    noPlays: "No top plays right now. They show up once lines are posted.",
+    noPlays: "No Top Plays right now. They show up once lines are posted.",
     loadFailed: "We couldn't load this. Try again in a minute.",
     allForm: "All of Hot & Cold",
     columns: { projected: "Projected", chance: "Chance" },
@@ -220,7 +220,7 @@ export const COPY = {
   // The Games page (pages/MatchupsPage.jsx).
   gamesPage: {
     title: "Games",
-    pastWeeks: "Past weeks",
+    pastWeeks: "Past Weeks",
     findPlayer: "Find any player",
     allFinal: "Nothing scheduled. Here are the latest results.",
     nextIn: (n) => `Next games in ${n} days.`,
@@ -233,9 +233,9 @@ export const COPY = {
   // One game (pages/MatchupPage.jsx).
   game: {
     back: "Back",
-    topPlays: "Top plays in this game",
+    topPlays: "Top Plays in This Game",
     seeAll: (n) => `See all ${n}`,
-    teamProps: "Team props",
+    teamProps: "Team Props",
     teamNote: "Ours next to the posted line",
     teamHint: "Tap a row for the chances and to add it to your slip.",
     cols: { projected: "Projected", line: "Posted" },
@@ -261,7 +261,7 @@ export const COPY = {
   radar: { none: "No lines posted yet. Check back once spreads and totals are out." },
   // The Top plays page (pages/TopPicksPage.jsx).
   topPlays: {
-    title: "Top plays",
+    title: "Top Plays",
     subtitle: "Every pick the model features. Tap one to see why.",
     allSports: "All sports",
     source: "Posted lines where an app has one. Otherwise the player's recent form.",
@@ -287,7 +287,7 @@ export const COPY = {
   },
   // Play of the Day (hub/play_of_day.py): one featured pick a day, by a fixed rule.
   potd: {
-    title: "Play of the day",
+    title: "Play of the Day",
     how: "How it's picked",
     rules: [
       "One pick a day, chosen by a fixed rule.",
