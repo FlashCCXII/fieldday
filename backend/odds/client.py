@@ -8,11 +8,16 @@ Every response carries x-requests-remaining / -used / -last; the client keeps
 the latest so the fetcher can stop before the monthly quota runs out.
 """
 import os
+import time
 from typing import List, Optional
 
 import requests
 
 BASE_URL = "https://api.the-odds-api.com"
+# Seconds before the 2nd and 3rd tries. Only a connection error, a timeout or a 5xx is retried:
+# a run used to lose that league's lines until the next one (Dec 2026 audit). A 429 isn't retried -
+# it's the monthly quota running out, which a retry can't fix.
+RETRY_WAITS = (2, 5)
 
 
 class BudgetExhausted(RuntimeError):
@@ -29,10 +34,22 @@ class OddsClient:
         self.remaining: Optional[int] = None
         self.used: Optional[int] = None
         self.spent_this_run = 0
+        self.sleep = time.sleep
 
     def _get(self, path: str, **params):
         params["apiKey"] = self.key
-        r = self.session.get(BASE_URL + path, params=params, timeout=self.timeout)
+        for wait in (*RETRY_WAITS, None):
+            try:
+                r = self.session.get(BASE_URL + path, params=params, timeout=self.timeout)
+            except (requests.ConnectionError, requests.Timeout):
+                if wait is None:
+                    raise
+                self.sleep(wait)
+                continue
+            if r.status_code >= 500 and wait is not None:
+                self.sleep(wait)
+                continue
+            break
         h = getattr(r, "headers", {}) or {}
         for attr, header in (("remaining", "x-requests-remaining"), ("used", "x-requests-used")):
             if h.get(header) is not None:
