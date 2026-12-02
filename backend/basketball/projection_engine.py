@@ -229,6 +229,10 @@ def _team_abbreviations(db: Session):
     return dict(db.query(Team.id, Team.abbreviation).all())
 
 
+# Memoised per session (core/request_cache.py): Top Picks projects ~11 markets
+# per player, and composites re-project their parts, so these two reads ran
+# ~2,450 times each for one NBA slate (5,283 queries, 18 s cold in production).
+@session_memo
 def _fetch_recent(db: Session, player_id: int, limit: int, as_of=None):
     # contains_eager: the rows' games are read for the per-game list in the
     # response; without it that's one lazy SELECT per game.
@@ -243,6 +247,7 @@ def _fetch_recent(db: Session, player_id: int, limit: int, as_of=None):
     return q.order_by(desc(Game.game_date)).limit(limit).all()
 
 
+@session_memo
 def _fetch_vs_opponent(db: Session, player_id: int, opponent_team_id: int, limit: int, as_of=None):
     q = (
         db.query(PlayerGameStats)
