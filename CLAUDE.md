@@ -105,9 +105,21 @@ GitHub: FlashCCXII/fieldday (private).
   fb928e0 went live 1 Dec 23:59 UTC with everything before it. Commits
   8c651ed and 4bf97a5 passed Tests but never got a deploy of their own; if a
   green commit doesn't deploy again, check Render's events for it.
-- Data refresh → cfb (full) once more (2026 weeks 7-13 were missing on 1 Dec;
-  2023-2025 are complete), and → epl (full) until the soccer backfill
-  finishes. Then Data snapshot, for the line-pull test.
+- Push b3dcdbd (props ladder + projection speed).
+- Data refresh → epl (full) until the soccer backfill finishes. Then Data
+  snapshot, for the line-pull test. (CFB is complete: 2023-2026, all 13
+  weeks of 2026, current teams set; 1,968 players whose last game was before
+  2026 still have a team, on a 2026 roster or an FCS team.)
+
+**Generic props speed + ladder (1 Dec, b3dcdbd)**
+- The ladder (props.ladder) is centred on the projection, up to 241 rungs.
+  It used to start at mean - 3 sd and stop at 40 rungs, so yardage markets
+  showed a fair line far below the projection (Arch Manning 78.5 vs 191).
+- League averages and opponent tables are built once for every market and
+  shared across requests for an hour (props._shared; clear_caches() for
+  tests that change data mid-run). Same numbers, checked old vs new.
+- Daniel hit the rate limit (429) while testing lines: every off-ladder line
+  was a request. Watch for it again now that lines price from the ladder.
 
 **CFB refresh history (1 Dec)**
 - Two full runs hit the 90-minute limit. Cause: ORM rows expired at every
