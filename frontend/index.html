@@ -14,8 +14,8 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#0E0B0D" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#131418" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F6F6F3" media="(prefers-color-scheme: light)" />
     <meta property="og:title" content="Field Day Plays" />
     <meta property="og:description" content="Prop projections, probabilities and pick tracking across every major sport." />
     <meta property="og:url" content="https://www.fielddayplays.com/" />
@@ -42,12 +42,13 @@
          the free tier a cold start can take ~30s, so this is often the first
          thing anyone sees. */
       .fd-boot { min-height: 100vh; display: flex; flex-direction: column; align-items: center;
-                 justify-content: center; gap: 16px; background: #fff; }
-      .dark .fd-boot { background: #0E0B0D; }
+                 justify-content: center; gap: 16px; background: #F6F6F3; color: #14161A; }
+      .dark .fd-boot { background: #131418; color: #ECEBE6; }
       .fd-boot svg { animation: fd-pulse 1.6s ease-in-out infinite; }
-      .fd-boot p { margin: 0; font: italic 700 22px/1 "Barlow Condensed", "Arial Narrow", sans-serif;
-                   letter-spacing: .03em; text-transform: uppercase; color: #1D1519; }
-      .dark .fd-boot p { color: #FBF4F7; }
+      .fd-boot p { margin: 0; font: 900 20px/1 "Archivo Variable", Archivo, system-ui, sans-serif;
+                   font-stretch: 125%; letter-spacing: -.01em; }
+      .fd-boot .fd-paper { fill: #F6F6F3; }
+      .dark .fd-boot .fd-paper { fill: #131418; }
       @keyframes fd-pulse { 50% { opacity: .55; } }
       @media (prefers-reduced-motion: reduce) { .fd-boot svg { animation: none; } }
     </style>
@@ -56,10 +57,11 @@
     <div id="root">
       <div class="fd-boot" role="status" aria-label="Loading Field Day">
         <svg width="56" height="56" viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="8" fill="#FF3D8B" />
-          <rect x="7" y="6" width="3.2" height="20.5" rx="1.6" fill="#FFFFFF" />
-          <path d="M11 6.2 26 10.2 11 14.2Z" fill="#FFFFFF" />
-          <path d="M11 16.2 20.5 18.7 11 21.2Z" fill="#FFE3EE" />
+          <!-- The Ink mark (components/brand/Logo.jsx): the tile is the text colour, the pennants the page. -->
+          <rect width="32" height="32" rx="4" fill="currentColor" />
+          <rect x="7" y="6" width="3.2" height="20.5" rx="0.8" class="fd-paper" />
+          <path d="M11 6.2 26 10.2 11 14.2Z" class="fd-paper" />
+          <path d="M11 16.2 20.5 18.7 11 21.2Z" class="fd-paper" />
         </svg>
         <p>Field Day</p>
       </div>
