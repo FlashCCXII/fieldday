@@ -296,6 +296,26 @@ export const COPY = {
     allPositions: "All positions",
     injury: "Injury status",
   },
+  // Teams (pages/TeamsPage.jsx).
+  teams: {
+    title: "Teams",
+    subtitle: "Schedules, results, rosters and how each defence plays.",
+    none: "No teams yet",
+    noneHint: "This league's data hasn't loaded.",
+    loadFailed: "We couldn't load this team.",
+    nextGame: "Next game",
+    defence: "Defence by Position",
+    schedule: "Schedule and Results",
+    roster: "Roster",
+  },
+  // One player (pages/PlayerPage.jsx).
+  player: {
+    vsLine: (n) => `Against the Line, Last ${n}`,
+    everyMarket: "Every market in this game",
+    noTeam: "No current team",
+    noGame: "No upcoming game on the schedule.",
+    loadFailed: "We couldn't load this player.",
+  },
   // One game (pages/MatchupPage.jsx).
   game: {
     back: "Back",

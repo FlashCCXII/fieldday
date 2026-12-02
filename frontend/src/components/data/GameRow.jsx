@@ -15,12 +15,12 @@ import { sheetTime } from "../../utils/sheet.js";
 import { cn } from "../../utils/cn.js";
 import { COPY } from "../../copy/index.js";
 
-function Side({ brand, abbr, name, score, final, won }) {
+function Side({ brand, abbr, name, score, final, won, compact }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       {abbr || brand?.abbr ? <TeamBadge brand={brand} abbr={abbr} size="sm" /> : null}
       {/* The badge is the abbreviation, so a phone shows the name only when there's no badge. */}
-      <span className={cn("truncate", abbr || brand?.abbr ? "hidden md:inline" : null,
+      <span className={cn("truncate", abbr || brand?.abbr ? (compact ? "hidden" : "hidden md:inline") : null,
                           final && !won ? "font-medium text-muted" : null)}>
         {name || abbr}
       </span>
@@ -29,7 +29,8 @@ function Side({ brand, abbr, name, score, final, won }) {
   );
 }
 
-export default function GameRow({ game, league, className, now, withDay = true }) {
+// `compact`: badges only at every width, for narrow columns (a team page's schedule).
+export default function GameRow({ game, league, className, now, withDay = true, compact = false }) {
   const final = game.is_final;
   const status = gameStatus(game, now);
   const when = final ? COPY.sheet.final
@@ -44,10 +45,10 @@ export default function GameRow({ game, league, className, now, withDay = true }
     >
       <span className="type-row flex min-w-0 items-center gap-1.5">
         <Side brand={game.away_brand} abbr={game.away_team_abbr} name={game.away_team_name} score={game.away_score}
-              final={final} won={final && game.away_score > game.home_score} />
+              final={final} won={final && game.away_score > game.home_score} compact={compact} />
         <span className="shrink-0 font-normal text-subtle">@</span>
         <Side brand={game.home_brand} abbr={game.home_team_abbr} name={game.home_team_name} score={game.home_score}
-              final={final} won={final && game.home_score > game.away_score} />
+              final={final} won={final && game.home_score > game.away_score} compact={compact} />
       </span>
       <span className="grid shrink-0 grid-cols-[4.75rem_4.5rem_2.75rem] gap-x-2 text-right font-mono text-xs tnum text-muted sm:text-[0.8125rem]">
         <span className={cn("truncate", status === "live" && !final && "font-semibold text-accent-text")}>{when}</span>
