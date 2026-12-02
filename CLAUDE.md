@@ -98,9 +98,24 @@ GitHub: FlashCCXII/fieldday (private).
 - After building: say what changed and what he needs to do (push, which workflow
   to run), briefly.
 
-## Open threads (keep this current; last updated 2 Dec 2026)
+## Open threads (keep this current; last updated 2 Dec 2026, evening)
 
 **Waiting on Daniel**
+- **Audit Phase 2 is committed** (f9a265e..804947d, 23 commits, ranked list in
+  the Phase 1 report). Phase 3 (design directions, no code) waits for his go-ahead.
+  Redesign items left for Phase 4: navigation (Top Picks and Games aren't in
+  it), Home order (picks below 16 games), the footer layout shift, Players
+  page, Hot & Cold as its own tab, leaderboard into Discover, team props
+  visibility, freshness display (GET /status, X-Computed-At), a11y nits.
+- **cron-job.org results jobs** (America/Chicago, same token as the odds
+  jobs): POST weekly-refresh.yml dispatches {"ref":"main","inputs":{"target":
+  "results"}} at 16:30, 21:45, 23:45, 01:45, 04:30 daily, plus Sundays 15:45
+  and 19:30. Until then, results land only with the 09:00 UTC run.
+- **Archive prune** (history.archive prune): dry-run first via the Projection
+  snapshots workflow action "prune", then "prune-apply" ONLY with Daniel's OK.
+  159,597 of 326,123 rows (~100 MB) on 2 Dec. No disk autoscaling (his call).
+- **Render skipped deploys** of green commits twice (942d362/6bffe9e, and
+  8c651ed/4bf97a5 before). Deploy by hand when a green commit doesn't go live.
 - Render auto-deploys after CI checks pass (autoDeployTrigger checksPass).
   fb928e0 went live 1 Dec 23:59 UTC with everything before it. Commits
   8c651ed and 4bf97a5 passed Tests but never got a deploy of their own; if a
