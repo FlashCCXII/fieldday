@@ -112,10 +112,13 @@ GitHub: FlashCCXII/fieldday (private).
   fonts but its old layout until its stage. Daniel's notes on Home (done,
   e09493e): Play of the Day is its own card at the top; Over/Under written out
   (never o4.5); the "Ours" column is "Expected"; logo is Ink (icons regenerated).
-  Waiting on Daniel: a look at the revised Home. Then: Top plays, Games and the game page (team props visible),
-  Hot & Cold board, Playbook, Players ("Tonight's players"), Discover with the
-  leaderboard, Past weeks, the rest. Open question for the Top plays page:
-  everything there is a featured pick, so decide what gets the highlighter.
+  Also from Daniel: no late-results note on Home; "Projected", not "Expected".
+  Stage 2 done (3778fdd): Top plays (every row marked: each is a top play),
+  Games, the game page (score line, top plays, Team props table out on the
+  page, rosters). Review: https://claude.ai/artifact/7qEMQj51uWiiVWzUAGKxW7
+  Next (stage 3): the projection view (PlayerProjectionPanel: still upper-case
+  labels and rounded tiles), then Hot & Cold board, Playbook, Players
+  ("Tonight's players"), Discover with the leaderboard, Past weeks, the rest.
   Preview with live data: a scratch Vite config proxying GETs to
   the public site (VITE_API_URL=/prodapi), screenshots over the DevTools protocol
   (headless Chrome won't lay out narrower than ~500px from the command line).
