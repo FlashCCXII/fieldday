@@ -903,3 +903,48 @@ of its data exists).**
   results, and is about what an MDE of 5 needs (7.2 at 282).
 - Rule: if the upper 95% bound of Δ is at most 5, soccer stays. Otherwise it
   comes out of Top Picks. There's no extension and no second run.
+
+## Extra CFB and soccer markets in Top Picks (pre-registered 2 Dec 2026, before any run)
+
+**Why.** These markets are tracked (player pages and the projection
+archive) but not in Top Picks. Daniel asked which could go in. This check
+decides each market separately.
+
+**Markets (seven decisions).**
+- CFB passer: PASS_ATTEMPTS, PASS_COMPLETIONS, PASSING_TDS.
+- CFB rusher: RUSHING_ATTEMPTS, RUSH_REC_YARDS.
+- Soccer, midfielders and defenders pooled: PASSES, TACKLES.
+
+**What is replayed.** The same replay as the 2 Dec calibration check, with
+the live line rule as of commit 43e1104: no posted line means the .5 line
+nearest the last-10 average (`top_picks.stand_in_line`), so there are no
+pushes. The NHL benchmark (its live markets) is replayed with the same rule.
+
+**Data.**
+- The stats snapshot exported 2026-12-02 01:31 UTC. None of these seven
+  markets has been analysed on it. The 2 Dec check used the same games for
+  other markets. This is a different question, not a re-run.
+- Up to 3,000 primary player-games (seed 0) from the groups above only:
+  CFB passers and rushers from 2024-08-01, and soccer midfielders and
+  defenders. NHL as before (3,000, from 2025-10-01).
+
+**Metric and rule, per market.**
+- Overconfidence = mean claimed probability minus hit rate, in points.
+  Δ = the market's overconfidence minus NHL's.
+- 5,000 resamples of team-games, independent per market and for NHL.
+- Seven decisions, so the bound is Bonferroni-adjusted: the one-sided
+  99.64th percentile of Δ (1 − 0.025/7).
+- **On** if that bound is at most 5 points. **Off** otherwise, reported as
+  underpowered if the MDE (2.8 × SE) is above 5.
+
+**What each outcome leads to.**
+- **Passes:** the market goes into `GAMELINES_PICK_MARKETS` for its group.
+  Soccer PASSES and TACKLES go in for midfielders and defenders.
+- **Fails or underpowered:** it stays off Top Picks and stays tracked. An
+  underpowered soccer market is re-checked with soccer's fresh check (games
+  after 2026-12-02 01:31 UTC, same rule). An underpowered CFB market is
+  re-checked on the 2027 season.
+
+**Reported too (secondary, no decision):** the live pick markets (CFB 4,
+soccer 3, NHL 3) under the .5 line rule, next to the 2 Dec numbers. This
+shows how the line fix moved calibration.

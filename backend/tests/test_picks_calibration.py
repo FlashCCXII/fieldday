@@ -88,6 +88,29 @@ small = pc.evaluate({"cfb": few, "nhl": nhl})
 check("a handful of games: underpowered, not 'worse'", pc.decision(small["cfb"]), "off: underpowered")
 check("report renders", "| cfb |" in pc.report(res), True)
 
+# --- the extra-markets check: one decision per market, Bonferroni over seven -----------------------------
+check("seven extra markets, each in the engine",
+      (len({(g, m) for g, groups in pc.EXTRA_MARKETS.items() for ms in groups.values() for m in ms}),
+       all(props.market("cfb" if g == "cfb" else "epl", m) for g, groups in pc.EXTRA_MARKETS.items()
+           for ms in groups.values() for m in ms)), (pc.EXTRA_DECISIONS, True))
+
+
+def market_rows(market, n_games, claimed, hit_rate):
+    return [dict(r, market=market) for r in rows_for("cfb", n_games, claimed, hit_rate)]
+
+
+ex = pc.evaluate_extra({"cfb": market_rows("PASS_ATTEMPTS", 500, 60, 58) + market_rows("PASSING_TDS", 500, 60, 40)
+                        + [dict(r, market="RUSHING_ATTEMPTS") for r in few]}, nhl)
+dec = {r["market"]: r for r in ex}
+check("as good as NHL: on", dec["PASS_ATTEMPTS"]["bound"] <= pc.MARGIN, True)
+check("much worse: off, and powered", (dec["PASSING_TDS"]["bound"] > pc.MARGIN, dec["PASSING_TDS"]["mde"] <= pc.MARGIN),
+      (True, True))
+check("a handful of games: underpowered", dec["RUSHING_ATTEMPTS"]["mde"] > pc.MARGIN, True)
+txt = pc.report_extra(ex, nhl)
+check("the extra report names each decision",
+      ("ON: goes into Top Picks" in txt, "off: more overconfident than NHL" in txt, "off: underpowered" in txt),
+      (True, True, True))
+
 # --- what the 2 Dec 2026 run decided (docs/ABSENCE-ANALYSIS-PLAN.md) ----------------------------------------
 sys.modules.setdefault("nfl_data_py", __import__("types").ModuleType("nfl_data_py"))
 import main  # noqa: E402

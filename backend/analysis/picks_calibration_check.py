@@ -37,6 +37,13 @@ PICK_MARKETS = {"cfb": {"passer": ("PASSING_YARDS",), "rusher": ("RUSHING_YARDS"
                         "receiver": ("RECEIVING_YARDS", "RECEPTIONS")},
                 "soccer": {"forward": SHOTS, "midfielder": SHOTS, "defender": SHOTS, "keeper": ("SAVES",)},
                 "nhl": {"skater": ("SHOTS_ON_GOAL", "POINTS"), "goalie": ("SAVES",)}}    # main.GAMELINES_PICK_MARKETS
+# The extra-markets check (pre-registered 2 Dec 2026, after the first): seven decisions, one per market.
+PASSING = ("PASSES", "TACKLES")
+EXTRA_MARKETS = {"cfb": {"passer": ("PASS_ATTEMPTS", "PASS_COMPLETIONS", "PASSING_TDS"),
+                         "rusher": ("RUSHING_ATTEMPTS", "RUSH_REC_YARDS")},
+                 "soccer": {"midfielder": PASSING, "defender": PASSING}}
+EXTRA_DECISIONS = 7
+BOOT_EXTRA = 5000
 SINCE = {"cfb": date(2024, 8, 1), "soccer": None, "nhl": date(2025, 10, 1)}
 N_SAMPLE = 3000
 BOOT = 2000
@@ -47,7 +54,7 @@ MAX_PROBABILITY = 85         # TOP_PICK_MAX_PROBABILITY
 BINS = ((52, 59), (60, 64), (65, 69), (70, 74), (75, 79), (80, 85))
 
 
-def sample(db, group, n=N_SAMPLE, seed=0):
+def sample(db, group, n=N_SAMPLE, seed=0, markets=None):
     """Primary player-games, as the live roster ranks them, from the club's last 10 games before each one."""
     from gamelines import props
     from gamelines.models import LeagueGame as G, LeaguePlayer as P, LeaguePlayerGameStat as S, LeagueTeam
@@ -65,7 +72,7 @@ def sample(db, group, n=N_SAMPLE, seed=0):
         in_game[(c, r.game_id)].append(r)
         games_of[c][r.game_id] = (r.game_date, r.season)
     limits = props.PRIMARY[leagues[0]]
-    wanted = PICK_MARKETS[group]
+    wanted = markets or PICK_MARKETS[group]
     since = SINCE[group]
     ok = []
     for c, gm in games_of.items():
@@ -128,13 +135,13 @@ def replay_pick(spec, p):
     return direction, prob, line
 
 
-def collect(db, group, picked, log=print):
+def collect(db, group, picked, log=print, markets=None):
     from gamelines import props
     from gamelines.models import LeaguePlayerGameStat as S
     out, zero_filled = [], 0
     for i, (sid, pid, tid, league, g, gid, gdate, opp, pos) in enumerate(picked):
         stats = db.query(S.stats).filter(S.id == sid).scalar() or {}
-        for mkey in PICK_MARKETS[group][g]:
+        for mkey in (markets or PICK_MARKETS[group])[g]:
             spec = props.market(league, mkey)
             p = props.project(db, league, pid, mkey, opp, as_of=date.fromisoformat(gdate), context=False)
             if p is None or p["games"] < 5:
@@ -229,6 +236,41 @@ def evaluate(groups: dict) -> dict:
     return res
 
 
+def evaluate_extra(extra: dict, nhl_rows: list) -> list:
+    """{group: rows} for the extra markets -> one result per (group, market), Δ vs NHL with a Bonferroni bound."""
+    q = 1 - 0.025 / EXTRA_DECISIONS
+    nhl, _ = draws(nhl_rows, boot=BOOT_EXTRA)
+    nhl_over = overconfidence(nhl_rows)
+    out = []
+    for grp, rows in extra.items():
+        for m in sorted({r["market"] for r in rows}):
+            mr = [r for r in rows if r["market"] == m]
+            d, k = draws(mr, boot=BOOT_EXTRA)
+            delta = sorted(a - b for a, b in zip(d, nhl))
+            mean = sum(delta) / len(delta)
+            se = (sum((x - mean) ** 2 for x in delta) / (len(delta) - 1)) ** 0.5
+            out.append({"group": grp, "market": m, "n": len(mr), "clusters": k,
+                        "claimed": sum(r["prob"] for r in mr) / len(mr), "hit": 100.0 * sum(r["hit"] for r in mr) / len(mr),
+                        "overconf": overconfidence(mr), "delta": overconfidence(mr) - nhl_over,
+                        "bound": delta[min(len(delta) - 1, int(q * (len(delta) - 1)))], "mde": 2.8 * se,
+                        "over_share": sum(r["direction"] == "OVER" for r in mr) / len(mr)})
+    return out
+
+
+def report_extra(results: list, nhl_rows: list) -> str:
+    L = ["## Extra CFB and soccer markets in Top Picks (docs/ABSENCE-ANALYSIS-PLAN.md)", "",
+         f"NHL benchmark: {len(nhl_rows):,} picks, overconfidence {overconfidence(nhl_rows):+.1f}", "",
+         "| market | picks | team-games | claimed | hit rate | overconfidence | Δ vs NHL | bound (99.64%) | MDE | overs | decision |",
+         "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in results:
+        dec = ("ON: goes into Top Picks" if r["bound"] <= MARGIN
+               else ("off: underpowered" if r["mde"] > MARGIN else "off: more overconfident than NHL"))
+        L.append(f"| {r['group']} {r['market']} | {r['n']:,} | {r['clusters']:,} | {r['claimed']:.1f}% | {r['hit']:.1f}% | "
+                 f"{r['overconf']:+.1f} | {r['delta']:+.1f} | {r['bound']:+.1f} | {r['mde']:.1f} | "
+                 f"{r['over_share']:.0%} | {dec} |")
+    return "\n".join(L) + "\n"
+
+
 def decision(r) -> str:
     if not r.get("n") or "delta" not in r:
         return "no data"
@@ -276,15 +318,19 @@ def main(argv=None):
     ap.add_argument("--report", nargs="*")
     ap.add_argument("--part", type=int, default=0, help="run one slice of the (fixed) sample: 0..parts-1")
     ap.add_argument("--parts", type=int, default=1, help="split the sample into this many contiguous slices")
+    ap.add_argument("--extra", action="store_true", help="the extra-markets check (EXTRA_MARKETS)")
     args = ap.parse_args(argv)
     if args.report:
-        merged = defaultdict(list)
+        merged, extra = defaultdict(list), defaultdict(list)
         for path in args.report:                    # parts of one group merge
             with open(path, encoding="utf-8") as fh:
                 d = json.load(fh)
-            merged[d["group"]] += d["rows"]
+            (extra if d.get("extra") else merged)[d["group"]] += d["rows"]
         order = [g for g in ("cfb", "soccer", "nhl") if g in merged]
         text = report(evaluate({g: merged[g] for g in order}))
+        if extra:
+            text = (report_extra(evaluate_extra(extra, merged["nhl"]), merged["nhl"])
+                    + "\nSecondary, no decision: the live pick markets under the same line rule\n\n" + text)
         print(text)
         summary = os.getenv("GITHUB_STEP_SUMMARY")
         if summary:
@@ -294,13 +340,14 @@ def main(argv=None):
     from database.db_updater import SessionLocal
     db = SessionLocal()
     try:
-        picked = sample(db, args.group)
+        markets = EXTRA_MARKETS[args.group] if args.extra else None
+        picked = sample(db, args.group, markets=markets)
         size = -(-len(picked) // args.parts)
-        rows, filled = collect(db, args.group, picked[args.part * size:(args.part + 1) * size])
+        rows, filled = collect(db, args.group, picked[args.part * size:(args.part + 1) * size], markets=markets)
     finally:
         db.close()
     with open(args.out, "w", encoding="utf-8") as fh:
-        json.dump({"group": args.group, "rows": rows}, fh)
+        json.dump({"group": args.group, "extra": args.extra, "rows": rows}, fh)
     print(f"{args.group}: {len(rows)} picks ({filled} counted as 0) -> {args.out}")
     return 0
 
