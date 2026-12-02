@@ -136,11 +136,34 @@ export function isFarSlate(games, windowDays = 8) {
   return n != null && n > windowDays;
 }
 
-/** Label for a slate: "Week 3" (NFL) or "Thu, Oct 22" (NBA). */
-export function slateLabel(games, league) {
+/** What a league calls a round: "Week" (NFL, CFB), "Matchweek" (domestic soccer), "Matchday" (Champions League). */
+export function roundWord(league, sport) {
+  if (league === "ucl") return "Matchday";
+  return sport === "soccer" ? "Matchweek" : "Week";
+}
+
+/**
+ * The round most of these games belong to. A rescheduled fixture keeps its
+ * original round - La Liga, Dec 2026: matchweek 23 and 8 games played during
+ * matchweek 15 - so the first game's round could label the whole slate wrong.
+ * Ties go to the earlier round. Null when the league has no rounds.
+ */
+export function slateRound(games) {
+  const withRound = (games ?? []).filter((g) => g.week != null);
+  const open = withRound.filter((g) => !g.is_final);
+  const pool = open.length ? open : withRound;
+  if (!pool.length) return null;
+  const counts = new Map();
+  for (const g of pool) counts.set(g.week, (counts.get(g.week) || 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+}
+
+/** Label for a slate: "Week 3" (NFL), "Matchweek 15" (La Liga) or "Thu, Oct 22" (NBA). */
+export function slateLabel(games, league, sport) {
   if (!games?.length) return null;
-  // Football (NFL, CFB) runs in weeks; the NBA doesn't.
-  if (league !== "nba" && games[0].week != null) return `Week ${games[0].week}`;
+  // Football and soccer run in rounds; the NBA, NHL, MLB and WNBA don't.
+  const round = league === "nba" ? null : slateRound(games);
+  if (round != null) return `${roundWord(league, sport)} ${round}`;
   return formatDay(games[0].game_date, true);
 }
 

@@ -21,7 +21,7 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import PickCard from "../components/data/PickCard.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { useSchedule, useTopPicks } from "../hooks/useSchedule.js";
-import { formatDay, gameStatus } from "../utils/games.js";
+import { formatDay, gameStatus, roundWord, slateRound } from "../utils/games.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { useAllTopPicks } from "../hooks/useHub.js";
 import { marketLabel } from "../design/icons.js";
@@ -262,7 +262,8 @@ export default function TopPicksPage() {
   return (
     <>
       <PageHeader
-        overline={scope === "all" ? "All Sports" : `${meta.short_name}${picks[0]?.week != null ? ` · Week ${picks[0].week}` : ""}`}
+        overline={scope === "all" ? "All Sports"
+          : `${meta.short_name}${slateRound(picks) != null ? ` · ${roundWord(league, meta.sport)} ${slateRound(picks)}` : ""}`}
         title="Top picks"
         subtitle="The strongest plays on the slate."
         actions={isFetching && !isLoading ? <span className="type-meta">Updating…</span> : null}

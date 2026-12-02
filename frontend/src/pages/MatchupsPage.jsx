@@ -40,7 +40,7 @@ export default function MatchupsPage({ league }) {
   const header = (
     <PageHeader
       overline={meta.short_name}
-      title={slateLabel(data, league) || "Games"}
+      title={slateLabel(data, league, meta.sport) || "Games"}
       subtitle={
         allFinal
           ? "Nothing scheduled - here are the latest results."
