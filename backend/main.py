@@ -1966,6 +1966,39 @@ def _top_picks_window(days: int, game_id) -> int:
     return 8 if days <= 8 and game_id is None else 30
 
 
+def _keep_top_picks(key, picks) -> None:
+    # Bounded: drop entries from previous days before adding a new one.
+    for old_key in [k for k in _TOP_PICKS_CACHE if k[3] != key[3]]:
+        _TOP_PICKS_CACHE.pop(old_key, None)
+    _TOP_PICKS_CACHE[key] = (_time.monotonic(), picks)
+
+
+def warm_top_picks() -> int:
+    """
+    Queue a background build of each live sport's slate list (what the Picks page asks for) when
+    it's missing or stale, so no visitor builds it: NBA's was 18 s cold in production (Dec 2026),
+    and the first request of the day, after a deploy or after an injury change paid it. The in-app
+    poller calls this after every injury check (availability/poller.py). Returns how many it queued.
+    """
+    from core import heavy
+    ttl = _top_picks_ttl()
+    if not ttl:
+        return 0
+    queued = 0
+    for lg in leagues.live():
+        if not lg.has_player_markets:
+            continue
+        key = (lg.id, 8, TOP_PICKS_MAX_LIMIT, clock.sports_today().isoformat(), None)
+        hit = _TOP_PICKS_CACHE.get(key)
+        if hit and _time.monotonic() - hit[0] < ttl:
+            continue
+
+        def build(s, key=key, league=lg.id):
+            _keep_top_picks(key, get_top_picks(league=league, days=8, limit=TOP_PICKS_MAX_LIMIT, game_id=None, db=s))
+        queued += heavy.in_background(f"top-picks:{key}", build)     # same name as the route's: never twice
+    return queued
+
+
 def _top_picks_ttl() -> int:
     try:
         return max(0, int(os.getenv("TOP_PICKS_CACHE_SECONDS", "600")))
@@ -1990,10 +2023,7 @@ def top_picks_route(
         return hit[1] if ttl and hit and _time.monotonic() - hit[0] < ttl else None
 
     def keep(picks):
-        # Bounded: drop entries from previous days before adding a new one.
-        for old_key in [k for k in _TOP_PICKS_CACHE if k[3] != key[3]]:
-            _TOP_PICKS_CACHE.pop(old_key, None)
-        _TOP_PICKS_CACHE[key] = (_time.monotonic(), picks)
+        _keep_top_picks(key, picks)
 
     found = cached()
     if found is not None:

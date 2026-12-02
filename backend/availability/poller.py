@@ -13,6 +13,11 @@ per league on a timer, in a process that's running anyway.
 On by default on Render (the RENDER env var is set there); AVAILABILITY_POLL=0
 turns it off, AVAILABILITY_POLL=1 turns it on anywhere else. Each run appends
 only changes (availability/store.py), so a duplicate run is harmless.
+
+After each run it also keeps the pick lists warm (Dec 2026): every sport's
+slate list and the home board are rebuilt in the background when missing or
+stale (main.warm_top_picks, hub.cache.rebuild_soon), so a visitor never builds
+one - including the lists an injury change just dropped.
 """
 import asyncio
 import os
@@ -35,6 +40,16 @@ def interval(now: datetime = None) -> int:
     return FAST if now.hour >= 10 else SLOW
 
 
+def warm(log=print) -> None:
+    try:
+        import main
+        from hub import cache
+        main.warm_top_picks()
+        cache.rebuild_soon("picks", "all")
+    except Exception as exc:  # noqa: BLE001 - warming is a nicety; the routes still build on demand
+        log(f"⚠️  warming pick lists: {type(exc).__name__}: {exc}")
+
+
 def run_once(log=print) -> dict:
     from database.db_updater import SessionLocal
     from availability import store
@@ -52,6 +67,7 @@ async def loop():
             await asyncio.to_thread(run_once)
         except Exception as exc:  # noqa: BLE001 - never let the loop die
             print(f"⚠️  availability poll: {type(exc).__name__}: {exc}")
+        await asyncio.to_thread(warm)
         await asyncio.sleep(interval())
 
 

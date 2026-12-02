@@ -82,6 +82,22 @@ check("past its TTL: served at once, rebuild queued",
       ("nhl-1-0", 1, 1))
 queued.pop()()
 check("the rebuild replaces it", main.top_picks_route(league="nhl", days=8, limit=25, game_id=None, db=db)[0], "nhl-2-0")
+
+# --- warming (the in-app poller calls this after every injury check) ------------------------------------
+from core import leagues  # noqa: E402
+
+main._TOP_PICKS_CACHE.clear()
+queued.clear()
+computed.clear()
+sports = [lg.id for lg in leagues.live() if lg.has_player_markets]
+check("every live sport's slate list is queued when missing", main.warm_top_picks(), len(sports))
+check("...and queuing again while they're pending adds nothing", main.warm_top_picks(), 0)
+for job in list(queued):
+    job()
+queued.clear()
+check("the builds fill the same entries the route reads",
+      main.top_picks_route(league="nba", days=8, limit=3, game_id=None, db=db)[0].startswith("nba-"), True)
+check("fresh lists aren't rebuilt", (main.warm_top_picks(), len(computed)), (0, len(sports)))
 main.get_top_picks = real
 db.close()
 
