@@ -6,8 +6,8 @@ import { COPY } from "../../copy/index.js";
 import { lineGap } from "../../utils/lineGap.js";
 import { cn } from "../../utils/cn.js";
 
-export default function LineGapNotice({ projected, postedLine, compact = false, className = "" }) {
-  const level = lineGap(projected, postedLine);
+export default function LineGapNotice({ projected, postedLine, sd = null, compact = false, className = "" }) {
+  const level = lineGap(projected, postedLine, sd);
   if (!level) return null;
   const text = COPY.lineGap[level];
   if (compact) {

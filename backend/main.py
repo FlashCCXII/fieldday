@@ -2152,7 +2152,7 @@ def get_top_picks(
                         continue
                 # Far from the BOOK's line: the book likely knows something we
                 # don't (core/line_gap.py), so it isn't featured.
-                if line_book and line_gap.level(projected, line) == "major":
+                if line_book and line_gap.level(projected, line, sd) == "major":
                     continue
 
                 gap_sds = (projected - line) / sd
@@ -2314,7 +2314,7 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
                     line, line_book = top_picks.stand_in_line(recent_avg), None
                 else:
                     continue
-                if line_book and line_gap.level(mean, line) == "major":
+                if line_book and line_gap.level(mean, line, sd) == "major":
                     continue                     # far from the book's line (core/line_gap.py)
                 if line < 0.5:
                     continue

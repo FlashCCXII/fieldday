@@ -19,6 +19,7 @@ import { bookName } from "../../utils/books.js";
 import { DIRECTION, DIRECTION_CLASSES, marketLabel, statIcon } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
 import LineGapNotice from "./LineGapNotice.jsx";
+import { pickSd } from "../../utils/lineGap.js";
 
 
 export default function PickCard({ pick, className }) {
@@ -74,7 +75,7 @@ export default function PickCard({ pick, className }) {
       {/* Item 25b: the same labelled strip everywhere. No "?" tips inside a link card. */}
       <StatStrip pick={pick} tips={false} showSide={false} showChance={false} className="mt-2" />
       <p className="mt-0.5 text-2xs text-subtle">{pick.line_book ? `${bookName(pick.line_book)} line` : "Our line"}</p>
-      {pick.line_book ? <LineGapNotice projected={pick.projected} postedLine={pick.line} compact className="mt-1" /> : null}
+      {pick.line_book ? <LineGapNotice projected={pick.projected} postedLine={pick.line} sd={pickSd(pick)} compact className="mt-1" /> : null}
     </Link>
   );
 }

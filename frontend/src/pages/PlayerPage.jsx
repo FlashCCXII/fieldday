@@ -30,6 +30,7 @@ import { formatDay, formatStart } from "../utils/games.js";
 import { cn } from "../utils/cn.js";
 import { useEnsureBackTarget } from "../utils/navigation.js";
 import LineGapNotice from "../components/data/LineGapNotice.jsx";
+import { sdFromBounds } from "../utils/lineGap.js";
 
 function Projection({ league, info, detail, market }) {
   const slip = useBetSlip();
@@ -88,7 +89,7 @@ function Projection({ league, info, detail, market }) {
           </p>
         </div>
       </div>
-      <LineGapNotice projected={projected} postedLine={posted} />
+      <LineGapNotice projected={projected} postedLine={posted} sd={sdFromBounds(projected, base.data?.upper_bound)} />
       {ed.value != null ? (
         <div className="flex gap-2">
           <Button size="sm" variant={call === "OVER" ? "primary" : "secondary"} onClick={() => add("OVER")}>Add over {ed.value}</Button>
