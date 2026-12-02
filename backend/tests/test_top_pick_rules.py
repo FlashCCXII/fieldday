@@ -54,6 +54,22 @@ check("no posted line: the .5 line nearest recent form, as DFS apps post them",
       [tp.stand_in_line(x) for x in (0.8, 1.2, 2.3, 2.8, 61.2, 248.3)], [0.5, 1.5, 2.5, 2.5, 61.5, 248.5])
 check("never a whole number, so never a push", all(tp.stand_in_line(x / 10) % 1 == 0.5 for x in range(0, 3000)), True)
 check("never below 0.5", tp.stand_in_line(0.0), 0.5)
+
+
+class _P:
+    def __init__(self, book):
+        self.line_book = book
+
+
+cands = [tp.Candidate(player_id=i, game_id=i, score=s, probability=60, pick=_P(b))
+         for i, (s, b) in enumerate([(2.0, None), (0.4, "prizepicks"), (1.5, None), (0.9, "underdog")])]
+check("posted-line picks rank first, strongest first within each",
+      [c.line_book for c in tp.select(cands, 4)], ["underdog", "prizepicks", None, None])
+from hub import home  # noqa: E402
+board = [{"line_book": None, "probability": 80}, {"line_book": "pick6", "probability": 61},
+         {"line_book": "prizepicks", "probability": 70}]
+check("the all-sports board too", [p["line_book"] for p in sorted(board, key=home.board_order)],
+      ["prizepicks", "pick6", None])
 check("1.0 receptions is not", tp.is_bookable_line("RECEPTIONS", 1.0), False)
 check("passing TDs 0.5 is", tp.is_bookable_line("PASSING_TDS", 0.5), True)
 check("a market with no floor passes", tp.is_bookable_line("SOMETHING_NEW", 0.5), True)

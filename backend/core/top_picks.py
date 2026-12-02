@@ -191,16 +191,25 @@ class Candidate:
     pick: object = None
 
 
+def posted(pick) -> bool:
+    """Whether a pick (TopPick or its dict) is against a line a book posted, not our stand-in."""
+    book = pick.get("line_book") if isinstance(pick, dict) else getattr(pick, "line_book", None)
+    return bool(book)
+
+
 def select(candidates: Iterable[Candidate], limit: int,
            per_player: int = PER_PLAYER_CAP, per_game: int = PER_GAME_CAP) -> List:
     """
     Strongest first, at most `per_player` per player and `per_game` per game.
+    Picks against a line a book actually posted come before picks against our
+    stand-in (recent form), whatever their strength (Dec 2026: 10 of the NBA's
+    25 were stand-in steals, blocks and turnovers unders many apps don't offer).
 
     Greedy over the sorted list, which is exactly right here: each player keeps
     their single strongest pick, and a game only loses picks that are weaker
     than the ones it already has.
     """
-    ordered = sorted(candidates, key=lambda c: c.score, reverse=True)
+    ordered = sorted(candidates, key=lambda c: (posted(c.pick), c.score), reverse=True)
     by_player, by_game, out = {}, {}, []
     for c in ordered:
         pk, gk = str(c.player_id), str(c.game_id)

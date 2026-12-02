@@ -12,6 +12,12 @@ DAYS = 7
 PICKS_LIMIT = 150
 
 
+def board_order(p: dict):
+    """Posted-line picks first (core/top_picks.select), then by chance, then by gap."""
+    from core import top_picks as tp
+    return (not tp.posted(p), -(p.get("probability") or 0), -abs(p.get("gap_sds") or 0))
+
+
 def top_picks(db, limit: int = PICKS_LIMIT) -> dict:
     """
     The strongest picks across EVERY sport with player props, by the model's
@@ -38,9 +44,8 @@ def top_picks(db, limit: int = PICKS_LIMIT) -> dict:
             sports.append(lg.id)
         out += [p.model_dump(mode="json") for p in picks]
         waiting += [p.model_dump(mode="json") for p in res["waiting"]]
-    order = lambda p: (-(p.get("probability") or 0), -abs(p.get("gap_sds") or 0))  # noqa: E731
-    out.sort(key=order)
-    waiting.sort(key=order)
+    out.sort(key=board_order)
+    waiting.sort(key=board_order)
     # "waiting": strong picks held back because the player's status isn't
     # settled (item 27d) - shown as "Waiting on news", never in `picks`, so
     # Playbook and Play of the Day (which read `picks`) can't use them.
