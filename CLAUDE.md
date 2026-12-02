@@ -105,9 +105,11 @@ GitHub: FlashCCXII/fieldday (private).
   fb928e0 went live 1 Dec 23:59 UTC with everything before it. Commits
   8c651ed and 4bf97a5 passed Tests but never got a deploy of their own; if a
   green commit doesn't deploy again, check Render's events for it.
-- Push b3dcdbd onwards: props ladder + speed, soccer team aliases (93cad6a),
-  CFB in Top Picks (c501c24), soccer in Top Picks by override. Aliases should land before the 2 Dec 15:00 UTC
-  morning Odds refresh.
+- Push b3dcdbd onwards (everything through the latest commit). Before 15:00
+  UTC 2 Dec if possible: the soccer aliases matter for the morning Odds
+  refresh, and the slate fix (43e1104) brings back NHL Top Picks, which are
+  empty while 30 Nov's NHL games stay unsettled. 5 of 6 were still unscored
+  at 02:00 UTC 2 Dec. Find out why the NHL refresh hasn't settled them.
 - Data refresh → epl (full) until the soccer backfill finishes (on 2 Dec:
   EPL, La Liga, Bundesliga to date, Serie A 9 matches, Ligue 1 and UCL none).
   CFB is complete: 2023-2026.
@@ -126,27 +128,29 @@ GitHub: FlashCCXII/fieldday (private).
   was a request. Watch for it again now that lines price from the ladder.
 
 **CFB/soccer in Top Picks, Playbook, Play of the Day (2 Dec)**
-- Calibration check pre-registered and run (plan doc;
-  analysis/picks_calibration_check.py). It replays the live pick rules as of
-  each settled game against the last-10-average line.
-- **CFB passed → on** (c501c24): passer PASSING_YARDS, rusher RUSHING_YARDS,
-  receiver RECEIVING_YARDS + RECEPTIONS. Live on the snapshot: 25 picks for
-  the championship games, 19.5 s cold.
-- **Soccer was underpowered (upper bound +5.1 vs 5.0) → on by Daniel's
-  override** (decision, not a pass; plan doc): SHOTS + SHOTS_ON_TARGET for
-  F/M/D, SAVES for keepers, all six competitions. Its fresh check is now
-  keep-or-remove. It uses games after 2026-12-02 01:31 UTC with pushes
-  dropped and no 3,000 cap, and runs once at 600 soccer team-games with
-  picks. Below the bar, soccer comes out. The script needs a settled-after
-  filter, the graded metric and a count-only mode first.
-- Found after the run: the script counted pushes as misses. With pushes
-  dropped, as the site grades, every group claims ~4-6 points more than it
-  hits (CFB +6.2, soccer +4.3, NHL +6.4). That's the known dispersion issue
-  (top_picks.calibrated only corrects above 70%), and it's live for NHL too.
-  Worth its own plan.
-- The model's under probability P(X ≤ line) counts a push as an under win on
-  whole-number lines, and the site grades pushes as void. Generic picks use
-  `_half_point(recent_avg)`, so about half the lines are whole numbers.
+- Checks are pre-registered in the plan doc (analysis/picks_calibration_check.py;
+  `--extra` for the second). Each replays the live pick rules against the
+  stand-in line, with NHL as the benchmark.
+- Live now. CFB: passer PASSING_YARDS, PASS_ATTEMPTS, PASS_COMPLETIONS.
+  Rusher RUSHING_YARDS, RUSHING_ATTEMPTS, RUSH_REC_YARDS. Receiver
+  RECEIVING_YARDS, RECEPTIONS. Soccer: F/M/D SHOTS, SHOTS_ON_TARGET
+  (Daniel's override), M/D PASSES, TACKLES (passed), keeper SAVES (override).
+- Off: CFB PASSING_TDS (underpowered, re-check on the 2027 season). It's
+  tracked in the archive anyway.
+- Soccer's fresh check is keep-or-remove for the overridden shots and saves.
+  It uses games after 2026-12-02 01:31 UTC, no pushes, no 3,000 cap, and runs
+  once at 600 soccer team-games with picks. The script needs a settled-after
+  filter and a count-only mode first.
+- **Whole-number lines fixed (43e1104):** with no posted line, the line is
+  the .5 nearest recent form (top_picks.stand_in_line). Under that rule,
+  overstatement is NHL +2.1, soccer +2.8, CFB +4.0 (CFB receiving yards
+  +7.8, NHL saves +10.2 on n=80). The earlier "4-6 points everywhere" was
+  mostly whole-number lines and pushes.
+- Tracked (projection archive, 98f5616): CFB pass attempts, TDs, rush + rec
+  yards. Soccer passes and tackles for M/D, and every Top Picks market. CFB
+  settles with the projection's zero-fill. Projection snapshots run as two
+  parallel jobs (core / cfb-soccer), with logs live. Check the first runs after
+  the push: the single job hit 45 min on 3 of the last 6 runs.
 
 **Odds for soccer/CFB (2 Dec diagnosis)**
 - No soccer lines were stored because no run had both soccer included AND a
