@@ -2225,6 +2225,9 @@ GAMELINES_PICK_MARKETS = {
     "skater": ["SHOTS_ON_GOAL", "POINTS"], "goalie": ["SAVES"],
     "batter": ["HITS", "TOTAL_BASES"], "pitcher": ["PITCHER_STRIKEOUTS", "PITCHER_OUTS"],
     "player": ["POINTS", "REBOUNDS", "ASSISTS"],          # WNBA
+    # CFB passed its calibration check (docs/ABSENCE-ANALYSIS-PLAN.md, 2 Dec 2026).
+    # Soccer (forward/midfielder/defender/keeper) was underpowered: off until its next check.
+    "passer": ["PASSING_YARDS"], "rusher": ["RUSHING_YARDS"], "receiver": ["RECEIVING_YARDS", "RECEPTIONS"],
 }
 
 

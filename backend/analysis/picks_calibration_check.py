@@ -148,7 +148,8 @@ def collect(db, group, picked, log=print):
             zero_filled += filled
             hit = actual > line if direction == "OVER" else actual < line
             out.append({"cluster": [league, tid, gid], "market": mkey, "prob": prob, "hit": int(hit),
-                        "direction": direction, "line": line, "zero_filled": int(filled)})
+                        "direction": direction, "line": line, "zero_filled": int(filled),
+                        "push": int(actual == line)})
         if i and i % 500 == 0:
             log(f"  {group}: {i}/{len(picked)} player-games, {len(out)} picks")
     return out, zero_filled
@@ -209,7 +210,11 @@ def evaluate(groups: dict) -> dict:
             by_market[m] = {"n": len(mr), "over_share": sum(r["direction"] == "OVER" for r in mr) / len(mr),
                             "claimed": sum(r["prob"] for r in mr) / len(mr),
                             "hit": 100.0 * sum(r["hit"] for r in mr) / len(mr), "overconf": overconfidence(mr)}
-        res[grp] = {"n": len(rows), "clusters": k, "claimed": sum(r["prob"] for r in rows) / len(rows),
+        graded = [r for r in rows if not r.get("push")]           # how the site grades: a push drops out
+        lo_g, hi_g, _ = _ci(draws(graded)[0]) if graded else (None, None, None)
+        res_graded = {"pushes": len(rows) - len(graded), "overconf_graded": overconfidence(graded) if graded else None,
+                      "graded_lo95": lo_g, "graded_hi95": hi_g}
+        res[grp] = {**res_graded, "n": len(rows), "clusters": k, "claimed": sum(r["prob"] for r in rows) / len(rows),
                     "hit": 100.0 * sum(r["hit"] for r in rows) / len(rows), "overconf": overconfidence(rows),
                     "lo95": lo, "hi95": hi, "zero_filled": sum(r.get("zero_filled", 0) for r in rows),
                     "bins": bins, "by_market": by_market}
@@ -254,6 +259,11 @@ def report(res: dict) -> str:
         for m, x in (r.get("by_market") or {}).items():
             L.append(f"- {grp} {m}: claimed {x['claimed']:.1f}, hit {x['hit']:.1f}, overconfidence "
                      f"{x['overconf']:+.1f}, overs {x['over_share']:.0%} (n={x['n']:,})")
+    L += ["", "Exploratory, added after the 2 Dec run (not the rule's metric): pushes dropped, as the site grades them:", ""]
+    for grp, r in res.items():
+        if r.get("overconf_graded") is not None:
+            L.append(f"- {grp}: {r['pushes']:,} pushes; overconfidence {r['overconf_graded']:+.1f} "
+                     f"[{r['graded_lo95']:+.1f}, {r['graded_hi95']:+.1f}]")
     L += ["", "Results counted as 0 (appeared, nothing recorded): "
           + ", ".join(f"{g} {r.get('zero_filled', 0):,}" for g, r in res.items())]
     return "\n".join(L) + "\n"

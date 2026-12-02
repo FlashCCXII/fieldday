@@ -803,3 +803,81 @@ and overconfidence by market.
   and isn't in the sample. That flatters CFB overs slightly.
 - Historical rosters aren't stored, so primary comes from usage only, not
   the current-roster filter live CFB and NHL use.
+
+## CFB and soccer in Top Picks: calibration check, run of 2 Dec 2026 (recorded as-is)
+
+Snapshot exported 2026-12-02 01:31 UTC, seed 0. Soccer had EPL, La Liga and
+Bundesliga to date and 9 Serie A matches (the backfill is still running).
+
+| group | picks | team-games | claimed | hit rate | overconfidence [95% CI] | Δ vs NHL [95% CI] | MDE |
+|---|---|---|---|---|---|---|---|
+| CFB | 1,670 | 1,208 | 63.3% | 55.8% | +7.5 [+4.9, +10.2] | −6.9 [−10.7, −3.3] | 5.4 |
+| Soccer | 555 | 282 | 68.5% | 54.1% | +14.5 [+10.1, +18.9] | +0.0 [−5.0, +5.1] | 7.2 |
+| NHL | 1,344 | 1,031 | 67.0% | 52.5% | +14.5 [+11.6, +17.3] | (benchmark) | |
+
+Hit rate by claimed probability (claimed → hit, n):
+- CFB: 52–59% 55.0 → 51.5 (557), 60–64% 61.9 → 57.6 (314),
+  65–69% 67.0 → 56.7 (358), 70–74% 71.5 → 60.6 (401),
+  75–79% 75.7 → 46.2 (39), 80–85% 81.0 → 0.0 (1).
+- Soccer: 52–59% 54.5 → 40.6 (106), 60–64% 62.3 → 59.7 (72),
+  65–69% 66.7 → 66.7 (69), 70–74% 72.1 → 64.1 (92),
+  75–79% 76.4 → 50.2 (209), 80–85% 80.6 → 57.1 (7).
+- NHL: 52–59% 54.7 → 47.2 (343), 60–64% 62.3 → 60.7 (173),
+  65–69% 66.8 → 61.9 (168), 70–74% 72.3 → 54.4 (270),
+  75–79% 76.2 → 48.0 (377), 80–85% 80.1 → 53.8 (13).
+
+By market (claimed → hit, overconfidence, share of overs, n):
+- CFB: passing yards 62.9 → 59.3, +3.6, 54% (243). Rushing yards
+  64.3 → 62.9, +1.5, 40% (377). Receiving yards 63.2 → 54.2, +9.0, 42% (537).
+  Receptions 63.0 → 50.7, +12.3, 45% (513).
+- Soccer: shots 68.2 → 54.8, +13.4, 23% (356). Shots on target
+  70.7 → 52.9, +17.8, 20% (138). Saves 65.5 → 52.5, +13.0, 26% (61).
+- NHL: shots on goal 67.1 → 54.6, +12.5, 24% (872). Points 67.7 → 48.2,
+  +19.4, 37% (394). Saves 62.5 → 51.3, +11.3, 51% (78).
+
+Results counted as 0 (appeared, nothing recorded): CFB 2, soccer 0, NHL 0.
+
+**Reading, by the rule fixed before the run.**
+- **CFB passes.** The upper bound of Δ is −3.3, below the 5-point margin.
+  CFB goes into Top Picks: passer PASSING_YARDS, rusher RUSHING_YARDS,
+  receiver RECEIVING_YARDS and RECEPTIONS.
+- **Soccer stays off, underpowered.** Δ is 0.0, but the upper bound is +5.1
+  against a 5.0 margin, with an MDE of 7.2. The next check uses only games
+  settled after 2026-12-02 01:31 UTC, with the same rule.
+
+**Found after the run: pushes counted as misses.**
+- The replay's line is the last-10 average to the half point, so about half
+  the lines are whole numbers, and a result on the line is a push. The script
+  counted a push as a miss. The site drops pushes when it grades, and the
+  model's under probability, P(X ≤ line), even counts a push as an under
+  win.
+- That made every group look more overconfident, most where whole-number
+  lines are common (shots, saves, receptions, points). The table above is the
+  rule's metric as it ran, and the decisions stand: CFB passed even so, and a
+  re-run of the same data can't turn soccer on.
+
+**Exploratory (same snapshot and sample, re-run with pushes dropped, as the
+site grades them; not the rule's metric):**
+
+| group | pushes | overconfidence [95% CI] |
+|---|---|---|
+| CFB | 36 | +6.2 [+3.6, +8.7] |
+| Soccer | 79 | +4.3 [+0.1, +8.7] |
+| NHL | 158 | +6.4 [+3.7, +9.2] |
+
+Notes, not results (no rule was attached to them):
+- Graded the site's way, all three groups claim about 4 to 6 points more
+  than they hit, and CFB is level with NHL. Most of NHL's +14.5 above was
+  push accounting.
+- Most of these picks are unders, and the misses sit in the higher bins.
+  That fits the known dispersion issue that `top_picks.calibrated` only
+  corrects above 70%.
+- This replay prices every pick against the last-10 average. Live NHL picks
+  use a posted line when one exists, so they may do better or worse than
+  this. Any NHL change needs its own plan.
+
+**Amendment for soccer's next check (fixed 2 Dec 2026, before any of its
+data exists).** Pushes drop out, as the site grades them: overconfidence is
+measured over graded picks only, for soccer and the NHL benchmark alike.
+Everything else is unchanged: games settled after 2026-12-02 01:31 UTC, the
+same replay, bootstrap, 5-point margin and outcomes.
