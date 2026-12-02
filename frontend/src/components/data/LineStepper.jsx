@@ -26,11 +26,12 @@ export default function LineStepper({
   className,
 }) {
   const sm = size === "sm";
-  const btn = cn("text-subtle hover:bg-elevated hover:text-content", sm ? "p-1.5" : "px-2.5 py-2");
+  // 44px targets at the normal size (DESIGN.md, "Accessibility").
+  const btn = cn("inline-flex items-center justify-center text-content hover:bg-elevated", sm ? "h-9 w-9" : "h-11 w-11");
   const step = ladder ? ladder.step : 0.5;
   return (
-    <div className={cn("inline-flex items-center rounded-lg border border-line bg-canvas", className)}>
-      <button type="button" className={cn(btn, "rounded-l-lg")}
+    <div className={cn("inline-flex items-center overflow-hidden rounded border border-content bg-canvas", className)}>
+      <button type="button" className={btn}
               onClick={() => onChange(nextLine(value, -1, { ladder, allowNegative }))}
               aria-label={`Lower the line${ladder ? "" : ` by ${step}`}`}>
         <Minus className={sm ? "h-3.5 w-3.5" : "h-4 w-4"} aria-hidden="true" />
@@ -46,14 +47,15 @@ export default function LineStepper({
         aria-invalid={invalid || undefined}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
-          "tnum border-x border-line bg-transparent text-center font-semibold text-content",
+          "border-x border-content bg-transparent text-center font-mono font-semibold tnum text-content",
           "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
           "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
-          sm ? "h-7 w-16 text-sm" : "h-10 w-24 text-base",
+          // 16px text, so phones don't zoom in when it's focused.
+          sm ? "h-9 w-16 text-base" : "h-11 w-24 text-base",
           invalid && "text-negative"
         )}
       />
-      <button type="button" className={cn(btn, "rounded-r-lg")}
+      <button type="button" className={btn}
               onClick={() => onChange(nextLine(value, 1, { ladder, allowNegative }))}
               aria-label={`Raise the line${ladder ? "" : ` by ${step}`}`}>
         <Plus className={sm ? "h-3.5 w-3.5" : "h-4 w-4"} aria-hidden="true" />

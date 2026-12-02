@@ -19,12 +19,11 @@ import { ArrowDown, ArrowUp, Minus } from "lucide-react";
 import { cn } from "../../utils/cn.js";
 import { bookFromMargin, formatBookSpread, isSpread } from "../../utils/spread.js";
 
-// Direction colours (teal over, orange under), NOT outcome green/red: an
-// under isn't "bad", and colouring it red said so before the model had spoken.
-// See docs/DESIGN-SYSTEM.md, "Colour".
+// Over and under in their pens (DESIGN.md, "Color"), always with the word.
+// The chosen side gets a heavy rule in its pen on top; nothing is filled.
 const TONE = {
-  OVER: { border: "border-over", bg: "bg-over/12", text: "text-over" },
-  UNDER: { border: "border-under", bg: "bg-under/12", text: "text-under" },
+  OVER: { border: "border-over", text: "text-over" },
+  UNDER: { border: "border-under", text: "text-under" },
 };
 
 function Side({ label, probability, Icon, selected, favoured, side }) {
@@ -32,27 +31,27 @@ function Side({ label, probability, Icon, selected, favoured, side }) {
   return (
     <div
       className={cn(
-        "flex-1 rounded-lg border px-3.5 py-3 transition-colors",
-        selected ? cn(t.border, t.bg) : "border-line bg-canvas"
+        "flex-1 border-t-[3px] pt-2 transition-colors",
+        selected ? t.border : "border-line"
       )}
     >
       <div className="flex items-center gap-1.5">
-        <Icon className={cn("h-3.5 w-3.5 shrink-0", t.text)} aria-hidden="true" />
-        <span className={cn("text-2xs font-semibold uppercase tracking-wider", selected ? "text-content" : "text-subtle")}>
+        <Icon className={cn("h-3.5 w-3.5 shrink-0", t.text)} strokeWidth={2} aria-hidden="true" />
+        <span className={cn("text-sm", selected ? "font-bold text-content" : "font-medium text-muted")}>
           {label}
         </span>
-        {selected ? <span className="ml-auto text-2xs font-medium text-muted">selected</span> : null}
+        {selected ? <span className="type-agate ml-auto">selected</span> : null}
       </div>
 
-      <p className={cn("type-stat-lg mt-1.5", t.text, !selected && "opacity-70")}>
+      <p className={cn("type-stat mt-1", t.text)}>
         {probability == null ? "—" : `${Math.round(probability)}%`}
       </p>
 
       {favoured ? (
-        <p className="text-2xs text-subtle">our lean</p>
+        <p className="type-agate">our lean</p>
       ) : (
         // Reserve the row so the two blocks stay the same height.
-        <p className="text-2xs text-transparent" aria-hidden="true">
+        <p className="type-agate text-transparent" aria-hidden="true">
           &nbsp;
         </p>
       )}
@@ -72,7 +71,7 @@ export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn
   const spread = isSpread(market);
   if (line === null || line === undefined || line === "" || Number.isNaN(Number(line))) {
     return (
-      <div className="rounded-lg border border-dashed border-line px-4 py-3 text-sm text-subtle">
+      <div className="border-t-[3px] border-line pt-2 text-sm text-muted">
         Enter a line to see the over and under chances.
       </div>
     );

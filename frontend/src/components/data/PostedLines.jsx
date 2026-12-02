@@ -24,7 +24,7 @@ export default function PostedLines({ lines, current, onUse, className }) {
     <div className={className}>
       <p className="mb-1.5 flex items-baseline justify-between gap-2 text-sm font-medium text-muted">
         <span>Posted lines</span>
-        {newest ? <span className="text-2xs font-normal text-subtle">updated {ago(newest)}</span> : null}
+        {newest ? <span className="type-agate">updated {ago(newest)}</span> : null}
       </p>
       <div className="flex flex-wrap gap-1.5">
         {lines.map((l) => {
@@ -36,12 +36,12 @@ export default function PostedLines({ lines, current, onUse, className }) {
               onClick={() => onUse(String(l.line))}
               aria-pressed={active}
               className={cn(
-                "tnum rounded-md border px-2 py-1 text-xs transition-colors",
-                active ? "border-accent bg-accent/10 text-content" : "border-line bg-canvas text-muted hover:border-line-strong"
+                "min-h-9 rounded border px-2.5 text-sm transition-colors",
+                active ? "border-content bg-content text-canvas" : "border-content text-content hover:bg-elevated"
               )}
             >
-              <span className="text-subtle">{l.book_name}</span>{" "}
-              <span className="font-semibold text-content">{l.line}</span>
+              <span>{l.book_name}</span>{" "}
+              <span className="font-mono font-semibold tnum">{l.line}</span>
             </button>
           );
         })}

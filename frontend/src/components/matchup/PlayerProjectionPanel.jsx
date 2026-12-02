@@ -32,7 +32,6 @@ import { selectionKey } from "../../contexts/BetSlipContext.jsx";
 import AvailabilityNotice from "../data/AvailabilityNotice";
 import LineGapNotice from "../data/LineGapNotice.jsx";
 import { sdFromBounds } from "../../utils/lineGap.js";
-import PlayerAvatar from "../data/PlayerAvatar.jsx";
 import TeamBadge from "../data/TeamBadge.jsx";
 import { DirectionToggle } from "../data/DirectionTag.jsx";
 import LineStepper from "../data/LineStepper.jsx";
@@ -66,9 +65,9 @@ function YesNoCall({ label, pYes, selected }) {
   return (
     <div className="grid grid-cols-2 gap-2">
       {[["OVER", "Yes", yes], ["UNDER", "No", yes == null ? null : 100 - yes]].map(([dir, word, p]) => (
-        <div key={dir} className={cn("rounded-lg border p-3", selected === dir ? "border-accent/40 bg-accent/5" : "border-line")}>
-          <p className="truncate text-xs text-muted">{label}: {word}</p>
-          <p className="type-stat-lg tnum text-content">{p == null ? "—" : `${p}%`}</p>
+        <div key={dir} className={cn("border-t-[3px] pt-2", selected === dir ? "border-content" : "border-line")}>
+          <p className={cn("truncate text-sm", selected === dir ? "font-bold text-content" : "text-muted")}>{label}: {word}</p>
+          <p className="type-stat">{p == null ? "—" : `${p}%`}</p>
         </div>
       ))}
     </div>
@@ -80,9 +79,9 @@ function WinCall({ team, opponent, pWin }) {
   return (
     <div className="grid grid-cols-2 gap-2">
       {[[team, mine], [opponent, mine == null ? null : 100 - mine]].map(([name, p], i) => (
-        <div key={i} className={cn("rounded-lg border p-3", i === 0 ? "border-accent/40 bg-accent/5" : "border-line")}>
-          <p className="truncate text-xs text-muted">{name} win</p>
-          <p className="type-stat-lg tnum text-content">{p == null ? "—" : `${p}%`}</p>
+        <div key={i} className={cn("border-t-[3px] pt-2", i === 0 ? "border-content" : "border-line")}>
+          <p className={cn("truncate text-sm", i === 0 ? "font-bold text-content" : "text-muted")}>{name} win</p>
+          <p className="type-stat">{p == null ? "—" : `${p}%`}</p>
         </div>
       ))}
     </div>
@@ -278,14 +277,14 @@ export default function PlayerProjectionPanel({
         isTeam ? (
           <TeamBadge brand={player.brand} abbr={player.team_abbr} size="md" />
         ) : (
-          <PlayerAvatar name={player.name} headshotUrl={player.headshot_url} teamColor={player.team_color} size="md" />
+          <TeamBadge brand={player.team_color ? { abbr: player.team_abbr, color: player.team_color } : null} abbr={player.team_abbr} size="md" />
         )
       }
       title={player.name}
       description={
         (isTeam
-          ? `Team markets${(player.is_home ? matchup.home_record : matchup.away_record) ? ` · ${player.is_home ? matchup.home_record : matchup.away_record}` : ""}`
-          : `${player.position ? `${player.position} · ` : ""}${player.team_abbr}`) +
+          ? `Team markets${(player.is_home ? matchup.home_record : matchup.away_record) ? `, ${player.is_home ? matchup.home_record : matchup.away_record}` : ""}`
+          : `${player.position ? `${player.position}, ` : ""}${player.team_abbr}`) +
         ` ${player.is_home ? "vs" : "@"} ` +
         `${player.is_home ? matchup.away_team_abbr : matchup.home_team_abbr}`
       }
@@ -294,10 +293,8 @@ export default function PlayerProjectionPanel({
       <div className="space-y-6">
         {/* --- Markets --- */}
         {summary.isLoading ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="skeleton h-[4.75rem]" />
-            ))}
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3" aria-hidden="true">
+            {Array.from({ length: 9 }).map((_, i) => <div key={i} className="skeleton h-10" />)}
           </div>
         ) : summary.isError ? (
           <EmptyState
@@ -308,11 +305,9 @@ export default function PlayerProjectionPanel({
           />
         ) : (
           <div>
-            <p className="mb-2 text-2xs font-semibold uppercase tracking-wider text-subtle">
-              Select a market
-            </p>
+            <p className="type-agate mb-1.5">Projected. Tap a market for the chances.</p>
             <div
-              className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4"
+              className="grid grid-cols-2 gap-x-4 border-t-[1.5px] border-line-strong sm:grid-cols-3"
               role="group"
               aria-label="Projected stats"
             >
@@ -328,11 +323,11 @@ export default function PlayerProjectionPanel({
               ))}
             </div>
             {addable.length ? (
-              <label className="mt-2 inline-flex items-center gap-2 text-xs text-muted">
-                <span className="font-semibold text-accent-text">+ Add stat</span>
+              <label className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm text-muted">
+                <span className="font-semibold text-accent-text">Add a stat</span>
                 <select value="" aria-label="Add a stat"
                         onChange={(e) => { if (e.target.value) { extra.add(e.target.value); handlePropSelect(e.target.value); } }}
-                        className="rounded-md border border-line bg-canvas px-2 py-1 text-xs text-content">
+                        className="min-h-10 rounded border border-content bg-canvas px-2 text-base text-content">
                   <option value="">Choose…</option>
                   {addable.map((m) => <option key={m} value={m}>{marketLabel(m)}</option>)}
                 </select>
@@ -343,12 +338,10 @@ export default function PlayerProjectionPanel({
 
         {/* --- Detail for the chosen market --- */}
         {selectedProp ? (
-          <div className="animate-fade-in space-y-5 border-t border-line pt-5">
-            <div className="flex items-baseline justify-between gap-3">
+          <div className="animate-fade-in space-y-5">
+            <div className="flex items-baseline justify-between gap-3 border-b-[1.5px] border-line-strong pb-1.5">
               <h3 className="type-section">{marketLabel(selectedProp)}</h3>
-              {priced.isFetching ? (
-                <span className="text-xs text-subtle">Updating…</span>
-              ) : null}
+              {priced.isFetching ? <span className="type-agate">Updating</span> : null}
             </div>
 
             {yesNo ? (
@@ -369,9 +362,7 @@ export default function PlayerProjectionPanel({
             <PostedLines lines={priced.postedLines} current={numericLine} onUse={setLine} />
 
             <div>
-              <p id="panel-line-label" className="mb-1.5 text-sm font-medium text-muted">
-                Your line
-              </p>
+              <p id="panel-line-label" className="type-agate mb-1.5">Your line</p>
               <div className="flex flex-wrap items-center gap-2">
                 <LineStepper
                   id="panel-line"
@@ -422,10 +413,10 @@ export default function PlayerProjectionPanel({
 
                 {/* How this defence has played against the position (NFL). */}
                 {priced.fresh && detailData.defense_context ? (
-                  <div className="rounded-lg border border-line bg-surface px-3 py-2 text-sm">
+                  <div className="border-l-[3px] border-line pl-3 text-[0.9375rem]">
                     <p className="text-content">{detailData.defense_context.text}</p>
                     {detailData.defense_context.adjusted_note ? (
-                      <p className="mt-0.5 text-xs text-muted">{detailData.defense_context.adjusted_note}</p>
+                      <p className="type-agate mt-0.5">{detailData.defense_context.adjusted_note}</p>
                     ) : null}
                   </div>
                 ) : null}
@@ -448,9 +439,7 @@ export default function PlayerProjectionPanel({
                   // Composite, rate, binary and team markets aren't one chain of
                   // steps, so they keep the plain averages.
                   <div>
-                    <p className="mb-1 text-2xs font-semibold uppercase tracking-wider text-subtle">
-                      Breakdown
-                    </p>
+                    <p className="type-agate mb-1">Breakdown</p>
                     <BreakdownRow
                       label="Recent form"
                       value={formatStatValue(selectedProp, detailData.analysis?.recent_avg)}
@@ -469,7 +458,7 @@ export default function PlayerProjectionPanel({
                   </div>
                 )}
 
-                {tracked === "error" ? <p role="alert" className="text-sm text-negative">Couldn't track that - try again.</p> : null}
+                {tracked === "error" ? <p role="alert" className="text-sm text-negative">Couldn't track that. Try again.</p> : null}
                 {alreadyAdded ? (
                   <Button
                     variant="secondary"
@@ -488,7 +477,7 @@ export default function PlayerProjectionPanel({
                     onClick={handleAdd}
                   >
                     {["Out", "Doubtful"].includes(detailData?.analysis?.availability_status)
-                      ? `Add anyway - ${detailData.analysis.availability_status.toLowerCase()}`
+                      ? `Add anyway (${detailData.analysis.availability_status.toLowerCase()})`
                       : moneyline
                       ? `Add ${player.name} to win`
                       : yesNo
@@ -502,7 +491,7 @@ export default function PlayerProjectionPanel({
                             disabled={numericLine == null || tracking || justTracked}
                             loading={tracking} onClick={handleTrack}
                             title="Track it now, without the slip">
-                      {justTracked ? "Tracked ✓" : "Track now"}
+                      {justTracked ? "Tracked" : "Track now"}
                     </Button>
                   ) : null}
                   </div>

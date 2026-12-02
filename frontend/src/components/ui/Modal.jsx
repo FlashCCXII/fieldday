@@ -62,7 +62,7 @@ export default function Modal({ open, onClose, title, description, children, cla
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -74,12 +74,14 @@ export default function Modal({ open, onClose, title, description, children, cla
         aria-label={title}
         onKeyDown={handleKeyDown}
         className={cn(
-          "relative flex w-full flex-col animate-fade-in rounded-t-2xl border border-line bg-surface shadow-2xl",
+          // DESIGN.md: a bottom sheet on phones (12px top corners), one
+          // overlay shadow, no blur behind it.
+          "relative flex w-full flex-col animate-fade-in rounded-t-xl border border-line bg-surface shadow-overlay",
           // Cap the height and let the body scroll. Without this a tall dialog
           // just runs off the bottom of a phone - and the projection panel got
           // taller when its tiles did.
           "max-h-[90dvh] sm:max-h-[88vh]",
-          "sm:max-w-md sm:rounded-card",
+          "sm:max-w-md sm:rounded",
           className
         )}
       >
@@ -87,15 +89,15 @@ export default function Modal({ open, onClose, title, description, children, cla
           <div className="flex min-w-0 items-center gap-3">
             {leading}
             <div className="min-w-0">
-              <h2 className="truncate text-base font-semibold tracking-tight text-content">{title}</h2>
-              {description ? <p className="mt-0.5 truncate text-sm text-muted">{description}</p> : null}
+              <h2 className="type-section truncate">{title}</h2>
+              {description ? <p className="type-table mt-0.5 truncate">{description}</p> : null}
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="-mr-1 -mt-1 rounded-lg p-1.5 text-subtle transition-colors hover:bg-elevated hover:text-content"
+            className="-mr-2 -mt-2 inline-flex h-11 w-11 items-center justify-center rounded text-muted transition-colors hover:bg-elevated hover:text-content"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

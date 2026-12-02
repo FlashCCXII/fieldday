@@ -19,7 +19,7 @@ export default function HitRateMeter({ likelihood, lineLabel, direction = "OVER"
 
   return (
     <div>
-      <p className="type-overline mb-2">Chance to hit{lineLabel ? ` — ${lineLabel}` : ""}</p>
+      <p className="type-agate mb-2">Chance to hit{lineLabel ? `, ${lineLabel}` : ""}</p>
       <div className="flex items-center gap-3.5">
         <span className={cn("type-stat-lg", tone.text)}>{pct}%</span>
         <div className="flex-1">

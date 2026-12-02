@@ -34,30 +34,21 @@ export default function AvailabilityNotice({ status, multiplier, className = "" 
       ? Math.round((1 - multiplier) * 100)
       : null;
 
-  const tone = unavailable
-    ? "border-negative/40 bg-negative/10 text-negative"
-    : "border-warning/40 bg-warning/10 text-warning";
+  // DESIGN.md, "Cautions": a pen label with a mark and a short sentence,
+  // never a coloured box.
+  const tone = unavailable ? "text-negative" : "text-warning";
 
   return (
-    <div
-      role="status"
-      className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${tone} ${className}`}
-    >
-      <span aria-hidden="true" className="mt-px font-bold leading-none">
-        {unavailable ? "✕" : "!"}
+    <p role="status" className={`flex items-baseline gap-1.5 text-sm ${tone} ${className}`}>
+      <span aria-hidden="true" className="font-mono font-bold">{unavailable ? "✕" : "!"}</span>
+      <span>
+        <span className="font-bold">{unavailable ? `Ruled ${normalised.toLowerCase()}.` : `${normalised}.`}</span>{" "}
+        {unavailable
+          ? "Not expected to play."
+          : reduction
+            ? `Expected to play. Projection lowered ${reduction}% for the injury.`
+            : "Expected to play."}
       </span>
-      <div>
-        <p className="font-semibold uppercase tracking-wide">
-          {unavailable ? `Ruled ${normalised.toLowerCase()}` : normalised}
-        </p>
-        <p className="mt-0.5 opacity-90">
-          {unavailable
-            ? "Not expected to play."
-            : reduction
-              ? `Expected to play. Projection lowered ${reduction}% for the injury.`
-              : "Expected to play."}
-        </p>
-      </div>
-    </div>
+    </p>
   );
 }

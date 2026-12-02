@@ -45,7 +45,7 @@ export default function RecentGamesChart({ games, line, className }) {
                 <span className="tnum mb-0.5 text-[0.625rem] text-muted">{g.value}</span>
                 <div
                   className={cn(
-                    "w-full max-w-[1.75rem] rounded-t",
+                    "w-full max-w-[1.75rem]",
                     numericLine == null ? "bg-content/25" : cleared ? "bg-over/70" : "bg-under/60",
                     // Left early (injury etc.) - counted at reduced weight by the model.
                     g.cut_short && "opacity-40 outline-dashed outline-1 outline-content/40",

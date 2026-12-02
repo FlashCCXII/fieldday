@@ -20,23 +20,23 @@ export default function FairLine({ market, fairLine, mean, onUse, isCurrent, sou
   const isMarket = source === "market";
   const title = isMarket ? "Posted line" : "Projected line";
   return (
-    <div className="flex items-end justify-between gap-4 rounded-lg border border-line bg-surface px-4 py-3">
+    <div className="flex items-end justify-between gap-4">
       <div>
-        <p className="type-overline">{title}</p>
-        <p className="type-stat-xl text-content">{isSpread(market) ? formatBookSpread(fairLine) : fairLine}</p>
-        <p className="tnum text-xs text-muted">
+        <p className="type-agate">{title}</p>
+        <p className="type-stat">{isSpread(market) ? formatBookSpread(fairLine) : fairLine}</p>
+        <p className="type-agate">
           {isMarket ? (
             modelEstimate != null ? <>Expected {fmt(modelEstimate)}</> : null
           ) : source === "model" ? (
             marketLine != null ? <>Posted: {fmt(marketLine)}</> : <>No line posted yet</>
           ) : (
-            <>50/50 either side{mean != null ? <> · avg {formatStatValue(market, mean)}</> : null}</>
+            <>50/50 either side{mean != null ? <>, average {formatStatValue(market, mean)}</> : null}</>
           )}
         </p>
       </div>
       {onUse && !isCurrent ? (
         <button type="button" onClick={() => onUse(String(fairLine))}
-                className="rounded-md px-2 py-1 text-xs font-medium text-accent-text hover:bg-elevated">
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-text hover:underline">
           Use this line
         </button>
       ) : null}

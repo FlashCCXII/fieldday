@@ -41,7 +41,7 @@ export default function ProjectionBreakdown({ market, steps, className }) {
   return (
     <div className={className}>
       <p className="type-overline mb-2">How we got here</p>
-      <ol className="divide-y divide-line rounded-lg border border-line">
+      <ol className="divide-y divide-line border-y border-line">
         <li className="flex items-baseline justify-between gap-3 px-3 py-2">
           <span className="text-sm text-muted">{start.label}</span>
           <span className="type-stat-md text-content">{fmt(start.value)}</span>
@@ -55,7 +55,7 @@ export default function ProjectionBreakdown({ market, steps, className }) {
                 <span className="min-w-0 text-sm text-content">
                   {s.label}
                   {s.kind === "mult" ? (
-                    <span className="tnum ml-1.5 rounded bg-elevated px-1 py-0.5 text-2xs text-muted">
+                    <span className="type-agate ml-1.5">
                       ×{s.factor.toFixed(2)}
                     </span>
                   ) : null}

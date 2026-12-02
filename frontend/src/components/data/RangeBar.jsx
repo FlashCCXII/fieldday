@@ -29,7 +29,7 @@ export default function RangeBar({ lower, upper, projected, line, label }) {
   return (
     <div>
       {label ? (
-        <p className="mb-2 text-2xs font-semibold uppercase tracking-wider text-subtle">{label}</p>
+        <p className="type-agate mb-2">{label}</p>
       ) : null}
 
       <div className="relative mt-8 h-1.5 rounded-full bg-elevated">
@@ -50,7 +50,7 @@ export default function RangeBar({ lower, upper, projected, line, label }) {
           className="absolute -top-7 -translate-x-1/2 whitespace-nowrap"
           style={{ left: `${projPct}%` }}
         >
-          <span className="tnum text-xl font-semibold tracking-tight text-content">
+          <span className="font-mono text-xl font-semibold tnum text-content">
             {formatNumber(mid)}
           </span>
         </div>
