@@ -14,7 +14,7 @@ score, and is from the last LOOKBACK_DAYS (a postponed game stops asking
 after that).
 """
 from datetime import datetime, time, timedelta, timezone
-from typing import Optional, Set
+from typing import Dict, Optional, Set
 
 from core import clock
 from gamelines.soccer_identity import SOCCER_LEAGUES
@@ -53,8 +53,12 @@ def over(league: str, start: Optional[datetime], game_date, today, now: datetime
     return start + timedelta(hours=hours) <= now
 
 
-def due(db, now: Optional[datetime] = None) -> Set[str]:
-    """Registry league ids whose results job has something to load right now."""
+def waiting(db, now: Optional[datetime] = None) -> Dict[str, dict]:
+    """
+    {league: {"games": n, "since": when the first of them should have finished (UTC)}} for games
+    that should have a result and don't. The Data refresh's results runs use it (due()), and so does
+    GET /status, so a page can say a league's results are late instead of looking current.
+    """
     from basketball.models import Game
     from football.models import NFLGame
     from gamelines.models import LeagueGame
@@ -62,19 +66,32 @@ def due(db, now: Optional[datetime] = None) -> Set[str]:
     now = now or datetime.now(timezone.utc)
     today = clock.sports_today(now)
     since = today - timedelta(days=LOOKBACK_DAYS)
-    out = set()
+    out: Dict[str, dict] = {}
+
+    def add(league, start, gdate):
+        if not over(league, start, gdate, today, now):
+            return
+        start = _utc(start)
+        hours = GAME_HOURS["soccer" if league in SOCCER_LEAGUES else league]
+        done = start + timedelta(hours=hours) if start else datetime.combine(gdate, time(23, 59), tzinfo=clock.ET)
+        row = out.setdefault(league, {"games": 0, "since": done})
+        row["games"] += 1
+        row["since"] = min(row["since"], done)
+
     for league, start, gdate in (db.query(LeagueGame.league, LeagueGame.start_time, LeagueGame.game_date)
                                  .filter(LeagueGame.home_score.is_(None), LeagueGame.game_date >= since,
                                          LeagueGame.game_date <= today)):
-        if over(league, start, gdate, today, now):
-            out.add(job_league(league))
+        add(league, start, gdate)
     for start, gdate in (db.query(Game.start_time, Game.game_date)
                          .filter(Game.home_team_score.is_(None), Game.game_date >= since, Game.game_date <= today)):
-        if over("nba", start, gdate, today, now):
-            out.add("nba")
+        add("nba", start, gdate)
     for kickoff, gdate in (db.query(NFLGame.kickoff_time, NFLGame.game_date)
                            .filter(NFLGame.home_score.is_(None), NFLGame.game_date >= since,
                                    NFLGame.game_date <= today)):
-        if over("nfl", _nfl_kickoff(gdate, kickoff), gdate, today, now):
-            out.add("nfl")
+        add("nfl", _nfl_kickoff(gdate, kickoff), gdate)
     return out
+
+
+def due(db, now: Optional[datetime] = None) -> Set[str]:
+    """Registry league ids whose results job has something to load right now."""
+    return {job_league(lg) for lg in waiting(db, now)}

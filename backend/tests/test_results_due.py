@@ -61,6 +61,16 @@ db.commit()
 check("NFL: an Eastern kickoff string, over and unscored", results_due.due(db, NOW), {"nfl"})
 check("a game with no start time waits for its day to pass",
       (results_due.over("nhl", None, TODAY, TODAY, NOW), results_due.over("nhl", None, YDAY, TODAY, NOW)), (False, True))
+w = results_due.waiting(db, NOW)
+check("waiting: how many, and since when the first should have finished",
+      (w["nfl"]["games"], w["nfl"]["since"].isoformat()), (1, "2026-12-01T04:45:00+00:00"))
+
+# GET /status: per league, cached
+from fastapi.testclient import TestClient  # noqa: E402
+main._STATUS["value"] = None
+st = TestClient(main.app).get("/status").json()
+check("/status lists every live league", set(st["leagues"]) >= {"nba", "nfl", "nhl", "epl"}, True)
+check("/status shape", sorted(st["leagues"]["nba"]), ["lines_updated_at", "results_due_since", "results_waiting"])
 db.close()
 
 print(f"\n{'=' * 60}")

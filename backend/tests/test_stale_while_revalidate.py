@@ -82,6 +82,10 @@ check("past its TTL: served at once, rebuild queued",
       ("nhl-1-0", 1, 1))
 queued.pop()()
 check("the rebuild replaces it", main.top_picks_route(league="nhl", days=8, limit=25, game_id=None, db=db)[0], "nhl-2-0")
+from starlette.responses import Response as _Resp  # noqa: E402
+r = _Resp()
+main.top_picks_route(league="nhl", days=8, limit=25, game_id=None, db=db, response=r)
+check("the response says when its list was built", r.headers.get("x-computed-at", "")[:4], str(clock.sports_today().year)[:4])
 
 # --- warming (the in-app poller calls this after every injury check) ------------------------------------
 from core import leagues  # noqa: E402

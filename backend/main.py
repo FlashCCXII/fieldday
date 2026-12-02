@@ -11,10 +11,10 @@ import json
 import uuid
 from pydantic import BaseModel, Field
 import sys
-from fastapi import FastAPI, Depends, HTTPException, status, Query, Header, Request
+from fastapi import FastAPI, Depends, HTTPException, status, Query, Header, Request, Response
 from sqlalchemy.orm import Session
 from typing import List, Optional
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import asc, desc, func, or_, text
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -1112,6 +1112,40 @@ def list_leagues():
     ]
 
 
+_STATUS = {"at": 0.0, "value": None}
+STATUS_TTL = 300
+
+
+@app.get("/status")
+def data_status(db: Session = Depends(get_db)):
+    """
+    How current each live league's data is (Dec 2026): games that should have a result and
+    don't (and when the first should have finished), and when posted lines were last fetched.
+    No page said when its data was last updated, so a refresh that failed or ran late looked
+    current. Cached 5 minutes in process. Pages pick their own grace period: NFL box scores
+    routinely land the next morning.
+    """
+    import time as _t
+    from sqlalchemy import func
+    from core import results_due
+    if _STATUS["value"] is not None and _t.monotonic() - _STATUS["at"] < STATUS_TTL:
+        return _STATUS["value"]
+    waiting = results_due.waiting(db)
+    lines = dict(db.query(PropLine.league, func.max(PropLine.fetched_at)).group_by(PropLine.league).all())
+
+    def iso(t):
+        return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).isoformat() if t else None
+    value = {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "leagues": {lg.id: {"results_waiting": waiting.get(lg.id, {}).get("games", 0),
+                            "results_due_since": iso(waiting.get(lg.id, {}).get("since")),
+                            "lines_updated_at": iso(lines.get(lg.id))}
+                    for lg in leagues.live()},
+    }
+    _STATUS.update(at=_t.monotonic(), value=value)
+    return value
+
+
 def _nba_matchup(db: Session, game: Game, team_names: dict) -> MatchupOut:
     return MatchupOut(
         game_id=game.id,
@@ -1952,6 +1986,7 @@ def _current_slate(matchups, sport):
 import time as _time  # noqa: E402
 
 _TOP_PICKS_CACHE: dict = {}
+_TOP_PICKS_BUILT: dict = {}     # key -> when that list was built (UTC ISO), for the X-Computed-At header
 WINDY_OVER_HOLD_MPH = 20.0   # forecast/game wind above this: no featured passing/receiving OVERs
 
 
@@ -1971,7 +2006,9 @@ def _keep_top_picks(key, picks) -> None:
     # Bounded: drop entries from previous days before adding a new one.
     for old_key in [k for k in _TOP_PICKS_CACHE if k[3] != key[3]]:
         _TOP_PICKS_CACHE.pop(old_key, None)
+        _TOP_PICKS_BUILT.pop(old_key, None)
     _TOP_PICKS_CACHE[key] = (_time.monotonic(), picks)
+    _TOP_PICKS_BUILT[key] = datetime.now(timezone.utc).isoformat()
 
 
 def warm_top_picks() -> int:
@@ -2014,6 +2051,7 @@ def top_picks_route(
     limit: int = Query(25, ge=1, le=100),
     game_id: Optional[int] = Query(None, description="Only this game's picks."),
     db: Session = Depends(get_db),
+    response: Response = None,
 ):
     ttl = _top_picks_ttl()
     want, days, limit = limit, _top_picks_window(days, game_id), TOP_PICKS_MAX_LIMIT
@@ -2026,8 +2064,14 @@ def top_picks_route(
     def keep(picks):
         _keep_top_picks(key, picks)
 
+    def built():
+        # When the list served was built: pages can say "Updated 4 min ago" (Dec 2026).
+        if response is not None:
+            response.headers["X-Computed-At"] = _TOP_PICKS_BUILT.get(key) or datetime.now(timezone.utc).isoformat()
+
     found = cached()
     if found is not None:
+        built()
         return found[:want]
     # One heavy computation at a time (core/heavy.py: the OOM kills, 1 Dec 2026).
     from core import heavy
@@ -2036,12 +2080,14 @@ def top_picks_route(
         # Past its TTL: serve it now and rebuild behind this request.
         heavy.in_background(f"top-picks:{key}", lambda s: keep(
             get_top_picks(league=league, days=days, limit=limit, game_id=game_id, db=s)))
+        built()
         return stale[1][:want]
     kind, picks = heavy.run(
         lambda: ("computed", get_top_picks(league=league, days=days, limit=limit, game_id=game_id, db=db)),
         recheck=lambda: (("cached", h) if (h := cached()) is not None else None))
     if kind == "computed" and ttl:
         keep(picks)
+    built()
     return picks[:want]
 
 
