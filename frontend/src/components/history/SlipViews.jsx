@@ -59,7 +59,7 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <p className="type-title truncate">{bet.player_name || bet.team_name || "Unknown"}</p>
+            <p className="type-row truncate">{bet.player_name || bet.team_name || "Unknown"}</p>
             {/* The sport as a glyph: team names alone used to be the only cue,
                 and they were being resolved from the wrong league. */}
             <SportIcon league={bet.league ?? bet.sport} size={14} className="shrink-0 text-subtle" />
@@ -210,7 +210,7 @@ export function SlipGroup({ slip, readOnly = false, onDeleted, actions }) {
       >
         <Layers className="h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="type-title">Slip{placed ? ` · ${placed}` : ""}</p>
+          <p className="type-row">Slip{placed ? ` · ${placed}` : ""}</p>
           <p className="tnum truncate text-xs text-muted">{slipSummary(slip)}</p>
         </div>
         <StatusBadge status={slip.result} />

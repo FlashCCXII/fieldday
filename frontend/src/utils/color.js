@@ -21,18 +21,50 @@ export function luminance(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/**
- * White or near-black, whichever reads better on `hex`.
- *
- * Team colours run from near-white (a few alternates) to near-black, so a
- * fixed text colour would be unreadable on some badges.
- */
+const INK = "#14161A";
+const WHITE = "#FFFFFF";
+
+/** WCAG contrast ratio between two hex colours. */
+export function contrast(a, b) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la == null || lb == null) return null;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** White or Ink, whichever reads better on `hex`. */
 export function readableOn(hex) {
-  const l = luminance(hex);
-  if (l == null) return null;
-  const contrastWhite = 1.05 / (l + 0.05);
-  const contrastInk = (l + 0.05) / (0.012 + 0.05); // ~#1D1519
-  return contrastWhite >= contrastInk ? "#FFFFFF" : "#1D1519";
+  const w = contrast(hex, WHITE);
+  if (w == null) return null;
+  return w >= contrast(hex, INK) ? WHITE : INK;
+}
+
+function darken(hex, by) {
+  const rgb = hexToRgb(hex);
+  return `#${rgb.map((v) => Math.round(v * (1 - by)).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+}
+
+/**
+ * A team badge's fill, text and edge (DESIGN.md, "Color"). The text is white
+ * or Ink, whichever contrasts more. When neither reaches 4.5:1 (Panthers blue
+ * is 4.0 with white and 4.5 with Ink, just under), the fill is darkened in
+ * small steps until white does, so the team keeps its colour and the
+ * abbreviation stays readable. A near-white or near-black fill gets a
+ * hairline edge so the badge doesn't vanish into the page in one of the modes.
+ */
+export function badgeColors(hex) {
+  if (!hexToRgb(hex)) return null;
+  let fill = hex.toUpperCase().startsWith("#") ? hex.toUpperCase() : `#${hex.toUpperCase()}`;
+  let text = readableOn(fill);
+  if (contrast(fill, text) < 4.5) {
+    for (let by = 0.05; by < 1; by += 0.05) {
+      const next = darken(hex, by);
+      if (contrast(next, WHITE) >= 4.5) { fill = next; break; }
+    }
+    text = WHITE;
+  }
+  const l = luminance(fill);
+  return { fill, text, edge: l > 0.8 || l < 0.02 };
 }
 
 export function withAlpha(hex, alpha) {

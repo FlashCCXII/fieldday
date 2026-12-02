@@ -101,7 +101,7 @@ export default function PlayersPage({ league: current }) {
                         className="flex items-center gap-3 px-4 py-2.5 hover:bg-elevated">
                     <PlayerAvatar name={p.name} headshotUrl={p.headshot_url} teamColor={p.team_color} size="md" />
                     <span className="min-w-0 flex-1">
-                      <span className="type-title block truncate">{p.name}</span>
+                      <span className="type-row block truncate">{p.name}</span>
                       <span className="block truncate text-2xs text-subtle">{p.team_name || p.team_abbr}</span>
                     </span>
                     <InjuryTag status={p.injury_status} />

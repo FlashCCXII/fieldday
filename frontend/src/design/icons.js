@@ -23,14 +23,16 @@ import {
   Clock3,
   Crosshair,
   Flag,
+  Flame,
   Footprints,
   Goal,
   Hand,
   Handshake,
+  Highlighter,
   History,
-  House,
   Info,
   MoveRight,
+  Newspaper,
   Percent,
   Repeat,
   RotateCcw,
@@ -50,22 +52,25 @@ import {
 import { COPY } from "../copy/index.js";
 
 // --- Navigation -------------------------------------------------------------
-// Sports are NOT here: they're picked on Home (sport tiles) and switched from
-// the sport tabs above each sport's screens (AppShell). `tab` marks the four
-// destinations on the phone's bottom bar; everything else is under "More".
+// DESIGN.md, "Navigation". `tab` marks the five on the phone's tab bar and the
+// desktop masthead (More is the fifth); the rest live under More. `also` lists
+// paths a tab owns: the full Top plays list counts as Today.
 export const NAV = [
-  { to: "/", label: "Home", icon: House, tab: true },
-  { to: "/players", label: "Players", icon: UserRound, tab: true },
-  { to: "/playbook", label: COPY.nav.playbook, icon: WandSparkles, protected: true, tab: true },
-  { to: "/my-picks", label: COPY.nav.myPicks, icon: ClipboardList, protected: true, tab: true },
-  { to: "/teams", label: "Teams", icon: Shield },
-  { to: "/discover", label: "Discover", icon: Sparkles },
-  { to: "/past-weeks", label: "Past Weeks", icon: History },
-  { to: "/community", label: "Leaderboard", icon: Trophy, protected: true },
-  { to: "/me", label: "Profile", icon: Users, protected: true },
+  { to: "/", label: COPY.nav.today, icon: Newspaper, tab: true, also: ["/picks"] },
+  { to: "/games", label: COPY.nav.games, icon: CalendarDays, tab: true, also: ["/matchups"] },
+  { to: "/hot-cold", label: COPY.nav.hotCold, icon: Flame, tab: true },
+  { to: "/playbook", label: COPY.nav.playbook, icon: WandSparkles, tab: true },
+  { to: "/my-picks", label: COPY.nav.myPicks, icon: ClipboardList, protected: true },
+  { to: "/picks", label: COPY.nav.topPlays, icon: Highlighter },
+  { to: "/players", label: COPY.nav.players, icon: UserRound },
+  { to: "/teams", label: COPY.nav.teams, icon: Shield },
+  { to: "/discover", label: COPY.nav.discover, icon: Sparkles },
+  { to: "/community", label: COPY.nav.leaderboard, icon: Trophy, protected: true },
+  { to: "/past-weeks", label: COPY.nav.pastWeeks, icon: History },
+  { to: "/me", label: COPY.nav.profile, icon: Users, protected: true },
 ];
-export const ABOUT_NAV = { to: "/about", label: "About", icon: Info };
-export const SETTINGS_NAV = { to: "/settings", label: "Settings", icon: Settings, protected: true };
+export const ABOUT_NAV = { to: "/about", label: COPY.nav.about, icon: Info };
+export const SETTINGS_NAV = { to: "/settings", label: COPY.nav.settings, icon: Settings, protected: true };
 
 // --- Pick status ---------------------------------------------------------------
 // Outcome colours (positive/negative) are ALWAYS paired with an icon, so won

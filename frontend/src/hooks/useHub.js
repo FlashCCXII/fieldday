@@ -96,3 +96,8 @@ export function usePlayOfDayHistory() {
   return useQuery({ queryKey: ["hub", "potd-history"], queryFn: () => api.get("/hub/play-of-the-day/history"),
                     staleTime: 30 * 60 * 1000 });
 }
+
+/** Late results and line freshness per league (backend GET /status, cached 5 min there). */
+export function useStatus() {
+  return useQuery({ queryKey: ["status"], queryFn: () => api.get("/status"), staleTime: 5 * 60 * 1000 });
+}

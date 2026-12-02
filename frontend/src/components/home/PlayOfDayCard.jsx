@@ -51,7 +51,7 @@ export default function PlayOfDayCard() {
         </div>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <p className="type-title text-content">
+            <p className="type-row text-content">
               <Link to={`/players/${p.league}/${encodeURIComponent(p.player_id)}`} className="hover:underline">{p.player_name}</Link>
               <span className="ml-2 text-sm font-normal text-muted">{p.matchup}</span>
             </p>

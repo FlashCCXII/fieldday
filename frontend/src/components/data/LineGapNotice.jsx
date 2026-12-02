@@ -10,20 +10,13 @@ export default function LineGapNotice({ projected, postedLine, sd = null, compac
   const level = lineGap(projected, postedLine, sd);
   if (!level) return null;
   const text = COPY.lineGap[level];
-  if (compact) {
-    return (
-      <p role="status" data-testid="line-gap" className={cn("text-2xs font-medium text-warning", className)}>
-        {text}
-      </p>
-    );
-  }
+  // DESIGN.md, "Cautions": a label in the caution colour with an
+  // exclamation mark, never a full-width coloured box.
   return (
-    <div role="status" data-testid="line-gap"
-         className={cn("flex items-start gap-2 rounded-lg border px-3 py-2 text-xs",
-                       level === "major" ? "border-negative/40 bg-negative/10 text-negative"
-                                         : "border-warning/40 bg-warning/10 text-warning", className)}>
-      <span aria-hidden="true" className="mt-px font-bold leading-none">!</span>
-      <p>{text}</p>
-    </div>
+    <p role="status" data-testid="line-gap"
+       className={cn("flex items-baseline gap-1.5 font-medium text-warning", compact ? "text-xs" : "text-sm", className)}>
+      <span aria-hidden="true" className="font-mono font-bold">!</span>
+      <span>{text}</span>
+    </p>
   );
 }

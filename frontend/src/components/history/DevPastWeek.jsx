@@ -278,7 +278,7 @@ export default function DevPastWeek({ league, season, week }) {
               {sides.map(([abbr, rs], i) => (
                 <Card key={i} className="overflow-hidden">
                   <h3 className="flex items-center justify-between border-b border-line px-4 py-2.5">
-                    <span className="type-title">{abbr} {i === 0 ? "(away)" : "(home)"}</span>
+                    <span className="type-row">{abbr} {i === 0 ? "(away)" : "(home)"}</span>
                     <span className="tnum text-sm text-muted">
                       {i === 0 ? game.away_score ?? "" : game.home_score ?? ""}
                     </span>

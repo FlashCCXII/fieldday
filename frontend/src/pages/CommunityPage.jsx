@@ -31,7 +31,7 @@ function Board({ icon: Icon, title, blurb, children, empty }) {
   return (
     <Card className="overflow-hidden">
       <div className="px-4 pb-2 pt-4">
-        <p className="flex items-center gap-1.5 type-title"><Icon className="h-4 w-4 text-subtle" aria-hidden="true" />{title}</p>
+        <p className="flex items-center gap-1.5 type-row"><Icon className="h-4 w-4 text-subtle" aria-hidden="true" />{title}</p>
         {blurb ? <p className="type-meta mt-0.5">{blurb}</p> : null}
       </div>
       {children ? <ul className="divide-y divide-line border-t border-line">{children}</ul>

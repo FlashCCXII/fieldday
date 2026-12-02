@@ -1,290 +1,258 @@
-// src/pages/HomePage.jsx
+// src/pages/HomePage.jsx - "Today's sheet" (DESIGN.md, "Pages").
 //
-// The landing screen (item 19): pick a sport, every sport's upcoming games,
-// the current sport's top picks, the discovery boards, and your bets. Each
-// section loads on its own (skeletons; a slow aggregate never blocks the
-// page) and a board with nothing real to show is hidden, not shown empty.
+//   the date and how fresh the numbers are (and a note if results are late)
+//   sport tabs
+//   Top plays     the marked rows, Play of the Day first
+//   Form          the strongest Hot & Cold lines
+//   Games         the next week's games, by league
+//   Your picks    signed-in users only
 //
-//   phone     one column: your picks, a swipeable strip of picks, the games
-//   desktop   hero across the top; your picks beside a 2x3 grid of picks;
-//             the week's games in two columns underneath
-//
-// Every block uses the shared components (PickCard, GameRow, StatusBadge...)
-// so Home is a summary of the other screens, not a fourth way of drawing them.
+// Phone: one column in that order. Desktop: Top plays and Games on the left,
+// Form and Your picks beside them (same DOM order, placed by the grid). Each section loads on its own, so one slow
+// query never holds up the page.
 
-import React, { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import React, { useMemo } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
-import Card from "../components/ui/Card.jsx";
+import SectionHead from "../components/sheet/SectionHead.jsx";
+import PlayRow, { PlayHeads } from "../components/sheet/PlayRow.jsx";
+import FormLine from "../components/sheet/FormLine.jsx";
 import GameRow from "../components/data/GameRow.jsx";
-import PickCard from "../components/data/PickCard.jsx";
-import PlayerAvatar from "../components/data/PlayerAvatar.jsx";
-import TeamBadge from "../components/data/TeamBadge.jsx";
 import DirectionTag from "../components/data/DirectionTag.jsx";
-import StatusBadge from "../components/data/StatusBadge.jsx";
+import { SportChips } from "../components/filters/FilterBar.jsx";
+import { ComparePanel, RecordLine } from "../components/picks/PickRecord.jsx";
 import { useLeagues } from "../hooks/useLeagues.js";
-import { useAllTopPicks, usePopular, usePublicUsers, useTrends, useUpcomingAll } from "../hooks/useHub.js";
-import SportIcon from "../components/brand/SportIcon.jsx";
-import { PopularItem, PublicUserCard } from "../components/discover/Boards.jsx";
-import { HotColdCard } from "../components/discover/HotCold.jsx";
-import { windowOf } from "../utils/trends.js";
+import { useAllTopPicks, usePlayOfDay, useStatus, useTrends, useUpcomingAll } from "../hooks/useHub.js";
 import { useBets } from "../hooks/useBets.js";
+import { useNow } from "../hooks/useNow.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { marketLabel } from "../design/icons.js";
-import { formatDay } from "../utils/games.js";
+import { pickStats } from "../utils/pickStats.js";
+import { windowOf } from "../utils/trends.js";
+import { startDate } from "../utils/games.js";
+import { dateline, homePlays, joinNames, lateLeagues, minutesSince } from "../utils/sheet.js";
 import { cn } from "../utils/cn.js";
 import { COPY } from "../copy/index.js";
-import { pickStats } from "../utils/pickStats.js";
-import { ComparePanel, RecordLine } from "../components/picks/PickRecord.jsx";
-import SportRow from "../components/home/SportRow.jsx";
-import PlayOfDayCard from "../components/home/PlayOfDayCard.jsx";
-import { initialLeague } from "../utils/league.js";
 
-function SectionHeader({ title, to, linkLabel }) {
+const C = COPY.sheet;
+const PLAYS = 8;
+const FORM_PHONE = 4;
+const FORM_DESKTOP = 6;
+const GAMES_ALL = 12;
+const GAMES_PER_LEAGUE = 3;
+
+function Rows({ n, tall = false }) {
   return (
-    <div className="mb-3 flex items-end justify-between gap-3">
-      <h2 className="type-section">{title}</h2>
-      {to ? (
-        <Link to={to} className="inline-flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">
-          {linkLabel}
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
-      ) : null}
-    </div>
+    <ul className="divide-y divide-line" aria-hidden="true">
+      {Array.from({ length: n }, (_, i) => (
+        <li key={i} className="py-2.5"><div className={cn("skeleton", tall ? "h-10" : "h-7")} /></li>
+      ))}
+    </ul>
   );
 }
 
-/** Your picks at a glance: the record in words, what's pending, and - one
- *  tap away, once enough have settled - how they compared to our chances. */
-function YourPicks({ bets, isLoading }) {
-  const stats = useMemo(() => pickStats(bets), [bets]);
-  const open = useMemo(() => (bets ?? []).filter((b) => b.status === "PENDING"), [bets]);
-  if (isLoading) return <div className="skeleton h-40 rounded-card" />;
-  const any = stats.won || stats.lost || stats.push || stats.pending;
-
-  return (
-    <Card className="space-y-3 p-4">
-      {any ? <RecordLine stats={stats} /> : <p className="text-sm text-muted">{COPY.home.settledShowHere}</p>}
-      {open.length ? (
-        <ul className="space-y-2.5 border-t border-line pt-3">
-          {open.slice(0, 3).map((b) => (
-            <li key={b.id} className="flex items-center gap-2.5">
-              {b.player_name ? (
-                <PlayerAvatar name={b.player_name} headshotUrl={b.headshot_url} teamColor={b.team_brand?.color} size="sm" />
-              ) : (
-                <TeamBadge brand={b.team_brand} size="sm" />
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-content">{b.player_name || b.team_name}</p>
-                <p className="truncate text-2xs text-subtle">
-                  {marketLabel(b.prop_type)}{b.game_date ? ` · ${formatDay(b.game_date)}` : ""}
-                </p>
-              </div>
-              <DirectionTag direction={b.direction} line={b.line} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <ComparePanel stats={stats} />
-      <Link to="/my-picks" className="inline-flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">
-        {COPY.picks.viewMine} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-      </Link>
-    </Card>
-  );
+function Note({ children }) {
+  return <p className="type-body py-3 text-sm">{children}</p>;
 }
 
-function SignedOutPicks() {
-  return (
-    <Card className="p-4">
-      <StatusBadge status="PENDING" />
-      <p className="type-title mt-3">{COPY.home.trackYourPicks}</p>
-      <p className="type-body mt-1">
-        Sign in to save your picks. {COPY.picks.settleNote}
-      </p>
-    </Card>
-  );
+/** Play of the Day in the play row's shape, so it can lead the list. */
+function potdAsPick(p, teamColor) {
+  return {
+    league: p.league, game_id: p.game_id, game_date: p.game_date, matchup: p.matchup,
+    player_id: p.player_id, player_name: p.player_name, position: p.position, team_abbr: p.team_abbr,
+    team_color: teamColor ?? null, is_home: p.is_home, opponent_team_id: p.opponent_team_id,
+    prop: p.market, line: p.line, direction: p.side, projected: p.projected, recent_avg: p.recent_avg,
+    probability: p.chance, line_book: p.line_book, status: p.status,
+  };
 }
 
-/** Sports as one scrollable row (23i), from the server's league registry. */
-function SportPicker({ setLeague }) {
+function Dateline({ computedAt, now }) {
+  const status = useStatus();
   const { leagues } = useLeagues();
-  const navigate = useNavigate();
-  return <SportRow leagues={leagues} current={initialLeague()} onPick={(id) => { setLeague(id); navigate("/games"); }} />;
-}
-
-/** Upcoming games across every sport, filterable by sport. */
-function UpcomingAll() {
-  const q = useUpcomingAll();
-  const [only, setOnly] = useState(null);
-  const { leagues } = useLeagues();
+  const mins = minutesSince(computedAt, now);
   const names = Object.fromEntries(leagues.map((l) => [l.id, l.short_name]));
-  if (q.isLoading) return <div className="skeleton h-64 rounded-card" />;
-  const games = q.data?.games ?? [];
-  if (!games.length) return <EmptyCard text="No games scheduled in the next week." />;
-  const shown = games.filter((g) => !only || g.league === only).slice(0, 16);
+  const late = lateLeagues(status.data, now).map((id) => names[id] ?? id.toUpperCase());
   return (
-    <div className="space-y-3">
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1" role="group" aria-label="Filter by sport">
-        {/* Same order as the sport tiles above (the server's league registry). */}
-        {[null, ...leagues.map((l) => l.id).filter((id) => (q.data?.leagues ?? []).includes(id))].map((id) => (
-          <button key={id || "all"} type="button" aria-pressed={only === id} onClick={() => setOnly(id)}
-                  className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold",
-                                only === id ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content")}>
-            {id ? <SportIcon league={id} size={12} title="" /> : null}
-            {id ? names[id] ?? id.toUpperCase() : "All sports"}
-          </button>
-        ))}
-      </div>
-      <Card className="overflow-hidden">
-        <ul className="grid divide-y divide-line lg:grid-cols-2 lg:divide-y-0">
-          {shown.map((g, i) => (
-            <li key={`${g.league}-${g.game_id}`}
-                className={cn("lg:border-line", i >= 2 && "lg:border-t", i % 2 === 0 && "lg:border-r")}>
-              <div className="flex items-center gap-1 pl-3">
-                <SportIcon league={g.league} size={12} title={names[g.league]} className="shrink-0 text-subtle" />
-                <GameRow game={g} league={g.league} withDate className="min-w-0 flex-1 pl-1" />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
-    </div>
+    <header className="mb-4 space-y-1">
+      <p className="type-agate flex justify-between gap-3">
+        <span>{dateline(now)}</span>
+        {/* Older than a day isn't a real build time (an aged cache row), so say nothing. */}
+        {mins != null && mins < 1440 ? <span>{C.updated(mins)}</span> : null}
+      </p>
+      <h1 className="type-title">{C.title}</h1>
+      {late.length ? (
+        <p role="status" className="flex items-baseline gap-1.5 pt-1 text-sm font-medium text-warning">
+          <span aria-hidden="true" className="font-mono font-bold">!</span>
+          {C.late(joinNames(late))}
+        </p>
+      ) : null}
+    </header>
   );
 }
 
-function EmptyCard({ text }) {
-  return <Card className="p-4"><p className="type-body">{text}</p></Card>;
-}
+function TopPlays({ sport, now }) {
+  const picks = useAllTopPicks();
+  const potd = usePlayOfDay();
+  const all = useMemo(() => (picks.data?.picks ?? []).filter((p) => sport === "all" || p.league === sport), [picks.data, sport]);
+  const play = potd.data?.play;
+  const lead = play && !play.outcome && (sport === "all" || play.league === sport)
+    ? potdAsPick(play, all.find((p) => p.player_id === play.player_id)?.team_color) : null;
+  const same = (p) => lead && p.player_id === lead.player_id && p.prop === lead.prop && p.game_id === lead.game_id;
+  const rows = [...(lead ? [lead] : []), ...homePlays(all.filter((p) => !same(p)), lead ? PLAYS - 1 : PLAYS)];
+  const seeAll = `/picks${sport === "all" ? "" : `?sport=${sport}`}`;
 
-/** Hidden until it has something real to show - never an empty board. */
-function Section({ title, to, linkLabel, children }) {
   return (
-    <section className="min-w-0">
-      <SectionHeader title={title} to={to} linkLabel={linkLabel} />
-      {children}
+    <section aria-labelledby="top-plays" className="min-w-0">
+      <SectionHead id="top-plays" title={C.topPlays} note={rows.length ? C.marked(rows.length) : null}
+                   to={all.length > rows.length ? seeAll : null} linkLabel={C.seeAll(all.length)} />
+      {picks.isLoading ? <Rows n={PLAYS} tall /> : picks.isError ? <Note>{C.loadFailed}</Note> : !rows.length ? (
+        <Note>{C.noPlays}</Note>
+      ) : (
+        <>
+          <PlayHeads />
+          <ol className="divide-y divide-line border-b border-line">
+            {rows.map((p, i) => (
+              <PlayRow key={`${p.league}-${p.game_id}-${p.player_id}-${p.prop}`} pick={p} rank={i + 1} marked index={i} now={now}
+                       note={lead && i === 0 ? C.potd : null}
+                       extra={lead && i === 0 ? (
+                         <Link to="/play-of-the-day" className="type-agate text-accent-text hover:underline">{C.potdHow}</Link>
+                       ) : null} />
+            ))}
+          </ol>
+        </>
+      )}
     </section>
   );
 }
 
-function TrendsPreview() {
+function Form({ sport }) {
   const q = useTrends("all");
-  if (q.isLoading) return <Section title={COPY.hotCold.title}><div className="skeleton h-40 rounded-card" /></Section>;
-  // A short row of cards (rule 26e); the full board and its filters live on Discover.
-  const items = (q.data?.items ?? []).filter((t) => windowOf(t, 10).hot || windowOf(t, 10).cold).slice(0, 4);
-  if (!items.length) return null;
+  const items = (q.data?.items ?? [])
+    .filter((t) => (sport === "all" || t.league === sport) && (windowOf(t, 10).hot || windowOf(t, 10).cold))
+    .slice(0, FORM_DESKTOP);
+  if (!q.isLoading && !items.length) return null;
   return (
-    <Section title={COPY.hotCold.title} to="/discover" linkLabel="See all">
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {items.map((t) => (
-          <li key={`${t.league}-${t.player_id}-${t.market}`}><HotColdCard t={t} n={10} hot={windowOf(t, 10).hot} /></li>
-        ))}
-      </ul>
-      <p className="mt-2 text-2xs text-subtle">{COPY.hotCold.rule(10)} {COPY.hotCold.notPicks}</p>
-    </Section>
+    <section aria-labelledby="form" className="min-w-0">
+      <SectionHead id="form" title={C.form} note={C.formNote} />
+      {q.isLoading ? <Rows n={FORM_PHONE} tall /> : (
+        <ul className="divide-y divide-line border-b border-line">
+          {items.map((t, i) => (
+            <FormLine key={`${t.league}-${t.player_id}-${t.market}`} t={t} className={i >= FORM_PHONE ? "hidden lg:block" : undefined} />
+          ))}
+        </ul>
+      )}
+      <Link to="/hot-cold" className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-accent-text hover:underline">
+        {C.allForm}
+      </Link>
+    </section>
   );
 }
 
-function PopularPreview() {
-  const q = usePopular("week");
-  const items = q.data?.items ?? [];
-  if (q.isLoading || !items.length) return null;
-  return (
-    <Section title="Popular picks" to="/discover?tab=popular" linkLabel="See all">
-      <Card className="overflow-hidden">
-        <ul className="divide-y divide-line">{items.slice(0, 4).map((p, i) => <PopularItem key={i} p={p} />)}</ul>
-      </Card>
-    </Section>
-  );
-}
-
-function UsersPreview() {
-  const q = usePublicUsers("week");
-  const users = q.data?.users ?? [];
-  if (q.isLoading || !users.length) return null;
-  return (
-    <Section title={COPY.home.hotUsers} to="/discover?tab=users" linkLabel="See all">
-      <div className="space-y-2">{users.slice(0, 3).map((u) => <PublicUserCard key={u.username} u={u} compact />)}</div>
-    </Section>
-  );
-}
-
-/**
- * Up to n picks, half overs and half unders where both exist, strongest first.
- * The model leans UNDER on skewed stats (a line at the recent average sits
- * above the typical game), so a straight top-by-probability list is often
- * all unders - true, but it hides the overs it also likes.
- */
-function balancedPicks(all, n) {
-  // Soonest games first: take whole game days in order until there are
-  // enough picks, so tonight's slate leads and the weekend (whose lines
-  // often aren't posted yet) only fills in behind it.
-  const days = [...new Set(all.map((p) => p.game_date).filter(Boolean))].sort();
-  let pool = [];
-  for (const d of days) {
-    pool = pool.concat(all.filter((p) => p.game_date === d));
-    if (pool.length >= n * 2) break;
+function Games({ sport, now }) {
+  const q = useUpcomingAll();
+  const { leagues } = useLeagues();
+  const names = Object.fromEntries(leagues.map((l) => [l.id, l.short_name]));
+  const when = (g) => startDate(g)?.getTime() ?? new Date(`${g.game_date}T23:00:00`).getTime();
+  const games = (q.data?.games ?? []).filter((g) => sport === "all" || g.league === sport).sort((a, b) => when(a) - when(b));
+  // All sports: a few from each league, soonest league first. One sport: its next games.
+  const groups = [];
+  for (const g of games) {
+    let grp = groups.find((x) => x.id === g.league);
+    if (!grp) groups.push((grp = { id: g.league, games: [] }));
+    grp.games.push(g);
   }
-  if (!days.length) pool = all;
-  const overs = pool.filter((p) => p.direction === "OVER");
-  const unders = pool.filter((p) => p.direction !== "OVER");
-  const half = Math.ceil(n / 2);
-  const takeO = Math.min(overs.length, Math.max(half, n - unders.length));
-  const takeU = Math.min(unders.length, n - takeO);
-  return [...overs.slice(0, takeO), ...unders.slice(0, takeU)]
-    .sort((a, b) => String(a.game_date ?? "").localeCompare(String(b.game_date ?? ""))
-      || (b.probability ?? 0) - (a.probability ?? 0));
+  let budget = GAMES_ALL;
+  const shown = sport === "all"
+    ? groups.map((grp) => {
+      const take = Math.min(grp.games.length, GAMES_PER_LEAGUE, budget);
+      budget -= take;
+      return { ...grp, rows: grp.games.slice(0, take) };
+    }).filter((grp) => grp.rows.length)
+    : [{ id: sport, games, rows: games.slice(0, GAMES_ALL) }];
+  return (
+    <section aria-labelledby="games" className="min-w-0">
+      <SectionHead id="games" title={C.games} note={C.nextGames}
+                   to="/games" linkLabel={C.seeAllPlain} />
+      {q.isLoading ? <Rows n={6} /> : !games.length ? <Note>{C.noGames}</Note> : (
+        <div className="space-y-3">
+          {shown.map((grp) => (
+            <div key={grp.id}>
+              {sport === "all" ? (
+                // No count: the feed holds at most 12 per league (hub/home.PER_LEAGUE), so it would undercount.
+                <p className="type-agate pb-0.5 pt-2.5 font-semibold text-content">{names[grp.id] ?? grp.id.toUpperCase()}</p>
+              ) : null}
+              <ul className="divide-y divide-line border-y border-line">
+                {grp.rows.map((g) => <li key={`${g.league}-${g.game_id}`}><GameRow game={g} league={g.league} now={now} /></li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function YourPicks() {
+  const bets = useBets();
+  const stats = useMemo(() => pickStats(bets.data), [bets.data]);
+  const open = useMemo(() => (bets.data ?? []).filter((b) => b.status === "PENDING"), [bets.data]);
+  const any = stats.won || stats.lost || stats.push || stats.pending;
+  return (
+    <section aria-labelledby="your-picks" className="min-w-0">
+      <SectionHead id="your-picks" title={COPY.home.yourPicks} to="/my-picks" linkLabel={COPY.nav.myPicks} />
+      {bets.isLoading ? <Rows n={3} /> : (
+        <div className="space-y-2 pt-2">
+          {any ? <RecordLine stats={stats} /> : <p className="type-body text-sm">{COPY.home.settledShowHere}</p>}
+          {open.length ? (
+            <ul className="divide-y divide-line border-y border-line">
+              {open.slice(0, 3).map((b) => (
+                <li key={b.id} className="flex min-h-12 items-center justify-between gap-3 py-2">
+                  <span className="min-w-0">
+                    <span className="type-row block truncate">{b.player_name || b.team_name}</span>
+                    <span className="type-table block truncate">{marketLabel(b.prop_type)}</span>
+                  </span>
+                  <DirectionTag direction={b.direction} line={b.line} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <ComparePanel stats={stats} />
+        </div>
+      )}
+    </section>
+  );
 }
 
 export default function HomePage({ setLeague }) {
+  const now = useNow();
   const { isAuthenticated } = useAuth();
-  // Highest-probability picks across every sport; "See all" is the Picks
-  // page, filtered by sport there.
   const picks = useAllTopPicks();
-  const bets = useBets();
-  const topSix = balancedPicks(picks.data?.picks ?? [], 6);
+  const upcoming = useUpcomingAll();
+  const { leagues } = useLeagues();
+  const [params, setParams] = useSearchParams();
+  const sport = params.get("sport") || "all";
+  const active = new Set([...(picks.data?.leagues ?? []), ...(upcoming.data?.leagues ?? [])]);
+  const tabs = leagues.filter((l) => active.has(l.id));
+  const choose = (id) => {
+    if (id !== "all") setLeague?.(id);
+    const next = new URLSearchParams(params);
+    if (id === "all") next.delete("sport"); else next.set("sport", id);
+    setParams(next, { replace: true });
+  };
 
   return (
-    <div className="space-y-8">
-      <section>
-        <p className="type-overline">Field Day</p>
-        <h1 className="type-hero mt-1">Pick a sport</h1>
-        <div className="mt-3"><SportPicker setLeague={setLeague} /></div>
-      </section>
-
-      <div className="grid gap-8 lg:grid-cols-3">
-        <section className="lg:order-2">
-          <SectionHeader title={COPY.home.yourPicks} />
-          {isAuthenticated ? <YourPicks bets={bets.data} isLoading={bets.isLoading} /> : <SignedOutPicks />}
-        </section>
-        <section className="min-w-0 lg:order-1 lg:col-span-2">
-          <SectionHeader title="Upcoming games" />
-          <UpcomingAll />
-        </section>
-      </div>
-
-      <PlayOfDayCard />
-
-      {picks.isLoading || topSix.length ? (
-        <Section title="Top picks" to="/picks" linkLabel="See all">
-          {picks.isLoading ? (
-            <div className="skeleton h-48 rounded-card" />
-          ) : (
-            <div className={cn("-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1",
-                               "sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 2xl:grid-cols-3")}>
-              {topSix.map((p) => (
-                <PickCard key={`${p.game_id}-${p.player_id}-${p.prop}`} pick={p}
-                          className="w-[15.5rem] shrink-0 snap-start sm:w-auto" />
-              ))}
-            </div>
-          )}
-        </Section>
+    <div>
+      <Dateline computedAt={picks.data?.computed_at} now={now} />
+      {tabs.length ? (
+        <div className="mb-6 border-b border-line">
+          <SportChips leagues={tabs} value={sport} onChange={choose} />
+        </div>
       ) : null}
-
-      <div className="grid gap-8 lg:grid-cols-2">
-        <TrendsPreview />
-        <PopularPreview />
-        <UsersPreview />
+      <div className="grid gap-y-8 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr] lg:gap-x-10">
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1"><TopPlays sport={sport} now={now} /></div>
+        <div className="min-w-0 self-start lg:col-start-2 lg:row-start-1"><Form sport={sport} /></div>
+        <div className="min-w-0 lg:col-start-1 lg:row-start-2"><Games sport={sport} now={now} /></div>
+        {isAuthenticated ? <div className="min-w-0 self-start lg:col-start-2 lg:row-start-2"><YourPicks /></div> : null}
       </div>
     </div>
   );

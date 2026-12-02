@@ -1,21 +1,22 @@
 // src/pages/DiscoverPage.jsx - the discovery boards in full (item 20):
-// Hot & Cold (26a), popular picks, and public bettors' recent plays.
+// popular picks and public bettors' recent plays. Hot & Cold has its own tab
+// now (/hot-cold); an old ?tab=trends link goes there.
 
 import React, { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { Sparkles } from "lucide-react";
 
 import Card from "../components/ui/Card.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import { PopularItem, PublicUserCard } from "../components/discover/Boards.jsx";
-import HotCold from "../components/discover/HotCold.jsx";
 import { usePopular, usePublicUsers } from "../hooks/useHub.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { cn } from "../utils/cn.js";
+import { chipClass } from "../components/filters/chip.js";
 import { COPY } from "../copy/index.js";
 
-const TABS = [["trends", "Hot & Cold"], ["popular", "Popular picks"], ["users", COPY.discover.users]];
+const TABS = [["popular", "Popular picks"], ["users", COPY.discover.users]];
 
 function Chips({ value, onChange, options, label }) {
   return (
@@ -70,19 +71,20 @@ function Bettors() {
 
 export default function DiscoverPage() {
   const [params, setParams] = useSearchParams();
-  const tab = TABS.some(([k]) => k === params.get("tab")) ? params.get("tab") : "trends";
+  if (params.get("tab") === "trends") return <Navigate to="/hot-cold" replace />;
+  const tab = TABS.some(([k]) => k === params.get("tab")) ? params.get("tab") : "popular";
   return (
     <div className="space-y-4">
-      <PageHeader title="Discover" subtitle="Who's hot, what people are picking, and who's been right." />
-      <div role="tablist" className="inline-flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
+      <PageHeader title="Discover" subtitle="What people are picking, and who's been right." />
+      <div role="tablist" className="flex gap-4 border-b border-line">
         {TABS.map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams({ tab: k }, { replace: true })}
-                  className={cn("rounded-md px-3 py-1.5 text-sm font-semibold", tab === k ? "bg-elevated text-content" : "text-subtle hover:text-content")}>
+                  className={chipClass(tab === k)}>
             {l}
           </button>
         ))}
       </div>
-      {tab === "trends" ? <HotCold /> : tab === "popular" ? <Popular /> : <Bettors />}
+      {tab === "popular" ? <Popular /> : <Bettors />}
     </div>
   );
 }

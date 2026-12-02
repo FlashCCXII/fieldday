@@ -51,7 +51,7 @@ function SideCard({ subject, tiles, onOpen, count }) {
             className="group flex w-full items-center gap-3 rounded-card border border-line bg-surface p-4 text-left transition-colors hover:border-line-strong hover:bg-elevated">
       <TeamBadge brand={subject.brand} abbr={subject.team_abbr} size="md" />
       <div className="min-w-0 flex-1">
-        <p className="type-title truncate group-hover:text-accent-text">{subject.name}</p>
+        <p className="type-row truncate group-hover:text-accent-text">{subject.name}</p>
         <p className="tnum type-meta">
           {subject.is_home ? "Home" : "Away"}
           {subject.record ? <> · {subject.record}</> : null}

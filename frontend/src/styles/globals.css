@@ -1,40 +1,25 @@
 /* src/styles/globals.css
  *
- * Field Day design tokens. Documented in docs/DESIGN-SYSTEM.md; rendered live
- * at /design.
+ * Field Day design tokens: The Sheet. DESIGN.md (repo root) is the source of
+ * truth for every value here, with the contrast it was measured at.
  *
- * Direction: "Pep rally" - magenta brand on warm, magenta-tinted neutrals
- * ("ink"). Magenta was chosen because no major sportsbook or DFS app owns it
- * (DraftKings green, FanDuel blue, PrizePicks purple, Underdog yellow).
+ * Ink on paper, hairline rules, and one fill color: the highlighter, which
+ * means a top play and nothing else. Other color is pen work:
  *
- * THREE COLOUR JOBS, KEPT APART
- *
- *   brand      accent / accent-*       navigation, selection, primary action.
- *                                      Never carries data meaning.
- *   direction  over / under            which SIDE of a line. Teal and orange:
- *                                      neither reads as good or bad, and the
- *                                      pair survives red-green colour
- *                                      blindness.
- *   outcome    positive / negative     what HAPPENED - won, lost, boom, bust.
- *                                      Always paired with an icon, never
- *                                      colour alone.
- *
- * The old scheme coloured OVER green and UNDER red, which told the user "under
- * is bad" before the model had said anything, and made a winning under look
- * like a loss.
+ *   over / under       pen green and pen red, always with the letter (o44.5)
+ *   positive/negative  won and lost: the same pens, always with a check or a
+ *                      cross and the word
+ *   hot / cold         form: orange and blue, with the flame or snowflake
+ *   accent             Rule Blue: links, the selected tab, focus, row numbers
+ *   warning            cautions (a big gap from the line, Questionable)
  *
  * Values are space-separated RGB triplets so Tailwind alpha modifiers work
- * (bg-over/15). Components only ever use the semantic names.
- *
- * Contrast: every text token below clears WCAG AA (4.5:1) on canvas and
- * surface in its own mode. White on `accent` clears 4.5:1 in both modes, which
- * is why the button fill is darker than the logo's `brand-bright`.
+ * (bg-accent/10). Components only use the semantic names.
  */
 
-@import "@fontsource-variable/inter";
-@import "@fontsource/barlow-condensed/600.css";
-@import "@fontsource/barlow-condensed/700.css";
-@import "@fontsource/barlow-condensed/700-italic.css";
+@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/600.css";
 
 @tailwind base;
 @tailwind components;
@@ -42,63 +27,89 @@
 
 @layer base {
   :root {
-    /* --- Ink (neutrals, faintly magenta so the greys belong to the brand) - */
-    --fd-canvas: 255 255 255;
-    --fd-surface: 252 248 250;
-    --fd-elevated: 245 238 242;
-    --fd-line: 235 221 228;
-    --fd-line-strong: 220 200 210;
-    --fd-content: 29 21 25;
-    --fd-muted: 91 72 82;
-    --fd-subtle: 122 101 112;
+    /* --- Paper and ink --------------------------------------------------- */
+    --fd-canvas: 246 246 243;      /* #F6F6F3 Sheet */
+    --fd-surface: 252 252 250;     /* #FCFCFA Paper */
+    --fd-elevated: 236 236 231;    /* #ECECE7 pressed row, column heads */
+    --fd-line: 214 215 210;        /* #D6D7D2 hairline, decorative */
+    --fd-line-strong: 20 22 26;    /* Ink: the rule under a section head */
+    --fd-content: 20 22 26;        /* #14161A Ink, 16.7:1 */
+    --fd-muted: 71 75 84;          /* #474B54, 8.1:1 */
+    --fd-subtle: 97 101 110;       /* #61656E, 5.4:1 */
 
-    /* --- Brand ----------------------------------------------------------- */
-    --fd-accent: 214 26 102;       /* #D61A66 - fills; white text 5.0:1 */
-    --fd-accent-hover: 184 16 79;  /* #B8104F */
-    --fd-accent-text: 184 16 79;   /* #B8104F - brand as text, 6.5:1 */
+    /* --- Rule Blue ------------------------------------------------------- */
+    --fd-accent: 47 85 200;        /* #2F55C8, 6.0:1; white on it 6.5:1 */
+    --fd-accent-hover: 36 68 168;
+    --fd-accent-text: 47 85 200;
     --fd-accent-fg: 255 255 255;
-    --fd-brand-bright: 255 61 139; /* #FF3D8B - logo and large marks only */
-    --fd-blush: 255 227 238;       /* #FFE3EE - the logo's second pennant */
+    /* Retiring: the old magenta logo colours, now Ink until nothing uses them. */
+    --fd-brand-bright: 20 22 26;
+    --fd-blush: 236 236 231;
 
-    /* --- Direction ------------------------------------------------------- */
-    --fd-over: 15 118 110;         /* #0F766E */
-    --fd-under: 194 65 12;         /* #C2410C */
+    /* --- The highlighter (both modes; text on it is always Ink) ---------- */
+    --fd-highlight: 245 224 74;    /* #F5E04A */
 
-    /* --- Outcome --------------------------------------------------------- */
-    /* One step darker than Tailwind's 700s so they still clear 4.5:1 on the
-       tinted `elevated` surface, not just on white. */
-    --fd-positive: 21 112 53;      /* #157035 */
-    --fd-negative: 196 30 30;      /* #C41E1E */
-    --fd-warning: 158 70 8;        /* #9E4608 */
+    /* --- Pens ------------------------------------------------------------ */
+    --fd-over: 31 122 77;          /* #1F7A4D Pen Green, 4.9:1 */
+    --fd-under: 180 35 56;         /* #B42338 Pen Red, 6.0:1 */
+    --fd-positive: 31 122 77;
+    --fd-negative: 180 35 56;
+    --fd-hot: 194 65 12;           /* #C2410C, 4.8:1 */
+    --fd-cold: 3 105 161;          /* #0369A1, 5.5:1 */
+    --fd-warning: 138 83 0;        /* #8A5300, 5.9:1 */
 
+    --fd-shadow: 0 8px 24px rgb(20 22 26 / 0.14);
     color-scheme: light;
   }
 
   .dark {
-    --fd-canvas: 14 11 13;         /* #0E0B0D */
-    --fd-surface: 24 18 22;        /* #181216 */
-    --fd-elevated: 33 25 30;
-    --fd-line: 51 38 45;
-    --fd-line-strong: 74 57 66;
-    --fd-content: 251 244 247;
-    --fd-muted: 205 185 195;
-    --fd-subtle: 161 140 151;
+    --fd-canvas: 19 20 24;         /* #131418 Carbon */
+    --fd-surface: 26 27 32;        /* #1A1B20 */
+    --fd-elevated: 36 38 44;       /* #24262C */
+    --fd-line: 52 54 61;           /* #34363D */
+    --fd-line-strong: 236 235 230;
+    --fd-content: 236 235 230;     /* #ECEBE6, 15.4:1 */
+    --fd-muted: 180 182 188;       /* #B4B6BC, 9.1:1 */
+    --fd-subtle: 146 149 160;      /* #9295A0, 6.2:1 */
 
-    --fd-accent: 224 34 111;       /* #E0226F - white text 4.55:1 */
-    --fd-accent-hover: 201 26 98;
-    --fd-accent-text: 255 92 157;  /* #FF5C9D - 6.8:1 on canvas */
-    --fd-accent-fg: 255 255 255;
-    --fd-brand-bright: 255 61 139;
-    --fd-blush: 255 227 238;
+    --fd-accent: 138 166 242;      /* #8AA6F2, 7.7:1; Carbon on it 7.7:1 */
+    --fd-accent-hover: 166 189 246;
+    --fd-accent-text: 138 166 242;
+    --fd-accent-fg: 19 20 24;
+    --fd-brand-bright: 236 235 230;
+    --fd-blush: 36 38 44;
 
-    --fd-over: 45 212 191;         /* #2DD4BF */
-    --fd-under: 251 146 60;        /* #FB923C */
+    --fd-highlight: 245 224 74;
 
-    --fd-positive: 74 222 128;
-    --fd-negative: 248 113 113;
-    --fd-warning: 251 191 36;
+    --fd-over: 92 194 139;         /* #5CC28B, 8.4:1 */
+    --fd-under: 244 124 138;       /* #F47C8A, 7.1:1 */
+    --fd-positive: 92 194 139;
+    --fd-negative: 244 124 138;
+    --fd-hot: 251 146 60;          /* #FB923C, 8.1:1 */
+    --fd-cold: 56 189 248;         /* #38BDF8, 8.6:1 */
+    --fd-warning: 227 166 79;      /* #E3A64F, 8.6:1 */
 
+    --fd-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
     color-scheme: dark;
+  }
+
+  /* Anything printed on the highlighter. The band is yellow in both modes, so
+     the inks are the day inks in both, and over/under switch to the deep pens
+     (5.6:1 and 6.0:1 on the band). Components inside need no special cases. */
+  .on-hl {
+    --fd-content: 20 22 26;
+    --fd-muted: 71 75 84;
+    --fd-subtle: 71 75 84;
+    --fd-accent: 30 62 158;        /* #1E3E9E, 7.0:1 */
+    --fd-accent-text: 30 62 158;
+    --fd-over: 23 96 60;           /* #17603C */
+    --fd-under: 154 29 47;         /* #9A1D2F */
+    --fd-positive: 23 96 60;
+    --fd-negative: 154 29 47;
+    --fd-hot: 140 46 6;
+    --fd-cold: 2 82 128;
+    --fd-warning: 110 66 0;
+    --fd-line: 20 22 26;
   }
 
   html {
@@ -108,6 +119,11 @@
 
   body {
     @apply bg-canvas text-content font-sans text-sm antialiased;
+    font-stretch: 100%;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
   }
 
   /* Every number aligns on a fixed advance width, so debounced projection
@@ -127,57 +143,102 @@
     *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
+      animation-delay: 0ms !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
   }
 }
 
-/* --- Type roles ------------------------------------------------------------
+/* --- Type roles (DESIGN.md, "Type") ----------------------------------------
  *
- * The scale lives in tailwind.config.js (fontSize); these name the handful of
- * COMBINATIONS the app actually uses, so a heading is "type-section" everywhere
- * rather than a font, size, weight and tracking re-picked per screen.
+ *   type-title    page title ("Today's sheet")     Archivo 900, width 125
+ *   type-section  section head ("Top plays")       Archivo 800, width 112
+ *   type-row      a player or game in a row        Archivo 700, width 90
+ *   type-body     sentences                        Archivo 400, width 100
+ *   type-table    market and team under a name     Archivo 400, width 90
+ *   type-figure   lines, ours, chance in a row     Plex Mono 600
+ *   type-agate    counts, times, column heads      Plex Mono 400
+ *   type-stat     the big number on a detail page  Plex Mono 600
  *
- *   type-hero      page hero ("WEEK 3")                Barlow 700, uppercase
- *   type-section   section header ("TOP PICKS")        Barlow 700, uppercase
- *   type-stat-*    the numbers people bet on           Barlow 700, tabular
- *   type-title     card / row titles (player names)    Inter 600
- *   type-body      running UI text                     Inter 400
- *   type-meta      secondary facts ("WR1 · ATL @ GB")  Inter 500, subtle
- *   type-overline  tiny labels above values            Inter 600, uppercase
+ * Sentence case everywhere: no role uppercases its text. type-meta,
+ * type-overline and type-stat-* are the old names, restyled to the sheet
+ * until the pages that use them are rebuilt.
  */
 @layer components {
-  .type-hero {
-    @apply font-display text-display-lg uppercase tracking-wide text-content sm:text-display-xl;
+  .type-title {
+    @apply font-sans text-content;
+    font-size: 1.75rem; line-height: 1.875rem; font-weight: 900; font-stretch: 125%; letter-spacing: -0.015em;
   }
   .type-section {
-    @apply font-display text-display-sm uppercase tracking-wider text-content;
+    @apply font-sans text-content;
+    font-size: 1.125rem; line-height: 1.375rem; font-weight: 800; font-stretch: 112%;
   }
-  .type-stat-xl {
-    @apply font-display text-stat-xl tnum;
-  }
-  .type-stat-lg {
-    @apply font-display text-stat-lg tnum;
-  }
-  .type-stat-md {
-    @apply font-display text-stat-md tnum;
-  }
-  .type-title {
-    @apply text-[0.9375rem] font-semibold leading-snug text-content;
+  .type-row {
+    @apply font-sans text-content;
+    font-size: 0.9375rem; line-height: 1.25rem; font-weight: 700; font-stretch: 90%;
   }
   .type-body {
-    @apply text-sm leading-relaxed text-muted;
+    @apply font-sans text-muted;
+    font-size: 0.9375rem; line-height: 1.375rem; font-weight: 400; font-stretch: 100%;
   }
-  .type-meta {
-    @apply text-xs font-medium text-subtle;
+  .type-table {
+    @apply font-sans text-muted;
+    font-size: 0.8125rem; line-height: 1.125rem; font-weight: 400; font-stretch: 90%;
   }
-  .type-overline {
-    @apply text-2xs font-semibold uppercase tracking-wider text-subtle;
+  .type-figure {
+    @apply font-mono tnum;
+    font-size: 0.875rem; line-height: 1.125rem; font-weight: 600;
+  }
+  .type-agate {
+    @apply font-mono tnum text-subtle;
+    font-size: 0.75rem; line-height: 1rem; font-weight: 400;
+  }
+  .type-stat {
+    @apply font-mono tnum text-content;
+    font-size: 1.75rem; line-height: 1.875rem; font-weight: 600;
+  }
+  @media (min-width: 1024px) {
+    .type-title { font-size: 2.5rem; line-height: 2.625rem; }
+    .type-section { font-size: 1.375rem; line-height: 1.625rem; }
+    .type-row { font-size: 1rem; line-height: 1.375rem; }
+    .type-body { font-size: 1rem; line-height: 1.5rem; }
+    .type-table { font-size: 0.875rem; line-height: 1.25rem; }
+    .type-figure { font-size: 0.9375rem; line-height: 1.25rem; }
+    .type-stat { font-size: 2.25rem; line-height: 2.375rem; }
+  }
+
+  /* Old names, on the sheet's faces. */
+  .type-stat-xl { @apply font-mono text-stat-xl tnum; font-weight: 600; }
+  .type-stat-lg { @apply font-mono text-stat-lg tnum; font-weight: 600; }
+  .type-stat-md { @apply font-mono text-stat-md tnum; font-weight: 600; }
+  .type-meta { @apply text-xs text-subtle; font-stretch: 90%; }
+  .type-overline { @apply type-agate; }
+
+  /* --- The highlighter --------------------------------------------------
+     A marker stroke across a top play's main line: slightly skewed,
+     irregular corners, the only soft shape on the sheet. It sweeps in left to right once, 120 ms
+     apart down a list (--d), and Reduce Motion shows it at once. */
+  .hl-band {
+    position: absolute;
+    inset: 0 -0.25rem;
+    z-index: 0;
+    background: rgb(var(--fd-highlight));
+    border-radius: 3px 9px 4px 10px / 8px 3px 9px 4px;
+    transform: skewX(-6deg);
+    pointer-events: none;
+  }
+  .hl-sweep {
+    animation: hl-sweep 340ms cubic-bezier(0.3, 0.7, 0.3, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+  @keyframes hl-sweep {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0 0 0 0); }
   }
 
   .skeleton {
-    @apply relative overflow-hidden bg-elevated rounded-md;
+    @apply relative overflow-hidden bg-elevated rounded-sm;
   }
 
   .skeleton::after {
@@ -191,7 +252,7 @@
     );
   }
 
-  /* Room for the mobile tab bar and slip bar, so the last row of any screen
+  /* Room for the phone tab bar and slip bar, so the last row of any screen
      isn't hidden underneath them. */
   .pb-safe-nav {
     padding-bottom: calc(8.5rem + env(safe-area-inset-bottom));
@@ -201,4 +262,11 @@
       padding-bottom: 2rem;
     }
   }
+}
+
+@layer utilities {
+  .wdth-90 { font-stretch: 90%; }
+  .wdth-100 { font-stretch: 100%; }
+  .wdth-112 { font-stretch: 112%; }
+  .wdth-125 { font-stretch: 125%; }
 }

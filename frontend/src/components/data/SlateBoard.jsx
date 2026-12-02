@@ -86,7 +86,7 @@ export default function SlateBoard({ league, perSection, sections: only, classNa
         return (
           <Card key={s.key} className={cn("overflow-hidden", s.key === "model_gaps" && "lg:col-span-2")}>
             <div className="px-4 pb-2 pt-4">
-              <p className="flex items-center gap-1.5 type-title">
+              <p className="flex items-center gap-1.5 type-row">
                 <Icon className="h-4 w-4 text-subtle" aria-hidden="true" />
                 {s.title}
               </p>

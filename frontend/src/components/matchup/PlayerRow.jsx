@@ -26,7 +26,7 @@ export default function PlayerRow({ player, selectedCount, onOpen }) {
       >
         <PlayerAvatar name={player.name} headshotUrl={player.headshot_url} teamColor={player.team_color} size="md" />
         <span className="min-w-0 flex-1">
-          <span className="type-title block truncate">{player.name}</span>
+          <span className="type-row block truncate">{player.name}</span>
         </span>
         {player.injury_status ? (
           <span title={player.injury_status === "Out last week" ? "Out last week; nothing on this week's report clears him yet" : `Injury report: ${player.injury_status}`}

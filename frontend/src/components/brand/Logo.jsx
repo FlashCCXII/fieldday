@@ -1,62 +1,48 @@
 // src/components/brand/Logo.jsx
 //
-// The Field Day mark and wordmark. docs/DESIGN-SYSTEM.md, "Logo".
+// The Field Day mark and wordmark (DESIGN.md, "Color" and "Masthead").
 //
-// The mark is an F built from a flagpole and two pennants - a school field
-// day's bunting, and a letter. The same geometry lives in
-// public/brand/mark.svg (favicon and app icons are generated from that file by
-// `npm run icons`); keep the two in step.
+// The mark is an F built from a flagpole and two pennants: a school field
+// day's bunting, and a letter. It prints in one colour, Ink, like a sheet's
+// masthead, and inverts with the mode (Paper pennants on an Ink tile by day,
+// the reverse at night). `variant="highlight"` puts the top pennant in
+// highlighter yellow: an option on offer, not yet chosen.
 //
-// Usage rules:
-//   * The mark's own colours are fixed (brand-bright, white, blush). Don't
-//     recolour it to match a surface; put it on canvas, surface or ink.
-//   * Minimum size 16px for the mark, 20px cap-height for the wordmark.
-//   * The wordmark is always Barlow Condensed 700 italic, uppercase.
+// public/brand/mark.svg (favicon and app icons, `npm run icons`) still has the
+// old magenta mark until a variant is chosen. Keep the two in step after that.
+//
+// Minimum size 16px for the mark.
 
 import React from "react";
 import { cn } from "../../utils/cn.js";
 
-export function LogoMark({ size = 28, className, title = "Field Day" }) {
+export function LogoMark({ size = 28, variant = "ink", className, title = "Field Day" }) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      role="img"
-      aria-label={title}
-      className={cn("shrink-0", className)}
-    >
-      <rect width="32" height="32" rx="8" fill="#FF3D8B" />
-      <rect x="7" y="6" width="3.2" height="20.5" rx="1.6" fill="#FFFFFF" />
-      <path d="M11 6.2 26 10.2 11 14.2Z" fill="#FFFFFF" />
-      <path d="M11 16.2 20.5 18.7 11 21.2Z" fill="#FFE3EE" />
+    <svg width={size} height={size} viewBox="0 0 32 32" role="img" aria-label={title} className={cn("shrink-0", className)}>
+      <rect width="32" height="32" rx="4" fill="rgb(var(--fd-content))" />
+      <rect x="7" y="6" width="3.2" height="20.5" rx="0.8" fill="rgb(var(--fd-canvas))" />
+      <path d="M11 6.2 26 10.2 11 14.2Z" fill={variant === "highlight" ? "rgb(var(--fd-highlight))" : "rgb(var(--fd-canvas))"} />
+      <path d="M11 16.2 20.5 18.7 11 21.2Z" fill="rgb(var(--fd-canvas))" />
     </svg>
   );
 }
 
-export function Wordmark({ size = "md", showTagline = true, className }) {
-  const text = { sm: "text-lg", md: "text-[1.375rem]", lg: "text-4xl" }[size];
+export function Wordmark({ size = "md", className }) {
+  const text = { sm: "text-[1.0625rem]", md: "text-xl", lg: "text-4xl" }[size];
   return (
-    <span className={cn("inline-flex flex-col leading-none", className)}>
-      <span className={cn("font-display font-bold italic uppercase tracking-wide text-content", text)}>
-        Field Day
-      </span>
-      {showTagline ? (
-        <span className="mt-0.5 text-[0.5625rem] font-semibold uppercase tracking-[0.32em] text-subtle">
-          Plays
-        </span>
-      ) : null}
+    <span className={cn("font-sans font-black leading-none tracking-[-0.01em] text-content wdth-125", text, className)}>
+      Field Day
     </span>
   );
 }
 
 /** Mark + wordmark, the standard lockup. */
-export default function Logo({ size = "md", showTagline = true, className }) {
-  const mark = { sm: 24, md: 30, lg: 56 }[size];
+export default function Logo({ size = "md", variant = "ink", className }) {
+  const mark = { sm: 22, md: 26, lg: 48 }[size];
   return (
-    <span className={cn("inline-flex items-center gap-2.5", className)}>
-      <LogoMark size={mark} />
-      <Wordmark size={size} showTagline={showTagline} />
+    <span className={cn("inline-flex items-center gap-2", className)}>
+      <LogoMark size={mark} variant={variant} />
+      <Wordmark size={size} />
     </span>
   );
 }

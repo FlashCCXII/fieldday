@@ -219,7 +219,7 @@ async def get_current_user(
 SHELL_HEADERS = {"Cache-Control": "no-cache"}
 
 # The app's top-level routes (frontend/src/App.jsx). Any other path is the client's "send it home".
-APP_ROUTES = {"players", "teams", "discover", "about", "terms", "privacy", "responsible-gaming", "play-of-the-day",
+APP_ROUTES = {"players", "teams", "discover", "hot-cold", "about", "terms", "privacy", "responsible-gaming", "play-of-the-day",
               "playbook", "games", "matchups", "picks", "projections", "past-weeks", "my-picks", "community", "u",
               "settings"}
 _SHELL: dict = {}

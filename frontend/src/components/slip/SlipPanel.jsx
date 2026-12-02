@@ -84,7 +84,7 @@ function SlipRow({ selection, onChange, onRemove, onOpen, onProbability }) {
         </button>
         <div className="min-w-0 flex-1">
           <button type="button" onClick={() => onOpen(selection)}
-                  className="type-title block max-w-full truncate text-left hover:text-accent-text">
+                  className="type-row block max-w-full truncate text-left hover:text-accent-text">
             {selection.subjectName}
           </button>
           <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted">
@@ -181,7 +181,7 @@ export default function SlipPanel({ onNavigate, className }) {
             <Link to="/my-picks" onClick={onNavigate} className="text-accent-text hover:underline">{COPY.slip.viewMine}</Link>
           </p>
         ) : null}
-        <p className="type-title">Your slip is empty</p>
+        <p className="type-row">Your slip is empty</p>
         <p className="type-body mt-1">Tap + on any pick, or open a player, to add it here.</p>
       </div>
     );

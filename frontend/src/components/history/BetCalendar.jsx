@@ -53,7 +53,7 @@ export default function BetCalendar({ slips, renderSlip }) {
                     className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-content">
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <p className="type-title min-w-[8.5rem] text-center">
+            <p className="type-row min-w-[8.5rem] text-center">
               {month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
             </p>
             <button type="button" onClick={() => shift(1)} aria-label="Next month"
@@ -107,7 +107,7 @@ export default function BetCalendar({ slips, renderSlip }) {
 
       {picked ? (
         <Card className="overflow-hidden">
-          <p className="border-b border-line px-4 py-2.5 type-title sm:px-5">
+          <p className="border-b border-line px-4 py-2.5 type-row sm:px-5">
             {new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
             <span className="tnum ml-2 text-sm font-normal text-muted">{score(picked)}</span>
           </p>
@@ -117,7 +117,7 @@ export default function BetCalendar({ slips, renderSlip }) {
 
       {basis === "game" && open.length ? (
         <Card className="overflow-hidden">
-          <p className="border-b border-line px-4 py-2.5 type-title sm:px-5">
+          <p className="border-b border-line px-4 py-2.5 type-row sm:px-5">
             Pending <span className="ml-1 text-sm font-normal text-muted">{open.length}</span>
           </p>
           <ul>{open.map(renderSlip)}</ul>

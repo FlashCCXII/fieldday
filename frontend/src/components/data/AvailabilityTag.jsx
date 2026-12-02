@@ -1,7 +1,8 @@
 // src/components/data/AvailabilityTag.jsx - a player's injury status as a
-// small pill (item 27d). Red when he's out (or close to it), amber while it's
-// uncertain, grey for probable. `waiting` adds "Waiting on news" for picks
-// held back until the status settles.
+// short label in pen (item 27d, DESIGN.md "Cautions"): red when he's out (or
+// close to it), the caution colour while it's uncertain, muted for probable.
+// No pill. `waiting` adds "Waiting on news" for picks held back until the
+// status settles.
 import React from "react";
 
 import { COPY } from "../../copy/index.js";
@@ -13,11 +14,11 @@ export default function AvailabilityTag({ status, waiting = false, className }) 
   const t = tone(status);
   const label = status === "Out last week" ? "Out" : status;
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-bold uppercase",
-                        t === "out" ? "bg-negative/15 text-negative" : t === "uncertain" ? "bg-warning/15 text-warning" : "bg-elevated text-muted",
+    <span className={cn("inline-flex shrink-0 items-baseline gap-1.5 text-xs font-bold",
+                        t === "out" ? "text-negative" : t === "uncertain" ? "text-warning" : "text-muted",
                         className)}>
       {label}
-      {waiting ? <span className="font-semibold normal-case">· {COPY.availability.waiting}</span> : null}
+      {waiting ? <span className="font-medium">{COPY.availability.waiting}</span> : null}
     </span>
   );
 }

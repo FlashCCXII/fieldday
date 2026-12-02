@@ -58,7 +58,7 @@ classes don't change. Contrast is WCAG 2.1, measured on Page.
 | `negative` | Pen Red: miss, lost | `#B42338` | `#F47C8A` | 6.0 / 7.1 |
 | `over` | Over (Pen Green) | `#1F7A4D` | `#5CC28B` | 4.9 / 8.4 |
 | `under` | Under (Pen Red) | `#B42338` | `#F47C8A` | 6.0 / 7.1 |
-| `hot` | Hot form | `#B83F0A` | `#FB923C` | 5.2 / 8.1 |
+| `hot` | Hot form | `#C2410C` | `#FB923C` | 4.8 / 8.1 |
 | `cold` | Cold form | `#0369A1` | `#38BDF8` | 5.5 / 8.6 |
 | `warning` | Cautions: line gap, Questionable | `#8A5300` | `#E3A64F` | 5.9 / 8.6 |
 

@@ -64,7 +64,7 @@ function RosterColumn({ side, matchup, players, filter, showAll, selectionsByPla
       <div className="flex items-center gap-3 border-b border-line px-4 py-3">
         <TeamBadge brand={brand} abbr={abbr} size="md" />
         <div className="min-w-0 flex-1">
-          <h2 className="type-title truncate">{name || abbr}</h2>
+          <h2 className="type-row truncate">{name || abbr}</h2>
           <p className="type-meta">
             {isHome ? "Home" : "Away"}
             {recordOf(matchup, side) ? ` · ${recordOf(matchup, side)}` : ""} · {visible.length} shown

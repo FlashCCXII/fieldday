@@ -129,7 +129,7 @@ function ResultHead({ result }) {
   const n = result.legs.length;
   return (
     <div className="space-y-1.5 border-b border-line px-4 py-3">
-      <p className="type-title text-content">{result.summary}</p>
+      <p className="type-row text-content">{result.summary}</p>
       <p className="text-sm text-content">
         {T.avgChance(result.avg_chance)}
         <span aria-hidden="true" className="mx-2 text-subtle">·</span>

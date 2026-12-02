@@ -1,69 +1,59 @@
-// src/components/data/GameRow.jsx
+// src/components/data/GameRow.jsx - the game row (DESIGN.md, "Game row").
 //
-// One fixture as a compact, low-chrome row: badges, abbreviations, and the
-// facts a bettor scans for - kickoff, spread, total. Used by Home and Games, so
-// the two can't drift into different ways of showing the same game.
+// One line, the way a sheet prints a fixture: the teams as their badges on a
+// phone ("MEM @ DET"), with full names where there's room, then the time, the spread and
+// the total in mono, right-aligned in fixed columns so they line up down the
+// list. A final shows the score, the winner in bold. Tapping opens the game.
+// Used by Home, Games and the team pages, so they can't drift apart.
 
 import React from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
 
 import TeamBadge from "./TeamBadge.jsx";
-import TeamRecord from "./TeamRecord.jsx";
-import { formatSpread, formatStart, formatTotal, gameStatus } from "../../utils/games.js";
+import { formatSpread, gameStatus } from "../../utils/games.js";
+import { sheetTime } from "../../utils/sheet.js";
 import { cn } from "../../utils/cn.js";
+import { COPY } from "../../copy/index.js";
 
-// Away on the first line, home on the second - the sportsbook layout. Each
-// line is badge, name (truncates), record, score; it never fights the kickoff
-// / spread column for width, which is what broke the one-line version once
-// records were added (team names squeezed to nothing, records overlapping).
-function Side({ brand, abbr, name, score, won, final, record, home }) {
+function Side({ brand, abbr, name, score, final, won }) {
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <TeamBadge brand={brand} abbr={abbr} size="sm" />
-      <span className={cn("min-w-0 truncate text-sm", final && !won ? "text-muted" : "font-semibold text-content")}>
-        {home ? <span className="mr-1 font-normal text-subtle">@</span> : null}
-        <span className="sm:hidden">{abbr ?? name}</span>
-        <span className="hidden sm:inline">{name || abbr}</span>
+    <span className="flex min-w-0 items-center gap-1.5">
+      {abbr || brand?.abbr ? <TeamBadge brand={brand} abbr={abbr} size="sm" /> : null}
+      {/* The badge is the abbreviation, so a phone shows the name only when there's no badge. */}
+      <span className={cn("truncate", abbr || brand?.abbr ? "hidden md:inline" : null,
+                          final && !won ? "font-medium text-muted" : null)}>
+        {name || abbr}
       </span>
-      <TeamRecord record={record} />
-      {final ? (
-        <span className={cn("tnum ml-auto pl-2 text-sm", won ? "font-semibold text-content" : "text-muted")}>{score}</span>
-      ) : null}
-    </div>
+      {final ? <span className={cn("font-mono tnum", won ? "font-bold" : "font-normal text-muted")}>{score}</span> : null}
+    </span>
   );
 }
 
-export default function GameRow({ game, league, withDate = false, className }) {
+export default function GameRow({ game, league, className, now }) {
   const final = game.is_final;
-  const homeWon = final && game.home_score > game.away_score;
-  const awayWon = final && game.away_score > game.home_score;
-  const status = gameStatus(game);
-  const when = final ? "Final"
-    : status === "live" ? "Live"
-    : status === "pending" ? "Result pending"
-    : formatStart(game, withDate);
-  const lines = [formatSpread(game), formatTotal(game)].filter(Boolean).join(" · ");
+  const status = gameStatus(game, now);
+  const when = final ? COPY.sheet.final
+    : status === "live" ? COPY.sheet.live
+    : status === "pending" ? COPY.sheet.pending
+    : sheetTime(game, now);
+  const total = game.total_line == null ? "" : String(Number(game.total_line));
   return (
     <Link
-      to={`/matchups/${league}/${game.game_id}`}
-      className={cn(
-        "group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-elevated",
-        "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-        className
-      )}
+      to={`/matchups/${league ?? game.league}/${game.game_id}`}
+      className={cn("flex min-h-12 items-center justify-between gap-3 py-2.5 pr-1 hover:bg-elevated", className)}
     >
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <Side brand={game.away_brand} abbr={game.away_team_abbr} name={game.away_team_name}
-              score={game.away_score} won={awayWon} final={final} record={game.away_record} />
-        <Side brand={game.home_brand} abbr={game.home_team_abbr} name={game.home_team_name}
-              score={game.home_score} won={homeWon} final={final} record={game.home_record} home />
-      </div>
-      <div className="tnum min-w-0 max-w-[45%] shrink-0 text-right text-xs text-subtle">
-        <p className={cn("truncate", status === "live" && "font-semibold text-accent-text")}>{when}</p>
-        {!final && lines ? <p className="truncate">{lines}</p> : null}
-      </div>
-      <ChevronRight className="h-4 w-4 shrink-0 text-subtle transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+      <span className="type-row flex min-w-0 items-center gap-1.5">
+        <Side brand={game.away_brand} abbr={game.away_team_abbr} name={game.away_team_name} score={game.away_score}
+              final={final} won={final && game.away_score > game.home_score} />
+        <span className="shrink-0 font-normal text-subtle">@</span>
+        <Side brand={game.home_brand} abbr={game.home_team_abbr} name={game.home_team_name} score={game.home_score}
+              final={final} won={final && game.home_score > game.away_score} />
+      </span>
+      <span className="grid shrink-0 grid-cols-[4.75rem_4.5rem_2.75rem] gap-x-2 text-right font-mono text-xs tnum text-muted sm:text-[0.8125rem]">
+        <span className={cn("truncate", status === "live" && !final && "font-semibold text-accent-text")}>{when}</span>
+        <span className="truncate">{final ? "" : formatSpread(game) ?? ""}</span>
+        <span>{final ? "" : total}</span>
+      </span>
     </Link>
   );
 }

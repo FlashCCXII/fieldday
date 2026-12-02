@@ -126,12 +126,12 @@ function Swatch({ name, use, tick }) {
 
 // --- Type ---------------------------------------------------------------------
 const TYPE_ROLES = [
-  ["type-hero", "Hero", "Barlow Condensed 700, uppercase", "Sunday slate"],
+  ["type-title", "Hero", "Barlow Condensed 700, uppercase", "Sunday slate"],
   ["type-section", "Section", "Barlow Condensed 700, uppercase", "Top picks"],
   ["type-stat-xl", "Stat XL", "Barlow Condensed 700, tabular", "274.5"],
   ["type-stat-lg", "Stat L", "Barlow Condensed 700, tabular", "68%"],
   ["type-stat-md", "Stat M", "Barlow Condensed 700, tabular", "5.5"],
-  ["type-title", "Title", "Inter 600", "Receiving yards"],
+  ["type-row", "Title", "Inter 600", "Receiving yards"],
   ["type-body", "Body", "Inter 400, muted", "Projects 81.2 against a 10-game average of 74.0."],
   ["type-meta", "Meta", "Inter 500, subtle", "WR1 · KC @ BUF · Sun 8:20 PM"],
   ["type-overline", "Overline", "Inter 600, uppercase, tracked", "Projection summary"],
@@ -193,7 +193,7 @@ export default function DesignSystemPage() {
             <div className="flex flex-col items-start gap-2">
               <div className="flex items-center gap-2">
                 <LogoMark size={26} />
-                <Wordmark size="sm" showTagline={false} />
+                <Wordmark size="sm" />
               </div>
               <p className="type-meta">Compact - phone header</p>
             </div>

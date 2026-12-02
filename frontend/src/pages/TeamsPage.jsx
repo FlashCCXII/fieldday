@@ -107,7 +107,7 @@ export function TeamPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="overflow-hidden">
-          <h2 className="border-b border-line px-4 py-2.5 type-title">Schedule & results</h2>
+          <h2 className="border-b border-line px-4 py-2.5 type-row">Schedule & results</h2>
           {/* 26e: the next 3 and the last 3; the whole season behind "See all". */}
           <SeeAll items={[...upcoming.slice(0, 3), ...played.slice(0, 3), ...upcoming.slice(3), ...played.slice(3)]} limit={6} title="Schedule & results" keyOf={(g) => g.game_id}
                   listClassName="divide-y divide-line" className="pb-3 [&>div]:px-4"
@@ -116,7 +116,7 @@ export function TeamPage() {
         {roster.length ? (
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-              <h2 className="type-title">Roster</h2>
+              <h2 className="type-row">Roster</h2>
               <button type="button" onClick={() => setShowAll((v) => !v)} className="text-xs font-semibold text-accent-text">
                 {showAll ? "Starters & rotation" : "Full roster"}
               </button>

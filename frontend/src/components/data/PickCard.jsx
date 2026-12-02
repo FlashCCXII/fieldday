@@ -41,7 +41,7 @@ export default function PickCard({ pick, className }) {
       <div className="flex items-center gap-3">
         <PlayerAvatar name={pick.player_name} headshotUrl={pick.headshot_url} teamColor={pick.team_color} size="md" />
         <div className="min-w-0">
-          <p className="type-title truncate group-hover:text-accent-text">{pick.player_name}</p>
+          <p className="type-row truncate group-hover:text-accent-text">{pick.player_name}</p>
           <p className="type-meta">
             {[role, pick.matchup].filter(Boolean).join(" · ")}
           </p>

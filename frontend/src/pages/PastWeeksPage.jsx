@@ -98,13 +98,13 @@ function Summary({ data, showAll }) {
     <div className="space-y-1">
       <p className="text-xs font-semibold uppercase tracking-wider text-subtle">{data.label} · {status}</p>
       {t.n === 0 ? (
-        <p className="type-title text-content">No results yet - check back after the games.</p>
+        <p className="type-row text-content">No results yet - check back after the games.</p>
       ) : t.small ? (
-        <p className="type-title text-content">
+        <p className="type-row text-content">
           Too early to call: {t.hits} of {t.n} hit so far.
         </p>
       ) : (
-        <p className="type-title text-content">{what} hit {t.hits} of {t.n}.</p>
+        <p className="type-row text-content">{what} hit {t.hits} of {t.n}.</p>
       )}
     </div>
   );

@@ -15,7 +15,6 @@ import { ChevronLeft, ChevronRight, SlidersHorizontal } from "lucide-react";
 
 import Modal from "../ui/Modal.jsx";
 import Button from "../ui/Button.jsx";
-import SportIcon from "../brand/SportIcon.jsx";
 import { marketLabel } from "../../design/icons.js";
 import { cn } from "../../utils/cn.js";
 import { chipClass } from "./chip.js";
@@ -35,16 +34,16 @@ export function ScrollRow({ label, children, className }) {
     return () => window.removeEventListener("resize", measure);
   }, []);
   const scroll = (dir) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: "smooth" });
-  const arrow = "absolute top-1/2 hidden -translate-y-1/2 rounded-full border border-line bg-surface p-1 text-muted shadow-sm hover:text-content sm:block";
+  const arrow = "absolute top-1/2 hidden -translate-y-1/2 rounded border border-line bg-surface p-1 text-muted hover:text-content sm:block";
   return (
     <div className={cn("relative", className)}>
       <div ref={ref} onScroll={measure} role="group" aria-label={label}
-           className="-mx-1 flex snap-x gap-1.5 overflow-x-auto scroll-smooth px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+           className="-mx-1 flex snap-x gap-3 overflow-x-auto scroll-smooth px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {children}
       </div>
       {edges.left ? (
         <>
-          <div className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-canvas to-transparent" aria-hidden="true" />
+          <div className="pointer-events-none absolute inset-y-0 left-0 w-7 bg-canvas" aria-hidden="true" />
           <button type="button" onClick={() => scroll(-1)} aria-label={`Scroll ${label} left`} className={cn(arrow, "left-0")}>
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -52,7 +51,7 @@ export function ScrollRow({ label, children, className }) {
       ) : null}
       {edges.right ? (
         <>
-          <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-canvas to-transparent" aria-hidden="true" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-canvas" aria-hidden="true" />
           <button type="button" onClick={() => scroll(1)} aria-label={`Scroll ${label} right`} className={cn(arrow, "right-0")}>
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -88,7 +87,7 @@ export function SportChips({ leagues, value, onChange, multi = false, allowAll =
           <button key={l.id} type="button" {...role} {...(multi ? { "aria-pressed": isOn(l.id) } : { "aria-checked": isOn(l.id) })}
                   onClick={() => pick(l.id)} disabled={off} title={off ? `Nothing for ${l.short_name} right now` : undefined}
                   className={cn(chipClass(isOn(l.id)), "disabled:cursor-not-allowed disabled:opacity-40")}>
-            <SportIcon sport={l.sport} league={l.id} size={13} title="" /> {l.short_name}
+            {l.short_name}
           </button>
         );
       })}
@@ -134,11 +133,11 @@ export function StatChips({ stats, value, onChange, top = 5, label = (k) => mark
 /** Either/or control: options = [[value, label], ...]. */
 export function Segmented({ label, options, value, onChange, className }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex gap-0.5 rounded-lg border border-line bg-surface p-0.5", className)}>
-      {options.map(([v, l]) => (
+    <div role="radiogroup" aria-label={label} className={cn("inline-flex overflow-hidden rounded border border-content", className)}>
+      {options.map(([v, l], i) => (
         <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)}
-                className={cn("rounded-md px-3 py-1 text-xs font-semibold transition-colors",
-                              value === v ? "bg-accent text-accent-fg" : "text-muted hover:text-content")}>{l}</button>
+                className={cn("min-h-9 px-3 text-sm font-semibold transition-colors", i && "border-l border-content",
+                              value === v ? "bg-content text-canvas" : "text-muted hover:text-content")}>{l}</button>
       ))}
     </div>
   );

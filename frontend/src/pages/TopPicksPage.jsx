@@ -144,7 +144,7 @@ function WaitingOnNews({ picks }) {
   if (!picks.length) return null;
   return (
     <section className="mt-6 space-y-2">
-      <h2 className="flex items-center gap-1.5 type-title">
+      <h2 className="flex items-center gap-1.5 type-row">
         <Hourglass className="h-4 w-4 text-warning" aria-hidden="true" /> {COPY.availability.sectionTitle}
         <span className="text-xs font-normal text-subtle">({picks.length})</span>
       </h2>

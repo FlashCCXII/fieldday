@@ -88,7 +88,7 @@ function Section({ title, icon: Icon, tone, items, n, hot }) {
   if (!items.length) return null;      // hide a board with nothing to show
   return (
     <section className="space-y-2">
-      <h2 className={cn("flex items-center gap-1.5 type-title", tone)}>
+      <h2 className={cn("flex items-center gap-1.5 type-row", tone)}>
         <Icon className="h-4 w-4" aria-hidden="true" /> {title} <span className="text-xs font-normal text-subtle">({items.length})</span>
       </h2>
       <SeeAll items={items} limit={PER_SECTION} title={`${title} - ${n === 5 ? T.last5 : T.last10}`}

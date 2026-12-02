@@ -27,6 +27,7 @@ const PlayerPage = lazy(() => import("./pages/PlayerPage.jsx"));
 const TeamsPage = named(() => import("./pages/TeamsPage.jsx"), "TeamsPage");
 const TeamPage = named(() => import("./pages/TeamsPage.jsx"), "TeamPage");
 const DiscoverPage = lazy(() => import("./pages/DiscoverPage.jsx"));
+const HotColdPage = lazy(() => import("./pages/HotColdPage.jsx"));
 const AboutPage = lazy(() => import("./pages/AboutPage.jsx"));
 const MeRedirect = named(() => import("./pages/AboutPage.jsx"), "MeRedirect");
 const MyPicksPage = lazy(() => import("./pages/MyPicksPage.jsx"));
@@ -103,6 +104,7 @@ export default function App() {
           <Route path="/teams" element={guarded(<TeamsPage league={league} />)} />
           <Route path="/teams/:league/:id" element={guarded(<TeamPage />)} />
           <Route path="/discover" element={guarded(<DiscoverPage />)} />
+          <Route path="/hot-cold" element={guarded(<HotColdPage />)} />
           <Route path="/about" element={guarded(<AboutPage />)} />
           <Route path="/terms" element={guarded(<TermsPage />)} />
           <Route path="/play-of-the-day" element={guarded(<PlayOfDayHistoryPage />)} />

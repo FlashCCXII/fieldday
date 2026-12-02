@@ -1,21 +1,23 @@
 // src/components/ui/Button.jsx
+//
+// DESIGN.md, "Buttons": primary is an Ink fill with Page-coloured text,
+// secondary a 1px Ink outline, 4px corners. One primary action per screen.
 import React from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "../../utils/cn.js";
 
 const VARIANTS = {
-  primary: "bg-accent text-accent-fg hover:bg-accent-hover disabled:hover:bg-accent",
-  secondary:
-    "bg-elevated text-content border border-line hover:border-line-strong hover:bg-line/40",
+  primary: "bg-content text-canvas hover:bg-content/85 disabled:hover:bg-content",
+  secondary: "border border-content text-content hover:bg-elevated",
   ghost: "text-muted hover:text-content hover:bg-elevated",
-  danger: "bg-negative text-white hover:opacity-90",
+  danger: "bg-negative text-canvas hover:opacity-90",
 };
 
 const SIZES = {
-  sm: "h-8 px-3 text-sm gap-1.5",
-  md: "h-10 px-4 text-sm gap-2",
-  // 44px minimum touch target for primary mobile actions
-  lg: "h-11 px-5 text-[0.9375rem] gap-2",
+  sm: "h-9 px-3 text-sm gap-1.5",
+  // 44px: the minimum tap target
+  md: "h-11 px-4 text-[0.9375rem] gap-2",
+  lg: "h-12 px-5 text-base gap-2",
 };
 
 const Button = React.forwardRef(function Button(
@@ -28,7 +30,7 @@ const Button = React.forwardRef(function Button(
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        "inline-flex items-center justify-center rounded-lg font-medium transition-colors",
+        "inline-flex items-center justify-center rounded font-semibold transition-colors",
         "disabled:cursor-not-allowed disabled:opacity-50",
         VARIANTS[variant],
         SIZES[size],

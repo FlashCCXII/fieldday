@@ -73,14 +73,17 @@ export function formatStart(game, withDate = false) {
 // How long after kickoff a game is presumed still in progress. Past this and
 // still without a score, it's "result pending" (scores arrive with the data
 // refresh, not live).
-const LIVE_HOURS = { nfl: 4, cfb: 4.5, nba: 3 };
+// How long after the start a game can still be on. Kept close to the backend's
+// results clock (core/results_due.GAME_HOURS), so a finished match reads
+// "Result pending", not "Live" (soccer showed Live 3 hours after kickoff).
+const LIVE_HOURS = { nfl: 4, cfb: 4.5, nba: 3, wnba: 2.5, nhl: 3, mlb: 3.5, soccer: 2.25 };
 
 /** "final" | "live" | "pending" | "upcoming". */
 export function gameStatus(game, now = new Date()) {
   if (game?.is_final) return "final";
   const d = startDate(game);
   if (!d || now < d) return "upcoming";
-  const hours = LIVE_HOURS[game?.league] ?? 4;
+  const hours = LIVE_HOURS[game?.league] ?? LIVE_HOURS[game?.sport] ?? 4;
   return now - d < hours * 3600000 ? "live" : "pending";
 }
 

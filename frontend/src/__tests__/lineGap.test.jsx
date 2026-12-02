@@ -46,11 +46,11 @@ describe("LineGapNotice", () => {
   });
   it("noticeable wording", () => {
     render(<LineGapNotice projected={70} postedLine={100} compact />);
-    expect(screen.getByTestId("line-gap").textContent).toBe(COPY.lineGap.noticeable);
+    expect(screen.getByTestId("line-gap").textContent).toBe(`!${COPY.lineGap.noticeable}`);
   });
   it("a small line flags with an sd", () => {
     render(<LineGapNotice projected={8} postedLine={4.5} sd={2.3} compact />);
-    expect(screen.getByTestId("line-gap").textContent).toBe(COPY.lineGap.major);
+    expect(screen.getByTestId("line-gap").textContent).toBe(`!${COPY.lineGap.major}`);
   });
   it("renders nothing when close", () => {
     const { container } = render(<LineGapNotice projected={98} postedLine={100} />);
