@@ -116,9 +116,14 @@ GitHub: FlashCCXII/fieldday (private).
   Stage 2 done (3778fdd): Top plays (every row marked: each is a top play),
   Games, the game page (score line, top plays, Team props table out on the
   page, rosters). Review: https://claude.ai/artifact/7qEMQj51uWiiVWzUAGKxW7
-  Next (stage 3): the projection view (PlayerProjectionPanel: still upper-case
-  labels and rounded tiles), then Hot & Cold board, Playbook, Players
-  ("Tonight's players"), Discover with the leaderboard, Past weeks, the rest.
+  Feature names are title case everywhere (Daniel): Top Plays, Play of the
+  Day, Hot & Cold, Past Weeks, My Picks, Pick Slip, Team Props (DESIGN.md).
+  Stage 3 done: the projection view, Hot & Cold board, Playbook, Players
+  (search first, Tonight's Players), Discover (Popular Picks, Leaderboard),
+  Community (people, Following), Past Weeks. The market detail's chances are
+  a POST, so the GET-only preview proxy can't show them; check on the site.
+  Left: My Picks, the player page, team pages, Settings, About, Play of the
+  Day history, the slip panel, sign-in, the old /design page.
   Preview with live data: a scratch Vite config proxying GETs to
   the public site (VITE_API_URL=/prodapi), screenshots over the DevTools protocol
   (headless Chrome won't lay out narrower than ~500px from the command line).

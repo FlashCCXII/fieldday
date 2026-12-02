@@ -260,7 +260,7 @@ def public_week(db: Session, league: str, season: int, week: int) -> dict:
     return {
         "league": league, "season": season, "week": week, "label": full["label"],
         "reconstructed": "reconstructed" in full["kinds"],
-        "top_label": "Top Picks" if featured else "Our strongest calls",
+        "top_label": "Top Plays" if featured else "Strongest Calls",
         "status": {"games": len(out_games), "final": final, "in_progress": len(out_games) - final},
         "summary": {"top": _tally([c for c in all_chips if c["top"]]), "all": _tally(all_chips)},
         "games": out_games,

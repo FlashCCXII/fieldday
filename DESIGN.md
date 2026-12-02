@@ -290,7 +290,10 @@ went wrong and how to fix it. No illustrations.
   then Top Pickers with their recent slips, results as a check or cross with
   the word). Signed out, the Leaderboard says why and offers Sign in.
 - **Past Weeks:** the track record as a results sheet, with every number
-  carrying its sample size.
+  carrying its sample size. The week's record leads in `type-stat` ("25 of
+  33") with the percentage in words; each game is a section (the score in
+  mono), each player a row with a check, cross or dash per market, opening to
+  projected, had, line and our side.
 
 ## Accessibility
 

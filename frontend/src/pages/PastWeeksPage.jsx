@@ -12,16 +12,15 @@
 import React, { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, History, Minus, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Minus, X } from "lucide-react";
 
-import Card from "../components/ui/Card.jsx";
-import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
+import SectionHead from "../components/sheet/SectionHead.jsx";
+import DirectionTag from "../components/data/DirectionTag.jsx";
 import DevPastWeek from "../components/history/DevPastWeek.jsx";
 import { api } from "../services/api.js";
 import { useLeagueMeta } from "../hooks/useLeagues.js";
 import { useUserSettings } from "../hooks/useUserSettings.js";
-import { SidePill } from "../components/picks/StatStrip.jsx";
 import { marketLabel } from "../design/icons.js";
 import { COPY, GLOSSARY } from "../copy/index.js";
 import { cn } from "../utils/cn.js";
@@ -29,22 +28,27 @@ import { cn } from "../utils/cn.js";
 // Sports with player projections (backend history/routes.py SUPPORTED).
 const SUPPORTED = ["nfl", "nba", "wnba", "mlb", "nhl", "cfb", "epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl"];
 
+// Results as a marked-up sheet (DESIGN.md, "Results"): a check in Pen Green,
+// a cross in Pen Red, a dash in Ink, always with its word for screen readers.
 const OUTCOME = {
-  hit: { icon: Check, cls: "border-positive/30 bg-positive/10 text-positive", word: "hit" },
-  miss: { icon: X, cls: "border-negative/30 bg-negative/10 text-negative", word: "missed" },
-  push: { icon: Minus, cls: "border-line bg-elevated text-muted", word: GLOSSARY.push.label.toLowerCase() },
-  dnp: { icon: Minus, cls: "border-line bg-elevated text-subtle", word: GLOSSARY.dnp.label.toLowerCase() },
-  pending: { icon: null, cls: "border-line border-dashed text-subtle", word: "not played yet" },
+  hit: { icon: Check, cls: "text-positive", word: "hit" },
+  miss: { icon: X, cls: "text-negative", word: "missed" },
+  push: { icon: Minus, cls: "text-content", word: GLOSSARY.push.label.toLowerCase() },
+  dnp: { icon: Minus, cls: "text-subtle", word: GLOSSARY.dnp.label.toLowerCase() },
+  pending: { icon: null, cls: "text-subtle", word: "not played yet" },
 };
+const PW = COPY.pastWeeks;
+const NAV = "inline-flex h-11 w-11 items-center justify-center rounded border border-content text-content hover:bg-elevated disabled:border-line disabled:text-subtle";
 const round = (v) => (v == null ? null : Math.round(Number(v) * 10) / 10);
 
 function Chip({ c }) {
   const o = OUTCOME[c.outcome] ?? OUTCOME.pending;
   const Icon = o.icon;
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold", o.cls)}>
-      {marketLabel(c.market)}
-      {Icon ? <Icon className="h-3 w-3" aria-label={o.word} /> : null}
+    <span className="inline-flex items-center gap-1 text-sm">
+      <span className="text-content">{marketLabel(c.market)}</span>
+      {Icon ? <Icon className={cn("h-4 w-4", o.cls)} strokeWidth={2.5} aria-label={o.word} />
+        : <span className="type-agate">{PW.pending}</span>}
     </span>
   );
 }
@@ -55,14 +59,13 @@ function Detail({ c }) {
   const bits = [["Projected", round(c.expected)], had ? null : ["Had", round(c.actual)], c.line != null ? ["Line", c.line] : null]
     .filter(Boolean);
   return (
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted">
+    <li className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-sm text-muted">
       <span className="font-semibold text-content">{marketLabel(c.market)}</span>
       {bits.map(([label, value]) => (
-        <span key={label}><span aria-hidden="true" className="mr-2 text-subtle">·</span>{label} <span className="tnum font-semibold text-content">{value}</span></span>
+        <span key={label}><span className="type-agate">{label}</span> <span className="font-mono font-semibold tnum text-content">{value}</span></span>
       ))}
-      {had ? <span><span aria-hidden="true" className="mr-2 text-subtle">·</span>{had}</span> : null}
-      {c.side ? <SidePill direction={c.side} /> : null}
-      {c.side && c.chance != null ? <span className="tnum text-xs font-semibold text-accent-text">{c.chance}%</span> : null}
+      {had ? <span>{had}</span> : null}
+      {c.side ? <DirectionTag direction={c.side} probability={c.chance} /> : null}
     </li>
   );
 }
@@ -72,39 +75,38 @@ function PlayerCard({ p, onlyTop }) {
   const chips = onlyTop ? p.chips.filter((c) => c.top) : p.chips;
   if (!chips.length) return null;
   return (
-    <li className="border-t border-line first:border-t-0">
+    <li>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
-              className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-elevated/50">
+              className="flex min-h-12 w-full items-center gap-3 py-2.5 pr-1 text-left hover:bg-elevated">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-content">
-            {p.name} <span className="text-xs font-normal text-subtle">· {p.team_abbr}</span>
+          <p className="flex min-w-0 items-baseline gap-2">
+            <span className="type-row truncate">{p.name}</span>
+            <span className="type-agate">{p.team_abbr}</span>
           </p>
-          <div className="mt-1 flex flex-wrap gap-1">{chips.map((c) => <Chip key={c.market} c={c} />)}</div>
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">{chips.map((c) => <Chip key={c.market} c={c} />)}</div>
         </div>
-        <ChevronDown className={cn("h-4 w-4 shrink-0 text-subtle transition-transform", open && "rotate-180")} aria-hidden="true" />
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-subtle transition-transform", open && "rotate-180")} strokeWidth={1.75} aria-hidden="true" />
       </button>
-      {open ? <ul className="space-y-1 px-4 pb-3">{chips.map((c) => <Detail key={c.market} c={c} />)}</ul> : null}
+      {open ? <ul className="space-y-1.5 pb-3">{chips.map((c) => <Detail key={c.market} c={c} />)}</ul> : null}
     </li>
   );
 }
 
 function Summary({ data, showAll }) {
   const t = showAll ? data.summary.all : data.summary.top;
-  const what = showAll ? "Our projections" : `Our ${data.top_label}`;
-  const status = data.status.in_progress
-    ? `${data.status.in_progress} ${data.status.in_progress === 1 ? "game" : "games"} still to finish`
-    : "Final";
+  const what = showAll ? PW.allProjections : data.top_label;
+  const status = data.status.in_progress ? PW.stillToFinish(data.status.in_progress) : COPY.sheet.final;
   return (
     <div className="space-y-1">
-      <p className="text-xs font-semibold uppercase tracking-wider text-subtle">{data.label} · {status}</p>
+      <p className="type-agate flex flex-wrap gap-x-4"><span>{data.label}</span><span>{status}</span></p>
       {t.n === 0 ? (
-        <p className="type-row text-content">No results yet - check back after the games.</p>
-      ) : t.small ? (
-        <p className="type-row text-content">
-          Too early to call: {t.hits} of {t.n} hit so far.
-        </p>
+        <p className="type-row">{PW.noResults}</p>
       ) : (
-        <p className="type-row text-content">{what} hit {t.hits} of {t.n}.</p>
+        // The record leads, and always carries its sample size (DESIGN.md, "Pages").
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <p className="type-stat">{PW.record(t.hits, t.n)}</p>
+          <p className="text-[0.9375rem] text-muted">{t.small ? PW.tooEarly(what) : PW.hit(what, Math.round((100 * t.hits) / t.n))}</p>
+        </div>
       )}
     </div>
   );
@@ -112,24 +114,22 @@ function Summary({ data, showAll }) {
 
 function WeekPicker({ list, idx, go, season, week }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-1.5">
       <button type="button" aria-label="Earlier week" disabled={idx < 0 || idx >= list.length - 1}
-              onClick={() => go(list[idx + 1])}
-              className="rounded-md border border-line p-1.5 text-muted hover:text-content disabled:opacity-40">
-        <ChevronLeft className="h-4 w-4" />
+              onClick={() => go(list[idx + 1])} className={NAV}>
+        <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
       </button>
       <select aria-label="Week" value={`${season}-${week}`}
               onChange={(e) => { const [s, w] = e.target.value.split("-").map(Number); go({ season: s, week: w }); }}
-              className="rounded-md border border-line bg-canvas px-2 py-1.5 text-sm text-content">
+              className="h-11 rounded border border-content bg-canvas px-2 text-base font-semibold text-content">
         {list.map((w) => (
           <option key={`${w.season}-${w.week}`} value={`${w.season}-${w.week}`}>
             {w.label ?? `Week ${w.week}`}{w.live ? "" : " (rebuilt)"}
           </option>
         ))}
       </select>
-      <button type="button" aria-label="Later week" disabled={idx <= 0} onClick={() => go(list[idx - 1])}
-              className="rounded-md border border-line p-1.5 text-muted hover:text-content disabled:opacity-40">
-        <ChevronRight className="h-4 w-4" />
+      <button type="button" aria-label="Later week" disabled={idx <= 0} onClick={() => go(list[idx - 1])} className={NAV}>
+        <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
       </button>
     </div>
   );
@@ -170,55 +170,47 @@ export default function PastWeeksPage({ league }) {
     ...g, shown: showAll ? g.players : g.players.filter((p) => p.top),
   })).filter((g) => g.shown.length), [data.data, showAll]);
 
-  const header = <PageHeader overline={meta.short_name} title={COPY.nav.pastWeeks}
-                             subtitle="What we expected before each game, next to what happened." />;
+  const header = <PageHeader overline={meta.short_name} title={COPY.nav.pastWeeks} subtitle={PW.subtitle} />;
+  const note = (title, text) => (
+    <div className="border-t-[1.5px] border-line-strong py-4">
+      <p className="type-row">{title}</p>
+      {text ? <p className="type-body mt-1 text-sm">{text}</p> : null}
+    </div>
+  );
 
-  if (!SUPPORTED.includes(league)) {
-    return (<div>{header}<Card><EmptyState icon={History} title="Player sports only"
-              description="Past Weeks covers the sports with player projections - NFL, NBA, WNBA, MLB and NHL." /></Card></div>);
-  }
-  if (weeks.isLoading) return <div>{header}<div className="skeleton h-64 rounded-card" /></div>;
-  if (!list.length) {
-    return (<div>{header}<Card><EmptyState icon={History} title="Nothing to look back on yet"
-              description="Every projection is saved before its game. Check back after this week's games." /></Card></div>);
-  }
+  if (!SUPPORTED.includes(league)) return <div>{header}{note(PW.playersOnly, PW.playersOnlyHint)}</div>;
+  if (weeks.isLoading) return <div>{header}<div className="skeleton h-64" /></div>;
+  if (!list.length) return <div>{header}{note(PW.nothingYet, PW.nothingYetHint)}</div>;
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-3xl space-y-6">
       {header}
       <WeekPicker list={list} idx={idx} go={go} season={season} week={week} />
       {dev ? <DevPastWeek league={league} season={season} week={week} /> : data.isLoading ? (
-        <div className="skeleton h-64 rounded-card" />
+        <div className="skeleton h-64" />
       ) : data.isError ? (
-        <Card><EmptyState icon={History} tone="negative" title="Couldn't load this week" description={data.error?.message} /></Card>
+        note(PW.loadFailed, data.error?.message)
       ) : data.data ? (
         <>
-          <Card className="space-y-3 p-4">
+          <div className="space-y-2 border-y-[1.5px] border-line-strong py-4">
             <Summary data={data.data} showAll={showAll} />
-            <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4">
               <button type="button" onClick={toggleAll} aria-pressed={showAll}
-                      className="font-semibold text-accent-text hover:underline">
-                {showAll ? `Show ${data.data.top_label} only` : "Show all players"}
+                      className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-text hover:underline">
+                {showAll ? PW.showTop(data.data.top_label) : PW.showAll}
               </button>
-              {data.data.reconstructed ? (
-                <span className="text-subtle" title="Rebuilt afterwards from what was known before each game, by today's model.">
-                  Some projections were rebuilt afterwards.
-                </span>
-              ) : null}
+              {data.data.reconstructed ? <span className="type-agate">{PW.rebuilt}</span> : null}
             </div>
-          </Card>
+          </div>
           {games.length ? games.map((g) => (
-            <Card key={g.game_id} className="overflow-hidden">
-              <h3 className="tnum flex items-center justify-between border-b border-line px-4 py-2.5 text-sm font-semibold text-content">
-                <span>{g.away_abbr} {g.final ? g.away_score : ""} <span className="text-subtle">@</span> {g.home_abbr} {g.final ? g.home_score : ""}</span>
-                <span className="text-xs font-normal text-subtle">{g.final ? "Final" : "Not final"}</span>
-              </h3>
-              <ul>{g.shown.map((p) => <PlayerCard key={p.player_id} p={p} onlyTop={!showAll} />)}</ul>
-            </Card>
-          )) : (
-            <Card><EmptyState icon={History} title={showAll ? "No projections this week" : `No ${data.data.top_label} this week`}
-                              description={showAll ? "" : "Tap \"Show all players\" to see everything we projected."} /></Card>
-          )}
+            <section key={g.game_id} aria-label={`${g.away_abbr} at ${g.home_abbr}`} className="min-w-0">
+              <SectionHead title={
+                <span className="font-mono tnum">
+                  {g.away_abbr} {g.final ? g.away_score : ""} <span className="font-normal text-subtle">@</span> {g.home_abbr} {g.final ? g.home_score : ""}
+                </span>} note={g.final ? COPY.sheet.final : PW.notFinal} />
+              <ul className="divide-y divide-line border-b border-line">{g.shown.map((p) => <PlayerCard key={p.player_id} p={p} onlyTop={!showAll} />)}</ul>
+            </section>
+          )) : note(showAll ? PW.noneAll : PW.noneTop(data.data.top_label), showAll ? null : PW.noneTopHint)}
         </>
       ) : null}
     </div>

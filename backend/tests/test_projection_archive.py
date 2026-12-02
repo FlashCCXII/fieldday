@@ -157,7 +157,7 @@ check("no acronyms or internal counts in the public view",
 chip = next(c for g in pub["games"] for p in g["players"] for c in p["chips"])
 check("chips carry plain fields", set(chip), {"market", "outcome", "expected", "actual", "line", "side", "chance", "top"})
 check("summary counts hits out of graded", set(pub["summary"]["all"]), {"hits", "n", "small"})
-check("weeks before Top Picks were flagged are labelled honestly", pub["top_label"] in ("Top Picks", "Our strongest calls"), True)
+check("weeks before Top Picks were flagged are labelled honestly", pub["top_label"] in ("Top Plays", "Strongest Calls"), True)
 os.environ["ADMIN_UIDS"] = "uid-admin"
 from fastapi import HTTPException  # noqa: E402
 from core.models import User  # noqa: E402
