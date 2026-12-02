@@ -280,8 +280,10 @@ went wrong and how to fix it. No illustrations.
   - Roster rows: position in agate, the name, any injury status in pen.
 - **Hot & Cold:** its own tab. Form lines grouped by sport, with the
   hot/cold toggle and last 10 or 5.
-- **Players:** "Tonight's players", search first, each with his best row.
-  Alphabetical rosters move into the team pages.
+- **Players:** search first (a 16px field, filters once you search). With no
+  search, "Tonight's Players": who plays soonest, each player's best play as
+  a marked row. Search results are rows: position, name, team badge and
+  league, status. Alphabetical rosters live on the team and game pages.
 - **Discover:** popular picks and the leaderboard.
 - **Past Weeks:** the track record as a results sheet, with every number
   carrying its sample size.

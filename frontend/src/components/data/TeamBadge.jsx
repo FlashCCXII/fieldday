@@ -38,6 +38,9 @@ export default function TeamBadge({ brand, abbr, size = "sm", className }) {
     );
   }
 
+  // Nothing to print (an FCS team with no abbreviation): no empty box.
+  if (!code) return null;
+
   const shadows = [
     keyline ? `inset 0 0 0 ${s.keyline}px ${keyline}` : null,
     colors?.edge ? "0 0 0 1px rgb(var(--fd-line))" : null,

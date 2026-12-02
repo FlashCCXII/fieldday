@@ -233,6 +233,26 @@ export const COPY = {
     loadFailed: "We couldn't load the schedule. Try again in a minute.",
     tryAgain: "Try again",
   },
+  // Players (pages/PlayersPage.jsx): search first, then who's playing soonest.
+  playersPage: {
+    title: "Players",
+    subtitle: "Search any player, or start with who's playing next.",
+    search: "Search players",
+    tonight: "Tonight's Players",
+    onDay: (day) => `Players, ${day}`,
+    bestNote: "Each player's best play",
+    results: "Search Results",
+    none: "No players with a top play right now. Search for anyone above.",
+    noMatch: "No players match. Try another name or filter.",
+    typeMore: "Type at least two letters to search.",
+    showMore: (n) => `Show more (${n} left)`,
+    team: "Team",
+    allTeams: "All teams",
+    pickSport: "Pick a sport first",
+    position: "Position",
+    allPositions: "All positions",
+    injury: "Injury status",
+  },
   // One game (pages/MatchupPage.jsx).
   game: {
     back: "Back",
