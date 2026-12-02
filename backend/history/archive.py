@@ -46,13 +46,20 @@ LEAGUE_MARKETS = {
     "wnba": {"player": ["POINTS", "REBOUNDS", "ASSISTS", "THREES"]},
     "nhl": {"skater": ["POINTS", "SHOTS_ON_GOAL", "ASSISTS"], "goalie": ["SAVES"]},
     "mlb": {"batter": ["HITS", "TOTAL_BASES", "HITS_RUNS_RBIS"], "pitcher": ["PITCHER_STRIKEOUTS", "PITCHER_OUTS"]},
-    "cfb": {"passer": ["PASSING_YARDS", "PASS_COMPLETIONS"], "rusher": ["RUSHING_YARDS", "RUSHING_ATTEMPTS"],
+    "cfb": {"passer": ["PASSING_YARDS", "PASS_COMPLETIONS", "PASS_ATTEMPTS", "PASSING_TDS"],
+            "rusher": ["RUSHING_YARDS", "RUSHING_ATTEMPTS", "RUSH_REC_YARDS"],
             "receiver": ["RECEIVING_YARDS", "RECEPTIONS"]},
-    **{lg: {"forward": ["SHOTS", "SHOTS_ON_TARGET"], "midfielder": ["SHOTS", "PASSES"],
-            "defender": ["PASSES", "TACKLES"], "keeper": ["SAVES"]}
+    # Every Top Picks market (main.GAMELINES_PICK_MARKETS) is here too, so picks have a track record.
+    **{lg: {"forward": ["SHOTS", "SHOTS_ON_TARGET"],
+            "midfielder": ["SHOTS", "SHOTS_ON_TARGET", "PASSES", "TACKLES"],
+            "defender": ["SHOTS", "SHOTS_ON_TARGET", "PASSES", "TACKLES"], "keeper": ["SAVES"]}
        for lg in ("epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")},
 }
 ARCHIVE_LEAGUES = ("nfl", "nba", "wnba", "mlb", "nhl", "cfb", "epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")
+# projection-snapshots.yml runs these in two parallel jobs (each with its own time limit),
+# so a slow NBA/NHL night can't starve CFB and soccer. Every league is in exactly one.
+SNAPSHOT_JOBS = {"core": ("nfl", "nba", "wnba", "mlb", "nhl"),
+                 "cfb-soccer": ("cfb", "epl", "laliga", "bundesliga", "seriea", "ligue1", "ucl")}
 # Reconstruction: how many per team, by pre-game usage.
 RECONSTRUCT_DEPTH = {"QB": ("pass_attempts", 1), "RB": ("touches", 2), "WR": ("targets", 3), "TE": ("targets", 1)}
 PREGAME_HOURS = 4          # a snapshot this close to kickoff is the "pregame" one
@@ -393,8 +400,17 @@ def _final_and_lines(db, league, gid):
     g = db.get(LeagueGame, gid)
     if g is None or g.home_score is None:
         return False, {}
-    rows = db.query(LeaguePlayerGameStat).filter(LeaguePlayerGameStat.game_id == gid)
-    return True, {str(r.player_id): (True, lambda m, r=r: props.value(props.market(league, m), r.stats or {}))
+    rows = db.query(LeaguePlayerGameStat).filter(LeaguePlayerGameStat.game_id == gid).all()
+    fill = lambda r: r.stats or {}  # noqa: E731
+    if league == "cfb":
+        # As the projection counts them (props.project): CFBD lists a player only under
+        # categories he recorded something in, so a receiver's 0-catch game reads 0, not None.
+        from gamelines.cfb_source import fill_zeros
+        from gamelines.models import LeaguePlayer
+        pos = dict(db.query(LeaguePlayer.id, LeaguePlayer.position)
+                   .filter(LeaguePlayer.id.in_([r.player_id for r in rows])).all())
+        fill = lambda r: fill_zeros(r.stats or {}, pos.get(r.player_id))  # noqa: E731
+    return True, {str(r.player_id): (True, lambda m, r=r: props.value(props.market(league, m), fill(r)))
                   for r in rows}
 
 
@@ -509,14 +525,19 @@ def main(argv=None):
     ap.add_argument("--through", type=int, help="reconstruct weeks --week..--through")
     ap.add_argument("--leagues", default=",".join(ARCHIVE_LEAGUES),
                     help="snapshot these leagues (reconstruct is NFL only)")
+    ap.add_argument("--job", choices=sorted(SNAPSHOT_JOBS), help="snapshot one SNAPSHOT_JOBS group instead of --leagues")
+    ap.add_argument("--skip-fill", action="store_true",
+                    help="don't settle actuals first (the workflow's other job does it)")
     args = ap.parse_args(argv)
     run_migrations(engine)
     db = SessionLocal()
     try:
         if args.action == "snapshot":
-            fill_actuals(db)
+            if not args.skip_fill:
+                fill_actuals(db)
             from core import leagues as _leagues
-            for lg in [x.strip() for x in args.leagues.split(",") if x.strip()]:
+            chosen = SNAPSHOT_JOBS[args.job] if args.job else [x.strip() for x in args.leagues.split(",") if x.strip()]
+            for lg in chosen:
                 if not _leagues.is_live(lg):
                     continue
                 try:

@@ -47,11 +47,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Two parallel jobs, each with its own 45 minutes (history/archive.py SNAPSHOT_JOBS):
+  # NFL/NBA/WNBA/MLB/NHL ran out of time on some Dec 2026 runs, and CFB and soccer
+  # come after them. The core job settles actuals; the other skips that step.
   snapshot:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -70,6 +74,29 @@ jobs:
             ARGS="--season ${{ inputs.season }} --week ${{ inputs.week }}"
             [ -n "${{ inputs.through }}" ] && ARGS="$ARGS --through ${{ inputs.through }}"
             python -m history.archive reconstruct $ARGS
+          elif [ "$ACTION" = "snapshot" ]; then
+            python -m history.archive snapshot --job core
           else
             python -m history.archive "$ACTION"
           fi
+
+  snapshot-cfb-soccer:
+    if: ${{ (inputs.action || 'snapshot') == 'snapshot' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: Check secrets
+        run: '[ -n "$DATABASE_URL" ] || { echo "::error::DATABASE_URL secret is not set"; exit 1; }'
+      - name: Run
+        working-directory: backend
+        run: python -m history.archive snapshot --job cfb-soccer --skip-fill
