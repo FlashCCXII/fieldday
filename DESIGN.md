@@ -12,16 +12,22 @@ paper, and the plays the model likes are already marked in highlighter. Hot &
 Cold reads like a racing form: every player carries his last 10 against the line.
 
 **The one rule.** The highlighter means one thing: a top play, a pick the model
-features. It is the only loud color on any screen, so it pulls the eye to the
-top plays first. Never use it for decoration, buttons, links, selection, hover
-or "new". If everything is highlighted, nothing is.
+features. It is the only fill color on any row and the only yellow on any
+screen, so it pulls the eye to the top plays first. Never use it for
+decoration, buttons, links, selection, hover or "new". If everything is
+highlighted, nothing is.
+
+Other color is pen work, written on the sheet rather than filled in: green and
+red for over and under (and for won and lost), orange and blue for hot and
+cold, and each team's own color in its badge.
 
 ## Principles
 
 1. **Data is the design.** Tables and numbers are the best-made part of every
    page. Tabular figures everywhere digits line up.
 2. **Quiet page, one mark.** Ink, paper, hairline rules. Color is reserved: the
-   highlighter for top plays, pen green and pen red for results.
+   highlighter for top plays, pens for direction, results and form, and team
+   colors in team badges.
 3. **Find a top play in under 10 seconds.** Every page that can show a top play
    shows the marked rows before anything else.
 4. **Same parts everywhere.** A play row, a game row and a form line look and
@@ -49,7 +55,11 @@ classes don't change. Contrast is WCAG 2.1, measured on Page.
 | `accent` | Rule Blue: links, selected tab, focus, row numbers | `#2F55C8` | `#8AA6F2` | 6.0 / 7.7 |
 | `highlight` (new) | The highlighter band | `#F5E04A` | `#F5E04A` | ink on it 13.5 |
 | `positive` | Pen Green: hit, won | `#1F7A4D` | `#5CC28B` | 4.9 / 8.4 |
-| `negative` | Pen Red: miss, lost | `#B83A2E` | `#F08A7E` | 5.3 / 7.6 |
+| `negative` | Pen Red: miss, lost | `#B42338` | `#F47C8A` | 6.0 / 7.1 |
+| `over` | Over (Pen Green) | `#1F7A4D` | `#5CC28B` | 4.9 / 8.4 |
+| `under` | Under (Pen Red) | `#B42338` | `#F47C8A` | 6.0 / 7.1 |
+| `hot` | Hot form | `#B83F0A` | `#FB923C` | 5.2 / 8.1 |
+| `cold` | Cold form | `#0369A1` | `#38BDF8` | 5.5 / 8.6 |
 | `warning` | Cautions: line gap, Questionable | `#8A5300` | `#E3A64F` | 5.9 / 8.6 |
 
 Rules:
@@ -58,13 +68,22 @@ Rules:
 - **A marked row never relies on yellow alone.** The band is 1.24:1 against the
   page. Marked rows also get the Rule Blue number and bold figures.
 - **Pen colors go on Page or Paper only.** Pen Green on `elevated` is 4.49:1.
-- **Direction (over or under) is typography, not color:** `o44.5`, `u1.5`. The
-  old teal and orange over/under colors retire.
-- **Teams are their abbreviation in ink.** No team-colored badges. They added
-  color noise and failed contrast (4.43:1 white on Panthers blue).
+  On the highlighter, over and under use the deep pens: `#17603C` (5.6:1) and
+  `#9A1D2F` (6.0:1), in both modes.
+- **Over is green and under is red, and always carries its letter:** `o44.5`,
+  `u1.5`. The letter means color is never the only cue.
+- **Won and lost use the same pens** but always come with a check or a cross
+  and the word, so a winning under never reads as a loss.
+- **Hot is orange and cold is blue.** Each has its icon (flame, snowflake) and
+  word. Hot is kept apart from the highlighter yellow and cold from Rule Blue.
+- **Team badges keep their team colors.** The text is white or Ink, whichever
+  contrasts more. If neither reaches 4.5:1 (Panthers blue is 4.0 and 4.5), the
+  fill is darkened until white does. A white or black badge gets a hairline
+  edge so it doesn't vanish into the page.
 - **No gradients, glows, blurs or tinted cards.**
-- **The logo mark prints in Ink**, one color like a sheet's masthead. The
-  magenta palette retires.
+- **The logo mark prints in Ink**, one color like a sheet's masthead. A
+  variation with the top pennant in highlighter is on offer (the brand is the
+  mark on the sheet). Daniel picks. The magenta palette retires.
 
 ## Type
 
@@ -163,10 +182,11 @@ right ("3 marked", "last 10 vs the line"), and the heavy rule under it.
   agate. It doesn't get a second color.
 
 **Form line** (Hot & Cold). The player, his team, the market and line, and
-"9 of 10". Under it, 10 marks in mono Ink, oldest first. A filled dot `●` is a
-game over the line and an open dot `○` a game under it. The marks stay Ink,
-because over and under are direction, not results: a cold streak isn't a run
-of losses. A row shows our chance only where we have a projection.
+"9 of 10". Under it, 10 marks in mono, oldest first. A filled dot `●` is a
+game over the line and an open dot `○` a game under it. The marks take the
+row's temperature, orange for hot and blue for cold, so a cold streak never
+looks like a run of losses. A row shows our chance only where we have a
+projection.
 
 **Game row.** "MEM @ DET", the time, the spread and the total in mono,
 right-aligned. Tapping opens the game page. On the game page, team props are a
@@ -206,10 +226,14 @@ bottom on phones and to the side on desktop. The legs are play rows, and the
 total chance is in `type-stat`.
 
 **Navigation.**
-- Phone: a bottom tab bar with Top plays, Games, Hot & Cold, Playbook, More.
-- Desktop: the same five as text links in the masthead.
-- More: Players, Teams, Discover (popular picks and the leaderboard), Past
-  weeks, About, Settings.
+- Phone: the standard bottom tab bar, five tabs with an icon and a label:
+  Today, Games, Hot & Cold, Playbook, More. Today is Home, and the full Top
+  plays list counts as Today. The tab bar sits above the safe area, and the
+  selected tab is Ink with a Rule Blue bar on top.
+- Desktop: the same five as text links in the masthead, which stays on
+  screen as you scroll.
+- More: My picks, Top plays, Players, Teams, Discover (popular picks and the
+  leaderboard), Past weeks, About, Settings.
 - Icons are lucide at 1.75 stroke, always with a label.
 
 **Empty states and errors.** One plain sentence saying what's missing and what
@@ -254,8 +278,8 @@ went wrong and how to fix it. No illustrations.
 ## Don't
 
 - Highlight anything that isn't a top play.
-- Add a second accent color, a gradient, glow, glassmorphism or team-colored
-  fills.
+- Add a second accent color, a gradient, glow or glassmorphism. Team colors
+  stay inside team badges, never on rows or cards.
 - Use grids of identical rounded cards. The unit is the row.
 - Put the same radius and shadow on everything. The page is flat paper.
 - Use all-caps labels, numbered "01 / 02" markers, middle dots, or arrows on
@@ -266,12 +290,12 @@ went wrong and how to fix it. No illustrations.
 
 ## Implementation notes
 
-- **Fonts are self-hosted with Fontsource,** like Inter and Barlow today. The
-  new packages are Archivo (variable, with the width axis) and IBM Plex Mono.
-  Both are new dependencies, to be approved before they're added. Inter and
+- **Fonts are self-hosted with Fontsource:** `@fontsource-variable/archivo`
+  (the width axis) and `@fontsource/ibm-plex-mono` (approved 2 Dec). Inter and
   Barlow are removed once nothing uses them.
 - **Tokens:** redefine the `--fd-*` values for both modes, add
-  `--fd-highlight`, and retire `brand-bright`, `blush`, `over` and `under` as
-  their uses are replaced.
+  `--fd-highlight`, `--fd-hot`, `--fd-cold` and the deep pens for the
+  highlighter, and retire `brand-bright` and `blush` as their uses are
+  replaced. `over` and `under` stay as names, now on the pens.
 - **Order:** Home and the play row first, then Top plays, Games and the game
   page, Hot & Cold, Playbook, then the rest.
