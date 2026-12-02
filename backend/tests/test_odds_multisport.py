@@ -36,7 +36,26 @@ check("abbreviated club name", team_names_match("Man City", "Manchester City"), 
 check("club words", team_names_match("Arsenal", "Arsenal FC"), True)
 check("short form", team_names_match("Bayern", "Bayern Munich"), True)
 check("different clubs", team_names_match("Man United", "Manchester City"), False)
-check("initialisms aren't guessed", team_names_match("PSG", "Paris Saint Germain"), False)
+check("initialisms aren't guessed", team_names_match("OM", "Olympique Marseille"), False)
+# ESPN's short names (ours) vs the books' full names, as the Odds refresh log printed them.
+for ours, theirs in [("Barça", "Barcelona"), ("HSV", "Hamburger SV"), ("M'gladbach", "Borussia Monchengladbach"),
+                     ("PSG", "Paris Saint Germain"), ("Stade Rennais", "Rennes"), ("Shaktar", "Shakhtar Donetsk"),
+                     ("PAE AEK", "AEK Athens"), ("Sporting CP", "Sporting Lisbon"), ("Sl. Bratislava", "ŠK Slovan Bratislava")]:
+    check(f"alias {ours} ~ {theirs}", team_names_match(ours, theirs), True)
+
+
+def _pick(event, games):
+    from odds.matching import match_event
+    g = match_event(event, games, lambda g, side: getattr(g, side), lambda ts: None, loose=True)
+    return g.id if g else None
+
+
+# "Paris FC" is a prefix of "Paris Saint Germain", so only both sides + the date keep them apart.
+_games = [types.SimpleNamespace(id=i, home=h, away=a, game_date=None) for i, h, a in
+          [("psg-tfc", "Toulouse", "PSG"), ("pfc-lens", "RC Lens", "Paris FC"), ("pfc-psg", "PSG", "Paris FC")]]
+check("PSG away at Toulouse", _pick({"home_team": "Toulouse", "away_team": "Paris Saint Germain"}, _games), "psg-tfc")
+check("Paris derby", _pick({"home_team": "Paris Saint Germain", "away_team": "Paris FC"}, _games), "pfc-psg")
+check("Paris FC at Lens untouched", _pick({"home_team": "Lens", "away_team": "Paris FC"}, _games), "pfc-lens")
 check("sports and leagues registered", (mk.ODDS_SPORT["nhl"], mk.ODDS_SPORT["epl"]), ("icehockey_nhl", "soccer_epl"))
 
 Base.metadata.create_all(engine)

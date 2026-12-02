@@ -79,16 +79,32 @@ def resolve(idx, name):
 # Words club names carry or drop between sources ("Arsenal FC" / "Arsenal").
 CLUB_WORDS = {"fc", "cf", "afc", "sc", "ac", "club", "de", "the", "calcio", "sv", "vfb", "vfl", "tsg", "rc", "ssc"}
 
+# Our soccer clubs carry ESPN's short names; the books post full ones. Each
+# pair was seen unmatched in the Odds refresh log (Dec 2026) - stated, not
+# guessed. Keys are normalised (norm()).
+TEAM_ALIASES = {
+    "barca": "barcelona",
+    "hsv": "hamburger sv",
+    "mgladbach": "borussia monchengladbach",
+    "psg": "paris saint germain",
+    "stade rennais": "rennes",
+    "shaktar": "shakhtar donetsk",
+    "pae aek": "aek athens",
+    "sporting cp": "sporting lisbon",
+}
+
 
 def _tokens(name):
-    return [t for t in norm(name).split() if t not in CLUB_WORDS]
+    n = norm(name)
+    return [t for t in TEAM_ALIASES.get(n, n).split() if t not in CLUB_WORDS]
 
 
 def team_names_match(ours, theirs) -> bool:
     """
-    Exact after normalising, or every word of the shorter name starts a word
-    of the longer one, in order - "Man City" ~ "Manchester City", "Bayern" ~
-    "Bayern Munich", "PSG" never ~ "Paris Saint-Germain" (no guess).
+    Exact after normalising (and TEAM_ALIASES), or every word of the shorter
+    name starts a word of the longer one, in order - "Man City" ~ "Manchester
+    City", "Bayern" ~ "Bayern Munich". An initialism matches only through
+    TEAM_ALIASES ("PSG"), never by guessing ("OM" !~ "Olympique Marseille").
     """
     a, b = _tokens(ours), _tokens(theirs)
     if not a or not b:
