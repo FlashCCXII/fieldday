@@ -2220,6 +2220,8 @@ def get_top_picks(
     # before select() so the list fills with players we can read. Play of the
     # Day and Playbook use this list, so they inherit it (core/experience.py).
     candidates = experience.drop_new_players(db, league, candidates)
+    # Back from an absence (missed his team's last 3 games): projected from old form (core/experience.py).
+    candidates = experience.drop_returning(db, league, candidates)
     return _finish_picks(candidates, limit, game_id, with_waiting)
 
 
@@ -2342,6 +2344,7 @@ def _gamelines_top_picks(db: Session, league: str, days: int, limit: int, game_i
                 candidates.append(top_picks.Candidate(player_id=player.id, game_id=matchup.game_id,
                                                       score=abs(gap), probability=probability, pick=pick))
     candidates = experience.drop_new_players(db, league, candidates)   # see get_top_picks
+    candidates = experience.drop_returning(db, league, candidates)
     return _finish_picks(candidates, limit, game_id, with_waiting)
 
 
