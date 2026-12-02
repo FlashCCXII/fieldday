@@ -1,5 +1,5 @@
 // src/App.jsx
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { BrowserRouter as Router, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 
 import AppShell from "./components/layout/AppShell.jsx";
@@ -8,35 +8,50 @@ import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import Splash from "./components/brand/Splash.jsx";
 
+// Home ships with the app; every other page loads when it's opened (Dec 2026: one 786 KB bundle
+// before, every page in it for every visitor).
 import HomePage from "./pages/HomePage.jsx";
-import MatchupsPage from "./pages/MatchupsPage.jsx";
-import MatchupPage from "./pages/MatchupPage.jsx";
-import TopPicksPage from "./pages/TopPicksPage.jsx";
-import ProjectionPage from "./pages/ProjectionPage.jsx";
-import PastWeeksPage from "./pages/PastWeeksPage.jsx";
-import PlayersPage from "./pages/PlayersPage.jsx";
-import PlayerPage from "./pages/PlayerPage.jsx";
-import { TeamPage, TeamsPage } from "./pages/TeamsPage.jsx";
-import DiscoverPage from "./pages/DiscoverPage.jsx";
-import AboutPage, { MeRedirect } from "./pages/AboutPage.jsx";
-import MyPicksPage from "./pages/MyPicksPage.jsx";
-import CommunityPage from "./pages/CommunityPage.jsx";
-import ProfilePage from "./pages/ProfilePage.jsx";
-import SettingsPage from "./pages/SettingsPage.jsx";
-import DesignSystemPage from "./pages/DesignSystemPage.jsx";
 
 import { useAuth } from "./contexts/AuthContext.jsx";
 import { inSeasonLeague, initialLeague, rememberLeague } from "./utils/league.js";
 import { useLeagueMeta, useLeagues } from "./hooks/useLeagues.js";
-import GameLinesPage from "./pages/GameLinesPage.jsx";
-import TermsPage from "./pages/legal/TermsPage.jsx";
-import AdminPage from "./pages/AdminPage.jsx";
-import PlayOfDayHistoryPage from "./pages/PlayOfDayHistoryPage.jsx";
-import PlaybookPage from "./pages/PlaybookPage.jsx";
-import PrivacyPage from "./pages/legal/PrivacyPage.jsx";
-import ResponsibleGamingPage from "./pages/legal/ResponsibleGamingPage.jsx";
 
-const guarded = (el) => <ErrorBoundary>{el}</ErrorBoundary>;
+const named = (load, name) => lazy(() => load().then((m) => ({ default: m[name] })));
+const MatchupsPage = lazy(() => import("./pages/MatchupsPage.jsx"));
+const MatchupPage = lazy(() => import("./pages/MatchupPage.jsx"));
+const TopPicksPage = lazy(() => import("./pages/TopPicksPage.jsx"));
+const ProjectionPage = lazy(() => import("./pages/ProjectionPage.jsx"));
+const PastWeeksPage = lazy(() => import("./pages/PastWeeksPage.jsx"));
+const PlayersPage = lazy(() => import("./pages/PlayersPage.jsx"));
+const PlayerPage = lazy(() => import("./pages/PlayerPage.jsx"));
+const TeamsPage = named(() => import("./pages/TeamsPage.jsx"), "TeamsPage");
+const TeamPage = named(() => import("./pages/TeamsPage.jsx"), "TeamPage");
+const DiscoverPage = lazy(() => import("./pages/DiscoverPage.jsx"));
+const AboutPage = lazy(() => import("./pages/AboutPage.jsx"));
+const MeRedirect = named(() => import("./pages/AboutPage.jsx"), "MeRedirect");
+const MyPicksPage = lazy(() => import("./pages/MyPicksPage.jsx"));
+const CommunityPage = lazy(() => import("./pages/CommunityPage.jsx"));
+const ProfilePage = lazy(() => import("./pages/ProfilePage.jsx"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
+const DesignSystemPage = lazy(() => import("./pages/DesignSystemPage.jsx"));
+const GameLinesPage = lazy(() => import("./pages/GameLinesPage.jsx"));
+const TermsPage = lazy(() => import("./pages/legal/TermsPage.jsx"));
+const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
+const PlayOfDayHistoryPage = lazy(() => import("./pages/PlayOfDayHistoryPage.jsx"));
+const PlaybookPage = lazy(() => import("./pages/PlaybookPage.jsx"));
+const PrivacyPage = lazy(() => import("./pages/legal/PrivacyPage.jsx"));
+const ResponsibleGamingPage = lazy(() => import("./pages/legal/ResponsibleGamingPage.jsx"));
+
+/** While a page's code loads: the space it will fill, so the footer doesn't jump. */
+function PageFallback() {
+  return <div className="min-h-[60vh]" role="status" aria-label="Loading" />;
+}
+
+const guarded = (el) => (
+  <ErrorBoundary>
+    <Suspense fallback={<PageFallback />}>{el}</Suspense>
+  </ErrorBoundary>
+);
 
 /**
  * One game: rosters + props wherever the league has player markets (NFL, NBA,
