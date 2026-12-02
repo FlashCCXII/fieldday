@@ -101,11 +101,10 @@ GitHub: FlashCCXII/fieldday (private).
 ## Open threads (keep this current; last updated 1 Dec 2026)
 
 **Waiting on Daniel**
-- Push 9bdf924 (CFB seeder speed fix, current CFB rosters, live logs).
-- Render auto-deploy is now "After CI checks pass" (autoDeployTrigger
-  checksPass). Nothing after e363dd8 had deployed as of 1 Dec evening: check
-  the Tests run on GitHub for the latest commit. The seeders run from GitHub,
-  so refreshes aren't blocked, but app changes (props.py) need the deploy.
+- Render auto-deploys after CI checks pass (autoDeployTrigger checksPass).
+  fb928e0 went live 1 Dec 23:59 UTC with everything before it. Commits
+  8c651ed and 4bf97a5 passed Tests but never got a deploy of their own; if a
+  green commit doesn't deploy again, check Render's events for it.
 - Data refresh → cfb (full) once more (2026 weeks 7-13 were missing on 1 Dec;
   2023-2025 are complete), and → epl (full) until the soccer backfill
   finishes. Then Data snapshot, for the line-pull test.
