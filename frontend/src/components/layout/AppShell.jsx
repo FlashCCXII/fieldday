@@ -83,7 +83,7 @@ function SignOut({ onDone }) {
 }
 
 /** Desktop: More opens a short list under the masthead. */
-function MoreMenu({ items, pathname }) {
+function MoreMenu({ items, tabs, pathname }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => setOpen(false), [pathname]);
@@ -95,7 +95,7 @@ function MoreMenu({ items, pathname }) {
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", escape); };
   }, [open]);
-  const active = items.some((i) => isActive(i, pathname));
+  const active = items.some((i) => isActive(i, pathname)) && !tabs.some((i) => isActive(i, pathname));
   return (
     <div ref={ref} className="relative flex">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
@@ -137,7 +137,7 @@ function Masthead({ onSignIn }) {
               </Link>
             );
           })}
-          <MoreMenu items={rest} pathname={pathname} />
+          <MoreMenu items={rest} tabs={tabs} pathname={pathname} />
         </nav>
         <div className="ml-auto flex items-center">
           {isAuthenticated ? (
@@ -160,7 +160,8 @@ function TabBar() {
   const [more, setMore] = useState(false);
   const { tabs, rest } = useNavItems();
   useEffect(() => setMore(false), [pathname]);
-  const moreActive = rest.some((i) => isActive(i, pathname));
+  // A page a tab owns (Top plays is Today's) lights that tab only, not More too.
+  const moreActive = rest.some((i) => isActive(i, pathname)) && !tabs.some((i) => isActive(i, pathname));
   const cell = (active) => cn("relative flex min-h-[3.25rem] w-full flex-col items-center justify-center gap-0.5 text-[0.6875rem]",
                               active ? "font-bold text-content" : "font-medium text-subtle hover:text-content");
   const bar = <span className="absolute inset-x-4 top-0 h-[3px] bg-accent" aria-hidden="true" />;

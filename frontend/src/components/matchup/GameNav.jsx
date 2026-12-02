@@ -17,25 +17,25 @@ export default function GameNav({ league, gameId }) {
   const { games, idx, prev, next } = useGameList(league, gameId);
   if (games.length < 2 || idx < 0) return null;
   const go = (g) => g && navigate(`/matchups/${league}/${g.game_id}`);
-  const btn = "inline-flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-line-strong hover:text-content disabled:opacity-30";
+  const btn = "inline-flex h-11 w-11 items-center justify-center rounded border border-content text-content hover:bg-elevated disabled:border-line disabled:text-subtle";
   return (
     <div className="flex items-center gap-1.5" data-noswipe>
       <button type="button" className={btn} disabled={!prev} onClick={() => go(prev)}
               aria-label={prev ? `Previous game: ${label(prev)}` : "No previous game"}>
-        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+        <ChevronLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
       </button>
       <select
         aria-label="Jump to game"
         value={String(gameId)}
         onChange={(e) => navigate(`/matchups/${league}/${e.target.value}`)}
-        className="h-8 min-w-0 max-w-[11rem] rounded-md border border-line bg-canvas px-2 text-xs font-semibold text-content"
+        className="h-11 min-w-0 max-w-[11rem] rounded border border-content bg-canvas px-2 font-mono text-base font-semibold text-content"
       >
         {games.map((g) => <option key={g.game_id} value={String(g.game_id)}>{label(g)}</option>)}
       </select>
-      <span className="tnum hidden text-2xs text-subtle sm:inline">{idx + 1}/{games.length}</span>
+      <span className="type-agate hidden sm:inline">{idx + 1} of {games.length}</span>
       <button type="button" className={btn} disabled={!next} onClick={() => go(next)}
               aria-label={next ? `Next game: ${label(next)}` : "No next game"}>
-        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        <ChevronRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
       </button>
     </div>
   );

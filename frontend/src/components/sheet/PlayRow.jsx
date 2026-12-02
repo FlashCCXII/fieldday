@@ -94,12 +94,9 @@ export default function PlayRow({ pick, rank, marked = false, index = 0, extra, 
         className={cn("block min-h-12 w-full py-2 pr-1 text-left", !marked && "hover:bg-elevated")}
       >
         <span className={cn("relative flex items-center gap-2 py-1", marked && "on-hl")}>
-          {marked ? <span className="hl-band hl-sweep" style={{ "--d": `${index * 120}ms` }} aria-hidden="true" /> : null}
+          {marked ? <span className="hl-band hl-sweep" style={{ "--d": `${Math.min(index, 7) * 120}ms` }} aria-hidden="true" /> : null}
           <span className="relative w-6 shrink-0 font-mono text-[0.8125rem] font-semibold text-accent-text">{rank}</span>
-          <span className="relative flex min-w-0 flex-1 items-baseline gap-2">
-            <span className="type-row truncate">{pick.player_name}</span>
-            {pick.status ? <AvailabilityTag status={pick.status} waiting={tone(pick.status) === "uncertain"} /> : null}
-          </span>
+          <span className="type-row relative min-w-0 flex-1 truncate">{pick.player_name}</span>
           <span className={cn(NUMS, "relative font-mono text-sm tnum")}>
             <span className={marked ? "font-semibold text-content" : "text-muted"}>{oursText(pick.projected)}</span>
             <span className={cn("text-content", marked ? "font-bold" : "font-semibold")}>{chanceText(pick.probability)}</span>
@@ -116,6 +113,10 @@ export default function PlayRow({ pick, rank, marked = false, index = 0, extra, 
             {where ? `, ${where}` : ""}
           </span>
         </span>
+        {/* Its own line, so a long status never squeezes the name. */}
+        {pick.status ? (
+          <span className="mt-0.5 block pl-8"><AvailabilityTag status={pick.status} waiting={tone(pick.status) === "uncertain"} /></span>
+        ) : null}
       </button>
       {open ? <Expanded pick={pick} id={id} extra={extra} /> : null}
     </li>

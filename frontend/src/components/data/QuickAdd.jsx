@@ -27,8 +27,8 @@ export default function QuickAdd({ selection, label, className }) {
       aria-label={added ? `Remove ${label} from slip` : `Add ${label} to slip`}
       title={added ? "On your slip - tap to remove" : "Add to slip"}
       className={cn(
-        "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors",
-        added ? "border-accent bg-accent text-accent-fg" : "border-line bg-canvas text-muted hover:border-accent hover:text-accent-text",
+        "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border transition-colors",
+        added ? "border-content bg-content text-canvas" : "border-content text-content hover:bg-elevated",
         className
       )}
     >

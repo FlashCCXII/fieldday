@@ -50,15 +50,18 @@ function clock(d) {
   return `${h % 12 || 12}:${pad(d.getMinutes())}${h >= 12 ? "p" : "a"}`;
 }
 
-/** A game's start the way a sheet prints it: "7:00p", "Thu 7:00p", or "Thu 8:15p ET" without an instant. */
-export function sheetTime(game, now = new Date()) {
+/**
+ * A game's start the way a sheet prints it: "7:00p", "Thu 7:00p", or "Thu 8:15p ET" without an
+ * instant. `withDay: false` leaves the day off, for lists already under a head per day.
+ */
+export function sheetTime(game, now = new Date(), { withDay = true } = {}) {
   const d = startDate(game);
   if (d) {
-    const day = dayKey(d) === dayKey(now) ? null : d.toLocaleDateString("en-US", { weekday: "short" });
+    const day = !withDay || dayKey(d) === dayKey(now) ? null : d.toLocaleDateString("en-US", { weekday: "short" });
     return [day, clock(d)].filter(Boolean).join(" ");
   }
   const m = /^(\d{1,2}):(\d{2})/.exec(game?.kickoff_time || "");
-  const day = dayWord(game?.game_date, now);
+  const day = withDay ? dayWord(game?.game_date, now) : null;
   if (!m) return day || "";
   const h = Number(m[1]);
   return [day, `${h % 12 || 12}:${m[2]}${h >= 12 ? "p" : "a"} ET`].filter(Boolean).join(" ");

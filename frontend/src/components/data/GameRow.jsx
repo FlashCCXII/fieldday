@@ -29,13 +29,13 @@ function Side({ brand, abbr, name, score, final, won }) {
   );
 }
 
-export default function GameRow({ game, league, className, now }) {
+export default function GameRow({ game, league, className, now, withDay = true }) {
   const final = game.is_final;
   const status = gameStatus(game, now);
   const when = final ? COPY.sheet.final
     : status === "live" ? COPY.sheet.live
     : status === "pending" ? COPY.sheet.pending
-    : sheetTime(game, now);
+    : sheetTime(game, now, { withDay });
   const total = game.total_line == null ? "" : String(Number(game.total_line));
   return (
     <Link

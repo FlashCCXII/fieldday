@@ -257,12 +257,20 @@ went wrong and how to fix it. No illustrations.
   - Form (the top Hot & Cold lines);
   - today's Games;
   - Your picks, for signed-in users only, after the games.
-- **Top plays:** the full marked list with filters.
-- **Games:** grouped by day, with the round in each league's own word ("Week
-  13", "Matchweek 15", "Matchday 6"). Out of season: "Offseason" and when it's
-  back.
-- **Game page:** score line, then players with their rows, team props, and
-  this game's marked plays first.
+- **Top plays:** every featured pick, with filters, under a head per game
+  day (posted lines first within a day). Every row is a top play, so every
+  row is marked: the yellow means the same thing on every page. The list is
+  held to a readable width (about 768px) on desktop.
+- **Games:** grouped by day under section heads (the rows then show the time
+  only), with the round in each league's own word ("Week 13", "Matchweek
+  15", "Matchday 6"). Out of season: "Offseason" and when it's back.
+- **Game page:** the score line (both teams, records, the time, the posted
+  spread and total), then this game's top plays and the team props (side by
+  side on desktop), then both rosters.
+  - Team props is a table: each team's points, the winner, the margin and the
+    total, ours next to the posted line. A row opens the team view (chances,
+    every team market, Add to slip).
+  - Roster rows: position in agate, the name, any injury status in pen.
 - **Hot & Cold:** its own tab. Form lines grouped by sport, with the
   hot/cold toggle and last 10 or 5.
 - **Players:** "Tonight's players", search first, each with his best row.

@@ -29,6 +29,7 @@ describe("times", () => {
     expect(sheetTime({ start_at: new Date(2026, 11, 3, 20, 15).toISOString() }, now)).toBe("Thu 8:15p");
     expect(sheetTime({ game_date: "2026-12-06", kickoff_time: "13:00" }, now)).toBe("Sun 1:00p ET");
     expect(dayWord("2026-12-02", now)).toBeNull();
+    expect(sheetTime({ start_at: new Date(2026, 11, 3, 20, 15).toISOString() }, now, { withDay: false })).toBe("8:15p");
   });
 
   it("freshness", () => {
