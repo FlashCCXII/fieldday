@@ -55,7 +55,7 @@ def run_once(log=print) -> dict:
     from availability import store
     db = SessionLocal()
     try:
-        return store.refresh(db, log=log)
+        return store.refresh(db, log=log, clear_after=store.CLEAR_AFTER_POLLS)
     finally:
         db.close()
 

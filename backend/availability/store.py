@@ -74,7 +74,18 @@ def _differs(row: PlayerAvailability, e: dict) -> bool:
     return any(getattr(row, f) != e.get(f) for f in VERSION_FIELDS)
 
 
-def ingest(db, league: str, entries: List[dict], now: Optional[datetime] = None, source: str = "espn") -> dict:
+# A player missing from ONE poll isn't cleared (Dec 2026): ESPN's report drops entries and
+# restores them between polls - Maxime Raynaud went Out / Available five times in two days - and
+# each flip rewrote his status and, since Out vs ok moves a pick, rebuilt the pick lists. The
+# in-app poller clears a player only once he's missing from CLEAR_AFTER_POLLS polls in a row; a
+# one-off run (python -m availability.refresh) clears at once, as before. Counted in memory: a
+# restart costs one extra poll before a clear, nothing more.
+CLEAR_AFTER_POLLS = 2
+_MISSING: dict = {}
+
+
+def ingest(db, league: str, entries: List[dict], now: Optional[datetime] = None, source: str = "espn",
+           clear_after: int = 1) -> dict:
     now = now or _now()
     resolve = resolver(db, league)
     latest = latest_by_source(db, league)
@@ -90,6 +101,7 @@ def ingest(db, league: str, entries: List[dict], now: Optional[datetime] = None,
         if sid in seen:
             continue                       # a player listed twice (traded mid-report): first wins
         seen.add(sid)
+        _MISSING.pop((league, sid), None)
         prev = latest.get(sid)
         ref = None
         if prev is not None and not prev.cleared and not _differs(prev, e):
@@ -113,6 +125,11 @@ def ingest(db, league: str, entries: List[dict], now: Optional[datetime] = None,
     for sid, prev in latest.items():
         if sid in seen or prev.cleared:
             continue
+        misses = _MISSING.get((league, sid), 0) + 1
+        if misses < clear_after:
+            _MISSING[(league, sid)] = misses          # gone from this poll only: wait for the next
+            continue
+        _MISSING.pop((league, sid), None)
         # Off the report: he's available again. A version of its own, so the
         # history shows when the status ended.
         db.add(PlayerAvailability(league=league, player_ref=prev.player_ref, source=source, source_id=sid,
@@ -147,7 +164,7 @@ def invalidate(db):
         pass
 
 
-def refresh(db, leagues=None, fetch=None, log=print) -> dict:
+def refresh(db, leagues=None, fetch=None, log=print, clear_after: int = 1) -> dict:
     """Fetch and ingest every supported live league. One league failing never stops the rest."""
     from availability import espn
     from core import leagues as registry
@@ -156,7 +173,7 @@ def refresh(db, leagues=None, fetch=None, log=print) -> dict:
     out = {}
     for lg in wanted:
         try:
-            out[lg] = ingest(db, lg, fetch(lg))
+            out[lg] = ingest(db, lg, fetch(lg), clear_after=clear_after)
             log(f"  availability {lg}: {out[lg]}")
         except Exception as exc:  # noqa: BLE001
             db.rollback()

@@ -95,6 +95,19 @@ hist = [r.status for r in db.query(PA).filter_by(source_id="4701230").order_by(P
 check("every version kept (append-only)", hist, ["DAY_TO_DAY", "OUT"])
 check("cleared row says AVAILABLE", db.query(PA).filter_by(source_id="111").order_by(PA.id.desc()).first().status, "AVAILABLE")
 
+# The poller waits for a second miss before clearing (ESPN drops and restores entries between polls).
+flap = [r for r in rows if r["source_id"] == "4701230"]
+base = store.ingest(db, "nhl", [dict(flap[0], source_id="f1", player_name="Mitch Marner")], now=t0, clear_after=2)
+gone = store.ingest(db, "nhl", [], now=t0, clear_after=2)
+check("poller: missing from one poll isn't a clear", (gone["cleared"], db.query(PA).filter_by(source_id="f1").count()), (0, 1))
+back = store.ingest(db, "nhl", [dict(flap[0], source_id="f1", player_name="Mitch Marner")], now=t0, clear_after=2)
+check("...and coming back writes nothing (no flip recorded)", (back["unchanged"], db.query(PA).filter_by(source_id="f1").count()),
+      (1, 1))
+store.ingest(db, "nhl", [], now=t0, clear_after=2)
+twice = store.ingest(db, "nhl", [], now=t0, clear_after=2)
+check("missing from two polls in a row: cleared", (twice["cleared"], db.query(PA).filter_by(source_id="f1").order_by(PA.id.desc()).first().cleared),
+      (1, True))
+
 nhl = [{"source_id": "e1", "player_name": "Mitchell Marner", "team": "TOR", "status": "QUESTIONABLE", "label": "Questionable",
         "reason": "injury", "detail": "Knee", "comment": None, "return_date": None, "reported_at": t0},
        {"source_id": "e2", "player_name": "Nobody Here", "team": "TOR", "status": "OUT", "label": "Out",
