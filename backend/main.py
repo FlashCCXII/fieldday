@@ -2226,8 +2226,11 @@ GAMELINES_PICK_MARKETS = {
     "batter": ["HITS", "TOTAL_BASES"], "pitcher": ["PITCHER_STRIKEOUTS", "PITCHER_OUTS"],
     "player": ["POINTS", "REBOUNDS", "ASSISTS"],          # WNBA
     # CFB passed its calibration check (docs/ABSENCE-ANALYSIS-PLAN.md, 2 Dec 2026).
-    # Soccer (forward/midfielder/defender/keeper) was underpowered: off until its next check.
     "passer": ["PASSING_YARDS"], "rusher": ["RUSHING_YARDS"], "receiver": ["RECEIVING_YARDS", "RECEPTIONS"],
+    # Soccer was underpowered, and is on by Daniel's override (same plan doc, 2 Dec 2026):
+    # level with NHL, which is live unchecked. Its fresh check decides whether it stays.
+    "forward": ["SHOTS", "SHOTS_ON_TARGET"], "midfielder": ["SHOTS", "SHOTS_ON_TARGET"],
+    "defender": ["SHOTS", "SHOTS_ON_TARGET"], "keeper": ["SAVES"],
 }
 
 

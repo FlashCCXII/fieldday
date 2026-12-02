@@ -881,3 +881,25 @@ data exists).** Pushes drop out, as the site grades them: overconfidence is
 measured over graded picks only, for soccer and the NHL benchmark alike.
 Everything else is unchanged: games settled after 2026-12-02 01:31 UTC, the
 same replay, bootstrap, 5-point margin and outcomes.
+
+**Soccer turned on by Daniel's override (2 Dec 2026). This is a decision,
+not a pass.**
+- Why: soccer's point estimate was level with NHL's (Δ 0.0), and NHL is live
+  without ever having been checked. The miss was power (upper bound +5.1 vs
+  5.0), not evidence that soccer is worse. Graded the site's way
+  (exploratory, same data), soccer's Δ is −2.2 [−7.1, +2.9].
+- What: forward, midfielder and defender SHOTS and SHOTS_ON_TARGET, keeper
+  SAVES, in all six competitions. Nothing else.
+
+**Soccer's fresh check is now keep-or-remove (fixed 2 Dec 2026, before any
+of its data exists).**
+- Data: games settled after 2026-12-02 01:31 UTC only, for soccer and the
+  NHL benchmark. Every primary player-game in that window, with no
+  3,000 sample cap.
+- Pushes drop out (the amendment above). The replay, bootstrap and 5-point
+  margin are unchanged.
+- When: it runs once, the first time the window holds 600 or more soccer
+  team-games with picks. That's counted from the replay without reading any
+  results, and is about what an MDE of 5 needs (7.2 at 282).
+- Rule: if the upper 95% bound of Δ is at most 5, soccer stays. Otherwise it
+  comes out of Top Picks. There's no extension and no second run.

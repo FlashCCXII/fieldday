@@ -94,8 +94,9 @@ import main  # noqa: E402
 check("CFB passed: its groups are live with the markets it was checked on",
       {g: main.GAMELINES_PICK_MARKETS.get(g) for g in pc.PICK_MARKETS["cfb"]},
       {g: list(m) for g, m in pc.PICK_MARKETS["cfb"].items()})
-check("soccer was underpowered: none of its groups are live",
-      [g for g in pc.PICK_MARKETS["soccer"] if g in main.GAMELINES_PICK_MARKETS], [])
+check("soccer is on by override, with exactly the markets it was checked on",
+      {g: main.GAMELINES_PICK_MARKETS.get(g) for g in pc.PICK_MARKETS["soccer"]},
+      {g: list(m) for g, m in pc.PICK_MARKETS["soccer"].items()})
 check("NHL is still the benchmark the check replays",
       {g: main.GAMELINES_PICK_MARKETS.get(g) for g in pc.PICK_MARKETS["nhl"]},
       {g: list(m) for g, m in pc.PICK_MARKETS["nhl"].items()})
