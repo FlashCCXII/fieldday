@@ -216,7 +216,7 @@ export const COPY = {
     ourSide: (side, pct) => `We say ${side === "OVER" ? "over" : "under"}${pct != null ? `, ${pct}%` : ""}`,
     final: "Final",
     live: "Live",
-    pending: "Result pending",
+    pending: "Pending",
   },
   misc: {
     pickSide: "Pick side",
