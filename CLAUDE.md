@@ -152,6 +152,18 @@ GitHub: FlashCCXII/fieldday (private).
   parallel jobs (core / cfb-soccer), with logs live. Check the first runs after
   the push: the single job hit 45 min on 3 of the last 6 runs.
 
+**Top Picks speed (2 Dec)**
+- After 3521c51 deployed, the all-sports board took ~45 s to rebuild in
+  production (~10.5K queries locally: NBA 5.3K, NFL 1.6K, NHL 1K, soccer
+  2.2K; CFB is CPU). It rebuilt in a visitor's request every 10 minutes,
+  because every injury poll "changed" something (ESPN's NFL "Active" churn)
+  and deleted the cache. HEAVY_CONCURRENCY=1 made game pages wait behind it.
+- Fixed: stale copies are served and rebuilt in the background
+  (heavy.in_background, hub cache REFRESHERS, /top-picks route). The board
+  takes a slot per league, and rebuilds yield to waiting requests. Injury
+  updates refresh picks only when out / uncertain / ok changes.
+- Next lever if it's still slow: NBA's Top Picks runs ~5.3K queries.
+
 **Odds for soccer/CFB (2 Dec diagnosis)**
 - No soccer lines were stored because no run had both soccer included AND a
   window reaching a match. The 15:00 UTC morning run (72h for soccer) on 1 Dec
