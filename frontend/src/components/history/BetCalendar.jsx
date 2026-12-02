@@ -8,17 +8,20 @@
 import React, { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-import Card from "../ui/Card.jsx";
+import SectionHead from "../sheet/SectionHead.jsx";
+import { Segmented } from "../filters/FilterBar.jsx";
 import { byDay, localKey, monthGrid } from "../../utils/betCalendar.js";
 import { cn } from "../../utils/cn.js";
 import { COPY } from "../../copy/index.js";
 
+const NAV = "inline-flex h-11 w-11 items-center justify-center rounded border border-content text-content hover:bg-elevated";
+// A day's result as a pen outline, not a tinted fill (DESIGN.md: color is pen work).
 const TONE = {
-  positive: "bg-positive/15 text-positive border-positive/30",
-  negative: "bg-negative/15 text-negative border-negative/30",
-  mixed: "bg-warning/15 text-content border-warning/30",
-  pending: "bg-elevated text-muted border-line-strong border-dashed",
-  neutral: "bg-elevated text-muted border-line",
+  positive: "border-positive text-positive font-semibold",
+  negative: "border-negative text-negative font-semibold",
+  mixed: "border-warning text-content",
+  pending: "border-dashed border-line-strong text-muted",
+  neutral: "border-line text-muted",
 };
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -46,37 +49,28 @@ export default function BetCalendar({ slips, renderSlip }) {
 
   return (
     <div className="space-y-3">
-      <Card className="p-3 sm:p-4">
+      <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1">
-            <button type="button" onClick={() => shift(-1)} aria-label="Previous month"
-                    className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-content">
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <button type="button" onClick={() => shift(-1)} aria-label="Previous month" className={NAV}>
+              <ChevronLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
             <p className="type-row min-w-[8.5rem] text-center">
               {month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
             </p>
-            <button type="button" onClick={() => shift(1)} aria-label="Next month"
-                    className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-content">
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            <button type="button" onClick={() => shift(1)} aria-label="Next month" className={NAV}>
+              <ChevronRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
           <div className="flex items-center gap-3">
-            {mw + ml ? <span className="tnum text-sm text-muted">{mw}-{ml} this month</span> : null}
-            <div role="radiogroup" aria-label={COPY.picks.calendarBy} className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5">
-              {[["game", COPY.picks.byResult], ["placed", COPY.picks.byPlaced]].map(([id, label]) => (
-                <button key={id} type="button" role="radio" aria-checked={basis === id} onClick={() => setBasis(id)}
-                        className={cn("rounded-md px-2.5 py-1 text-xs font-semibold",
-                          basis === id ? "bg-elevated text-content" : "text-subtle hover:text-content")}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            {mw + ml ? <span className="type-agate">{mw}-{ml} this month</span> : null}
+            <Segmented label={COPY.picks.calendarBy} value={basis} onChange={setBasis}
+                       options={[["game", COPY.picks.byResult], ["placed", COPY.picks.byPlaced]]} />
           </div>
         </div>
 
         <div className="grid grid-cols-7 gap-1 text-center">
-          {WEEKDAYS.map((w, i) => <span key={i} className="pb-1 text-2xs font-semibold text-subtle">{w}</span>)}
+          {WEEKDAYS.map((w, i) => <span key={i} className="type-agate pb-1">{w}</span>)}
           {grid.map((d) => {
             const key = localKey(d);
             const info = days[key];
@@ -90,38 +84,34 @@ export default function BetCalendar({ slips, renderSlip }) {
                 aria-pressed={selected === key}
                 aria-label={`${d.toDateString()}${info ? `: ${score(info)}` : ""}`}
                 className={cn(
-                  "flex aspect-square min-h-[2.75rem] flex-col items-center justify-center rounded-lg border text-xs transition-colors sm:aspect-[4/3]",
+                  "flex aspect-square min-h-[2.75rem] flex-col items-center justify-center rounded-sm border font-mono text-xs transition-colors sm:aspect-[4/3]",
                   info ? TONE[info.tone] : "border-transparent text-subtle",
                   !inMonth && "opacity-40",
                   selected === key && "ring-2 ring-accent ring-offset-1 ring-offset-surface",
-                  key === today && !info && "border-accent/60"
+                  key === today && !info && "border-content"
                 )}
               >
                 <span className={cn("tnum", key === today && "font-bold text-content")}>{d.getDate()}</span>
-                {info ? <span className="tnum hidden text-2xs font-semibold sm:block">{score(info)}</span> : null}
+                {info ? <span className="tnum hidden text-xs font-semibold sm:block">{score(info)}</span> : null}
               </button>
             );
           })}
         </div>
-      </Card>
+      </div>
 
       {picked ? (
-        <Card className="overflow-hidden">
-          <p className="border-b border-line px-4 py-2.5 type-row sm:px-5">
-            {new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
-            <span className="tnum ml-2 text-sm font-normal text-muted">{score(picked)}</span>
-          </p>
-          <ul>{picked.slips.map(renderSlip)}</ul>
-        </Card>
+        <section>
+          <SectionHead title={new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
+                       note={score(picked)} />
+          <ul className="border-b border-line">{picked.slips.map(renderSlip)}</ul>
+        </section>
       ) : null}
 
       {basis === "game" && open.length ? (
-        <Card className="overflow-hidden">
-          <p className="border-b border-line px-4 py-2.5 type-row sm:px-5">
-            Pending <span className="ml-1 text-sm font-normal text-muted">{open.length}</span>
-          </p>
-          <ul>{open.map(renderSlip)}</ul>
-        </Card>
+        <section>
+          <SectionHead title={COPY.picks.pendingHead} note={String(open.length)} />
+          <ul className="border-b border-line">{open.map(renderSlip)}</ul>
+        </section>
       ) : null}
     </div>
   );

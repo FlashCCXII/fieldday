@@ -57,6 +57,9 @@ export const COPY = {
     deleted: (n) => `Deleted ${n} ${n === 1 ? "pick" : "picks"}.`,
     deleteConfirm: "Delete this pick from your history?",
     pending: (n) => `${n} pending`,
+    checkResults: "Check results",
+    pendingHead: "Pending",
+    undo: "Undo",
     record: ({ won, lost, push }) =>
       [`${won} won`, `${lost} lost`, push ? `${push} pushed` : null].filter(Boolean).join(", "),
     filterLabel: "Filter picks",

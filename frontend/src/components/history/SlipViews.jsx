@@ -7,7 +7,6 @@
 import React, { useState } from "react";
 import { ChevronDown, Layers, Trash2 } from "lucide-react";
 
-import PlayerAvatar from "../data/PlayerAvatar.jsx";
 import TeamBadge from "../data/TeamBadge.jsx";
 import StatusBadge from "../data/StatusBadge.jsx";
 import DirectionTag from "../data/DirectionTag.jsx";
@@ -15,7 +14,7 @@ import SportIcon from "../brand/SportIcon.jsx";
 import AvailabilityTag from "../data/AvailabilityTag.jsx";
 import { tone } from "../../utils/availability.js";
 import { bookFromMargin, directionLabels, formatBookSpread, isMoneyline, isSpread, isYesNo } from "../../utils/spread.js";
-import { marketLabel, statIcon } from "../../design/icons.js";
+import { marketLabel } from "../../design/icons.js";
 import { formatDay } from "../../utils/games.js";
 import { bookName } from "../../utils/books.js";
 import { useDeleteBet, useDeleteSlip, useUpdateBetStatus } from "../../hooks/useBets.js";
@@ -46,16 +45,10 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
     onDeleted?.(res?.deleted ?? [bet.id]);
   };
 
-  const StatIcon = statIcon(bet.prop_type);
   return (
-    <li className={cn("border-t border-line px-4 py-3.5 first:border-t-0 sm:px-5", nested && "bg-canvas/40 sm:pl-8")}>
+    <li className={cn("border-t border-line py-3 pr-1 first:border-t-0", nested && "pl-4")}>
       <div className="flex items-start gap-3">
-        {bet.player_name ? (
-          <PlayerAvatar name={bet.player_name} headshotUrl={bet.headshot_url}
-                        teamColor={bet.team_brand?.color} size="md" />
-        ) : (
-          <TeamBadge brand={bet.team_brand} abbr={bet.team_brand?.abbr} size="md" />
-        )}
+        <span className="mt-0.5 w-9 shrink-0"><TeamBadge brand={bet.team_brand} abbr={bet.team_brand?.abbr} size="sm" /></span>
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -70,14 +63,11 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
               {tone(bet.player_status) === "out" ? COPY.availability.slipOut : COPY.availability.slipWaiting}
             </p>
           ) : null}
-          <p className="mt-0.5 flex items-center gap-1 text-sm text-muted">
-            <StatIcon className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden="true" />
-            <span className="truncate">{marketLabel(bet.prop_type)}</span>
-          </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <p className="type-table mt-0.5 truncate">{marketLabel(bet.prop_type)}</p>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
             {/* Stored spreads are margins; show them the way a book quotes them. */}
             {isMoneyline(bet.prop_type) ? (
-              <span className="rounded-md bg-elevated px-1.5 py-0.5 text-xs font-semibold text-content">To win</span>
+              <span className="text-sm font-semibold text-content">To win</span>
             ) : (
               <DirectionTag direction={bet.direction}
                             line={isSpread(bet.prop_type) ? formatBookSpread(bookFromMargin(bet.line))
@@ -85,12 +75,12 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
                             labels={directionLabels(bet.prop_type)} />
             )}
             {bet.actual_value != null ? (
-              <span className="tnum text-sm text-content">
-                <span className="text-subtle">→</span> {bet.actual_value}
+              <span className="text-sm">
+                <span className="type-agate">had</span> <span className="font-mono font-semibold tnum text-content">{bet.actual_value}</span>
               </span>
             ) : null}
           </div>
-          <p className="mt-1.5 truncate text-xs text-subtle">
+          <p className="type-agate mt-1 truncate">
             {bet.is_home ? "vs" : "@"} {bet.opponent_name || "—"}
             {bet.game_date ? `, ${formatDay(bet.game_date, true)}` : ""}
             {bet.placed_book ? `, ${bet.placed_book}` : ""}
@@ -103,7 +93,7 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
               at the time. Not recomputed: today's number would be a different
               model's opinion. Absent on bets from before snapshots existed. */}
           {bet.model_p_hit != null ? (
-            <p className="tnum mt-0.5 text-2xs text-muted">
+            <p className="type-agate mt-0.5">
               {COPY.picks.ourChanceThen(Math.round(bet.model_p_hit))}
               {bet.model_projection != null ? `, projected ${bet.model_projection}` : ""}
               {bet.market_line != null ? `, posted ${bet.market_line}${bet.market_book ? ` (${bookName(bet.market_book)})` : ""}` : ""}
@@ -111,7 +101,7 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
           ) : null}
         </div>
 
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
+        <div className="flex shrink-0 flex-col items-end gap-0.5">
           <StatusBadge status={bet.status} />
           {actions}
           {readOnly ? null : (
@@ -119,7 +109,7 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
             type="button"
             onClick={() => setOverriding((v) => !v)}
             aria-expanded={overriding}
-            className="rounded text-2xs text-subtle hover:text-content"
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-text hover:underline"
           >
             {overriding ? "Cancel" : "Edit"}
           </button>
@@ -128,7 +118,7 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
       </div>
 
       {overriding ? (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-line pt-2.5">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
           {OVERRIDES.map(({ status, label, tone }) => (
             <button
               key={status}
@@ -136,8 +126,8 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
               disabled={updateStatus.isPending}
               onClick={() => settle(status)}
               className={cn(
-                "rounded-md border border-line bg-canvas px-2 py-1 text-2xs font-medium",
-                "hover:border-line-strong disabled:opacity-50",
+                "min-h-9 rounded border border-content px-2.5 text-sm font-semibold",
+                "hover:bg-elevated disabled:opacity-50",
                 tone
               )}
             >
@@ -148,24 +138,22 @@ export function BetRow({ bet, nested = false, readOnly = false, onDeleted, actio
             type="button"
             disabled={deleting.isPending}
             onClick={removeBet}
-            className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-2xs text-negative hover:bg-negative/10 disabled:opacity-50"
+            className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-negative hover:underline disabled:opacity-50"
           >
-            <Trash2 className="h-3 w-3" aria-hidden="true" /> {nested ? "Delete pick" : "Delete"}
+            <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> {nested ? "Delete pick" : "Delete"}
           </button>
           {bet.status !== "PENDING" ? (
             <button
               type="button"
               disabled={updateStatus.isPending}
               onClick={() => settle("PENDING")}
-              className="rounded-md px-2 py-1 text-2xs text-subtle hover:text-content disabled:opacity-50"
+              className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-text hover:underline disabled:opacity-50"
             >
               Reset to pending
             </button>
           ) : null}
           {!bet.auto_resolvable ? (
-            <span className="text-2xs text-subtle">
-              Set this one yourself - it can't settle automatically.
-            </span>
+            <span className="type-agate w-full">Set this one yourself. It can't settle automatically.</span>
           ) : null}
         </div>
       ) : null}
@@ -206,12 +194,12 @@ export function SlipGroup({ slip, readOnly = false, onDeleted, actions }) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-elevated sm:px-5"
+        className="flex min-h-12 w-full items-center gap-3 py-3 pr-1 text-left hover:bg-elevated"
       >
-        <Layers className="h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />
+        <Layers className="h-4 w-9 shrink-0 text-subtle" strokeWidth={1.75} aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="type-row">Slip{placed ? `, ${placed}` : ""}</p>
-          <p className="tnum truncate text-xs text-muted">{slipSummary(slip)}</p>
+          <p className="type-agate truncate">{slipSummary(slip)}</p>
         </div>
         <StatusBadge status={slip.result} />
         {actions ? <span onClick={(e) => e.stopPropagation()}>{actions}</span> : null}
@@ -219,10 +207,10 @@ export function SlipGroup({ slip, readOnly = false, onDeleted, actions }) {
                      aria-hidden="true" />
       </button>
       {open && !readOnly ? (
-        <div className="flex justify-end border-t border-line bg-canvas/40 px-4 py-1.5 sm:px-5">
+        <div className="flex justify-end border-t border-line">
           <button type="button" disabled={deletingSlip.isPending} onClick={removeSlip}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-2xs text-negative hover:bg-negative/10 disabled:opacity-50">
-            <Trash2 className="h-3 w-3" aria-hidden="true" /> Delete slip
+                  className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-negative hover:underline disabled:opacity-50">
+            <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> Delete slip
           </button>
         </div>
       ) : null}

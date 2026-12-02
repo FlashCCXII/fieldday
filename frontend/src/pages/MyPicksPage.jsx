@@ -7,9 +7,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertCircle, Check, ClipboardList, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
-import Card, { CardBody } from "../components/ui/Card.jsx";
 import PageHeader from "../components/layout/PageHeader.jsx";
 import Button from "../components/ui/Button.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
@@ -20,7 +19,7 @@ import { SlipItem } from "../components/history/SlipViews.jsx";
 import { ComparePanel, RecordLine } from "../components/picks/PickRecord.jsx";
 import { pickStats } from "../utils/pickStats.js";
 import { COPY } from "../copy/index.js";
-import { cn } from "../utils/cn.js";
+import { chipClass } from "../components/filters/chip.js";
 
 const FILTERS = [
   { id: "all", label: "All" },
@@ -91,134 +90,92 @@ export default function MyPicksPage() {
     }
   };
 
+  const header = <PageHeader title={COPY.picks.title} className="!mb-0" />;
+  const tabs = (label, items, value, set, role = "tab") => (
+    <div role={role === "tab" ? "tablist" : "radiogroup"} aria-label={label} className="flex gap-4 border-b border-line">
+      {items.map(([id, text]) => (
+        <button key={id} type="button" role={role}
+                {...(role === "tab" ? { "aria-selected": value === id } : { "aria-checked": value === id })}
+                onClick={() => set(id)} className={chipClass(value === id)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+
   if (isLoading) {
     return (
-      <Card>
-        <CardBody className="space-y-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="skeleton h-16" />
-          ))}
-        </CardBody>
-      </Card>
+      <div className="max-w-3xl space-y-6" aria-hidden="true">
+        {header}
+        <ul className="divide-y divide-line border-t-[1.5px] border-line-strong">
+          {Array.from({ length: 4 }).map((_, i) => <li key={i} className="py-3"><div className="skeleton h-12" /></li>)}
+        </ul>
+      </div>
     );
   }
 
   // A failed fetch is an error, not an empty list.
   if (isError) {
     return (
-      <Card>
-        <EmptyState
-          icon={AlertCircle}
-          tone="negative"
-          title={COPY.picks.loadFailed}
-          description={error?.message}
-          action={
-            <Button variant="secondary" size="sm" onClick={() => refetch()}>
-              Retry
-            </Button>
-          }
-        />
-      </Card>
+      <div className="max-w-3xl space-y-6">
+        {header}
+        <EmptyState tone="negative" title={COPY.picks.loadFailed} description={error?.message}
+                    action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{COPY.gamesPage.tryAgain}</Button>} />
+      </div>
     );
   }
 
   if (!bets?.length) {
     return (
-      <Card>
-        <EmptyState
-          icon={ClipboardList}
-          title={COPY.picks.empty}
-          description={COPY.picks.emptyHint}
-        />
-      </Card>
+      <div className="max-w-3xl space-y-6">
+        {header}
+        <EmptyState title={COPY.picks.empty} description={COPY.picks.emptyHint} />
+      </div>
     );
   }
 
   return (
-    <div className="space-y-3">
-      <PageHeader title={COPY.picks.title} className="mb-3" />
-      <Card>
-        <CardBody className="space-y-2 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-          <RecordLine stats={stats} />
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleResolve}
-            loading={resolve.isPending}
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Check results
+    <div className="max-w-3xl space-y-6">
+      {header}
+      {/* The record first, as the sheet's summary line. */}
+      <section aria-label={COPY.picks.title} className="space-y-2 border-y-[1.5px] border-line-strong py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <RecordLine stats={stats} className="text-base" />
+          <Button variant="secondary" size="sm" onClick={handleResolve} loading={resolve.isPending}>
+            <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            {COPY.picks.checkResults}
           </Button>
-          </div>
-          <ComparePanel stats={stats} />
-          <p className="text-2xs text-subtle">{COPY.picks.settleNote}</p>
-        </CardBody>
-      </Card>
+        </div>
+        <ComparePanel stats={stats} />
+        <p className="type-agate">{COPY.picks.settleNote}</p>
+      </section>
 
       {deleted?.length ? (
-        <div role="status" className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-2 text-sm">
+        <div role="status" className="flex items-center justify-between gap-3 border-y border-line py-2 text-[0.9375rem]">
           <span className="text-muted">{COPY.picks.deleted(deleted.length)}</span>
-          <button type="button" className="font-semibold text-accent-text hover:underline"
+          <button type="button" className="inline-flex min-h-11 items-center font-semibold text-accent-text hover:underline"
                   onClick={async () => { await restore.mutateAsync(deleted); setDeleted(null); }}>
-            Undo
+            {COPY.picks.undo}
           </button>
         </div>
       ) : null}
 
-      {resolveMessage ? (
-        <p role="status" className="px-1 text-sm text-muted">
-          {resolveMessage}
-        </p>
-      ) : null}
+      {resolveMessage ? <p role="status" className="text-sm text-muted">{resolveMessage}</p> : null}
 
-      <div role="radiogroup" aria-label="View" className="flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
-        {[["calendar", COPY.picks.calendar], ["list", COPY.picks.history]].map(([id, label]) => (
-          <button key={id} type="button" role="radio" aria-checked={view === id} onClick={() => setView(id)}
-                  className={cn("flex-1 rounded-md py-1.5 text-sm font-medium transition-colors",
-                    view === id ? "bg-accent text-accent-fg" : "text-muted hover:bg-elevated hover:text-content")}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {tabs("View", [["calendar", COPY.picks.calendar], ["list", COPY.picks.history]], view, setView, "radio")}
 
       {view === "calendar" ? (
         <BetCalendar slips={slips} renderSlip={renderSlip} />
-      ) : <>
-      <div role="tablist" aria-label={COPY.picks.filterLabel} className="flex gap-0.5 rounded-lg border border-line bg-surface p-0.5">
-        {FILTERS.map(({ id, label }) => (
-          <button
-            key={id}
-            role="tab"
-            type="button"
-            aria-selected={filter === id}
-            onClick={() => setFilter(id)}
-            className={cn(
-              "flex-1 rounded-md py-1.5 text-sm font-medium transition-colors",
-              filter === id
-                ? "bg-accent text-accent-fg"
-                : "text-muted hover:bg-elevated hover:text-content"
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <Card>
-        {visible.length ? (
-          <ul>
-            {visible.map(renderSlip)}
-          </ul>
-        ) : (
-          <EmptyState
-            icon={Check}
-            title={COPY.picks.noneIn(filter.toLowerCase())}
-            description={COPY.picks.noneInHint}
-          />
-        )}
-      </Card>
-      </>}
+      ) : (
+        <div className="space-y-4">
+          {tabs(COPY.picks.filterLabel, FILTERS.map(({ id, label }) => [id, label]), filter, setFilter)}
+          {visible.length ? (
+            <ul className="divide-y divide-line border-b border-line">{visible.map(renderSlip)}</ul>
+          ) : (
+            <EmptyState title={COPY.picks.noneIn(filter.toLowerCase())} description={COPY.picks.noneInHint} />
+          )}
+        </div>
+      )}
     </div>
   );
 }
