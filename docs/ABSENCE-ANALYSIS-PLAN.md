@@ -948,3 +948,42 @@ pushes. The NHL benchmark (its live markets) is replayed with the same rule.
 **Reported too (secondary, no decision):** the live pick markets (CFB 4,
 soccer 3, NHL 3) under the .5 line rule, next to the 2 Dec numbers. This
 shows how the line fix moved calibration.
+
+## Extra CFB and soccer markets, run of 2 Dec 2026 (recorded as-is)
+
+Snapshot exported 2026-12-02 01:31 UTC, seed 0, the .5 line rule (43e1104),
+5,000 resamples. NHL benchmark: 2,222 picks, overconfidence +2.1.
+
+| market | picks | team-games | claimed | hit rate | overconfidence | Δ vs NHL | bound (99.64%) | MDE | overs |
+|---|---|---|---|---|---|---|---|---|---|
+| CFB PASSING_TDS | 533 | 533 | 64.6% | 62.5% | +2.1 | −0.1 | +6.2 | 6.4 | 43% |
+| CFB PASS_ATTEMPTS | 555 | 555 | 61.5% | 64.0% | −2.5 | −4.6 | +1.6 | 6.5 | 64% |
+| CFB PASS_COMPLETIONS | 561 | 561 | 61.9% | 62.0% | −0.2 | −2.3 | +4.0 | 6.5 | 61% |
+| CFB RUSHING_ATTEMPTS | 1,043 | 984 | 61.1% | 65.2% | −4.1 | −6.2 | −1.4 | 5.0 | 58% |
+| CFB RUSH_REC_YARDS | 833 | 793 | 63.0% | 63.9% | −0.9 | −3.0 | +2.2 | 5.4 | 45% |
+| Soccer PASSES | 926 | 342 | 61.9% | 65.2% | −3.3 | −5.4 | +0.0 | 5.8 | 51% |
+| Soccer TACKLES | 888 | 350 | 64.5% | 63.5% | +1.0 | −1.1 | +4.2 | 5.4 | 33% |
+
+**Reading, by the rule fixed before the run.**
+- **On (six):** CFB pass attempts and completions (passers), rush attempts
+  and rush + rec yards (rushers), and soccer passes and tackles (midfielders
+  and defenders).
+- **Off, underpowered: CFB passing TDs.** Its bound is +6.2 against 5, with
+  an MDE of 6.4. It's re-checked on the 2027 season.
+
+**Secondary, no decision: the live pick markets under the .5 line rule.**
+
+| group | picks | claimed | hit rate | overconfidence [95% CI] | 2 Dec (whole-number lines, pushes dropped) |
+|---|---|---|---|---|---|
+| CFB | 1,975 | 62.7% | 58.6% | +4.0 [+1.6, +6.5] | +6.2 |
+| Soccer | 908 | 64.2% | 61.3% | +2.8 [−0.9, +6.3] | +4.3 |
+| NHL | 2,222 | 63.7% | 61.5% | +2.1 [+0.2, +4.1] | +6.4 |
+
+- By market: CFB passing yards +4.2, receiving yards +7.8, receptions +2.9,
+  rushing yards +0.9. Soccer shots +2.2, shots on target +3.9, saves +4.9
+  (n = 89). NHL shots on goal +3.3, points −1.9, saves +10.2 (n = 80).
+- Notes, not results: with .5 lines, every group's overconfidence fell. Most
+  of the "4 to 6 points" on 2 Dec came from whole-number lines. CFB is now a
+  little behind NHL (Δ +1.9 [−1.2, +5.1]), mostly from receiving yards. That
+  decides nothing (CFB was decided on 2 Dec), but receiving yards is the
+  market to watch.

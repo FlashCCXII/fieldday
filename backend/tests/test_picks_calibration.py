@@ -115,12 +115,14 @@ check("the extra report names each decision",
 sys.modules.setdefault("nfl_data_py", __import__("types").ModuleType("nfl_data_py"))
 import main  # noqa: E402
 
-check("CFB passed: its groups are live with the markets it was checked on",
-      {g: main.GAMELINES_PICK_MARKETS.get(g) for g in pc.PICK_MARKETS["cfb"]},
-      {g: list(m) for g, m in pc.PICK_MARKETS["cfb"].items()})
-check("soccer is on by override, with exactly the markets it was checked on",
-      {g: main.GAMELINES_PICK_MARKETS.get(g) for g in pc.PICK_MARKETS["soccer"]},
-      {g: list(m) for g, m in pc.PICK_MARKETS["soccer"].items()})
+# The extra-markets run (same day): everything passed except CFB passing TDs (underpowered).
+PASSED_EXTRA = {g: tuple(m for m in ms if m != "PASSING_TDS")
+                for grp in ("cfb", "soccer") for g, ms in pc.EXTRA_MARKETS[grp].items()}
+for grp in ("cfb", "soccer"):
+    want = {g: list(m) + list(PASSED_EXTRA.get(g, ())) for g, m in pc.PICK_MARKETS[grp].items()}
+    check(f"{grp}: live with exactly the markets that passed (or were overridden)",
+          {g: main.GAMELINES_PICK_MARKETS.get(g) for g in pc.PICK_MARKETS[grp]}, want)
+check("passing TDs is tracked, not picked", "PASSING_TDS" in main.GAMELINES_PICK_MARKETS["passer"], False)
 check("NHL is still the benchmark the check replays",
       {g: main.GAMELINES_PICK_MARKETS.get(g) for g in pc.PICK_MARKETS["nhl"]},
       {g: list(m) for g, m in pc.PICK_MARKETS["nhl"].items()})

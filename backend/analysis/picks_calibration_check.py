@@ -279,7 +279,7 @@ def decision(r) -> str:
     return "off: underpowered" if r["mde"] > MARGIN else "off: more overconfident than NHL"
 
 
-def report(res: dict) -> str:
+def report(res: dict, decide: bool = True) -> str:
     L = ["## CFB and soccer in Top Picks: calibration check (docs/ABSENCE-ANALYSIS-PLAN.md)", "",
          "| group | picks | team-games | claimed | hit rate | overconfidence [95% CI] | Δ vs NHL [95% CI] | MDE | decision |",
          "|---|---|---|---|---|---|---|---|---|"]
@@ -291,7 +291,7 @@ def report(res: dict) -> str:
         mde = f"{r['mde']:.1f}" if "mde" in r else ""
         L.append(f"| {grp} | {r['n']:,} | {r['clusters']:,} | {r['claimed']:.1f}% | {r['hit']:.1f}% | "
                  f"{r['overconf']:+.1f} [{r['lo95']:+.1f}, {r['hi95']:+.1f}] | {delta} | {mde} | "
-                 f"{decision(r) if grp != 'nhl' else ''} |")
+                 f"{decision(r) if decide and grp != 'nhl' else ''} |")
     L += ["", "Hit rate by claimed probability:", ""]
     for grp, r in res.items():
         for b in r.get("bins", []):
@@ -327,7 +327,7 @@ def main(argv=None):
                 d = json.load(fh)
             (extra if d.get("extra") else merged)[d["group"]] += d["rows"]
         order = [g for g in ("cfb", "soccer", "nhl") if g in merged]
-        text = report(evaluate({g: merged[g] for g in order}))
+        text = report(evaluate({g: merged[g] for g in order}), decide=not extra)
         if extra:
             text = (report_extra(evaluate_extra(extra, merged["nhl"]), merged["nhl"])
                     + "\nSecondary, no decision: the live pick markets under the same line rule\n\n" + text)

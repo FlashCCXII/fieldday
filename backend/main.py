@@ -2220,12 +2220,18 @@ GAMELINES_PICK_MARKETS = {
     "skater": ["SHOTS_ON_GOAL", "POINTS"], "goalie": ["SAVES"],
     "batter": ["HITS", "TOTAL_BASES"], "pitcher": ["PITCHER_STRIKEOUTS", "PITCHER_OUTS"],
     "player": ["POINTS", "REBOUNDS", "ASSISTS"],          # WNBA
-    # CFB passed its calibration check (docs/ABSENCE-ANALYSIS-PLAN.md, 2 Dec 2026).
-    "passer": ["PASSING_YARDS"], "rusher": ["RUSHING_YARDS"], "receiver": ["RECEIVING_YARDS", "RECEPTIONS"],
-    # Soccer was underpowered, and is on by Daniel's override (same plan doc, 2 Dec 2026):
-    # level with NHL, which is live unchecked. Its fresh check decides whether it stays.
-    "forward": ["SHOTS", "SHOTS_ON_TARGET"], "midfielder": ["SHOTS", "SHOTS_ON_TARGET"],
-    "defender": ["SHOTS", "SHOTS_ON_TARGET"], "keeper": ["SAVES"],
+    # CFB passed its calibration check (docs/ABSENCE-ANALYSIS-PLAN.md, 2 Dec 2026); the
+    # attempts / completions / rush + rec markets passed the extra-markets check (same day).
+    # Passing TDs didn't (underpowered): tracked, not picked.
+    "passer": ["PASSING_YARDS", "PASS_ATTEMPTS", "PASS_COMPLETIONS"],
+    "rusher": ["RUSHING_YARDS", "RUSHING_ATTEMPTS", "RUSH_REC_YARDS"],
+    "receiver": ["RECEIVING_YARDS", "RECEPTIONS"],
+    # Soccer shots / saves: on by Daniel's override (same plan doc): level with NHL, which is
+    # live unchecked; its fresh check decides whether they stay. Passes and tackles passed
+    # the extra-markets check.
+    "forward": ["SHOTS", "SHOTS_ON_TARGET"],
+    "midfielder": ["SHOTS", "SHOTS_ON_TARGET", "PASSES", "TACKLES"],
+    "defender": ["SHOTS", "SHOTS_ON_TARGET", "PASSES", "TACKLES"], "keeper": ["SAVES"],
 }
 
 
