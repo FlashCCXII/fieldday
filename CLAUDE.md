@@ -106,7 +106,7 @@ GitHub: FlashCCXII/fieldday (private).
   8c651ed and 4bf97a5 passed Tests but never got a deploy of their own; if a
   green commit doesn't deploy again, check Render's events for it.
 - Push b3dcdbd onwards: props ladder + speed, soccer team aliases (93cad6a),
-  CFB in Top Picks (c501c24). Aliases should land before the 2 Dec 15:00 UTC
+  CFB in Top Picks (c501c24), soccer in Top Picks by override. Aliases should land before the 2 Dec 15:00 UTC
   morning Odds refresh.
 - Data refresh → epl (full) until the soccer backfill finishes (on 2 Dec:
   EPL, La Liga, Bundesliga to date, Serie A 9 matches, Ligue 1 and UCL none).
@@ -132,11 +132,13 @@ GitHub: FlashCCXII/fieldday (private).
 - **CFB passed → on** (c501c24): passer PASSING_YARDS, rusher RUSHING_YARDS,
   receiver RECEIVING_YARDS + RECEPTIONS. Live on the snapshot: 25 picks for
   the championship games, 19.5 s cold.
-- **Soccer underpowered → off.** Upper bound +5.1 vs a 5.0 margin. The next
-  check uses only games settled after 2026-12-02 01:31 UTC and drops pushes
-  (amendment fixed in the plan). The script needs a settled-after filter and
-  the graded metric before then. Run it once soccer has ~2x the data
-  (MDE 7.2 now).
+- **Soccer was underpowered (upper bound +5.1 vs 5.0) → on by Daniel's
+  override** (decision, not a pass; plan doc): SHOTS + SHOTS_ON_TARGET for
+  F/M/D, SAVES for keepers, all six competitions. Its fresh check is now
+  keep-or-remove. It uses games after 2026-12-02 01:31 UTC with pushes
+  dropped and no 3,000 cap, and runs once at 600 soccer team-games with
+  picks. Below the bar, soccer comes out. The script needs a settled-after
+  filter, the graded metric and a count-only mode first.
 - Found after the run: the script counted pushes as misses. With pushes
   dropped, as the site grades, every group claims ~4-6 points more than it
   hits (CFB +6.2, soccer +4.3, NHL +6.4). That's the known dispersion issue
