@@ -2,13 +2,15 @@
 //
 //   the date and how fresh the numbers are (and a note if results are late)
 //   sport tabs
-//   Top plays     the marked rows, Play of the Day first
+//   Play of the Day, its own card
+//   Top plays     the marked rows
 //   Form          the strongest Hot & Cold lines
 //   Games         the next week's games, by league
 //   Your picks    signed-in users only
 //
-// Phone: one column in that order. Desktop: Top plays and Games on the left,
-// Form and Your picks beside them (same DOM order, placed by the grid). Each section loads on its own, so one slow
+// Phone: one column in that order. Desktop: Play of the Day, Top plays and
+// Games on the left, Form and Your picks beside them (same DOM order, placed
+// by the grid). Each section loads on its own, so one slow
 // query never holds up the page.
 
 import React, { useMemo } from "react";
@@ -16,6 +18,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import SectionHead from "../components/sheet/SectionHead.jsx";
 import PlayRow, { PlayHeads } from "../components/sheet/PlayRow.jsx";
+import PlayOfTheDay from "../components/sheet/PlayOfTheDay.jsx";
 import FormLine from "../components/sheet/FormLine.jsx";
 import GameRow from "../components/data/GameRow.jsx";
 import DirectionTag from "../components/data/DirectionTag.jsx";
@@ -90,38 +93,49 @@ function Dateline({ computedAt, now }) {
   );
 }
 
+/** Today's Play of the Day for this sport tab, in the play row's shape, or null. */
+function usePotd(sport, picks) {
+  const q = usePlayOfDay();
+  const upcoming = useUpcomingAll();
+  const play = q.data?.play;
+  if (!play || (sport !== "all" && play.league !== sport)) return { play: null, pick: null, record: null };
+  // The team colour for the badge: from the picks list, else from the game itself.
+  const game = (upcoming.data?.games ?? []).find((g) => g.league === play.league && String(g.game_id) === String(play.game_id));
+  const color = picks.find((p) => p.player_id === play.player_id)?.team_color
+    ?? (play.is_home ? game?.home_brand : game?.away_brand)?.color;
+  return { play, pick: potdAsPick(play, color), record: q.data?.record };
+}
+
 function TopPlays({ sport, now }) {
   const picks = useAllTopPicks();
-  const potd = usePlayOfDay();
   const all = useMemo(() => (picks.data?.picks ?? []).filter((p) => sport === "all" || p.league === sport), [picks.data, sport]);
-  const play = potd.data?.play;
-  const lead = play && !play.outcome && (sport === "all" || play.league === sport)
-    ? potdAsPick(play, all.find((p) => p.player_id === play.player_id)?.team_color) : null;
+  const potd = usePotd(sport, all);
+  // Play of the Day has its own card, so the list leaves it out.
+  const lead = potd.pick;
   const same = (p) => lead && p.player_id === lead.player_id && p.prop === lead.prop && p.game_id === lead.game_id;
-  const rows = [...(lead ? [lead] : []), ...homePlays(all.filter((p) => !same(p)), lead ? PLAYS - 1 : PLAYS)];
+  const rows = homePlays(all.filter((p) => !same(p)), PLAYS);
   const seeAll = `/picks${sport === "all" ? "" : `?sport=${sport}`}`;
 
   return (
-    <section aria-labelledby="top-plays" className="min-w-0">
-      <SectionHead id="top-plays" title={C.topPlays} note={rows.length ? C.marked(rows.length) : null}
-                   to={all.length > rows.length ? seeAll : null} linkLabel={C.seeAll(all.length)} />
-      {picks.isLoading ? <Rows n={PLAYS} tall /> : picks.isError ? <Note>{C.loadFailed}</Note> : !rows.length ? (
-        <Note>{C.noPlays}</Note>
-      ) : (
-        <>
-          <PlayHeads />
-          <ol className="divide-y divide-line border-b border-line">
-            {rows.map((p, i) => (
-              <PlayRow key={`${p.league}-${p.game_id}-${p.player_id}-${p.prop}`} pick={p} rank={i + 1} marked index={i} now={now}
-                       note={lead && i === 0 ? C.potd : null}
-                       extra={lead && i === 0 ? (
-                         <Link to="/play-of-the-day" className="type-agate text-accent-text hover:underline">{C.potdHow}</Link>
-                       ) : null} />
-            ))}
-          </ol>
-        </>
-      )}
-    </section>
+    <div className="space-y-8">
+      {lead ? <PlayOfTheDay pick={lead} play={potd.play} record={potd.record} now={now} /> : null}
+      <section aria-labelledby="top-plays" className="min-w-0">
+        <SectionHead id="top-plays" title={C.topPlays} note={rows.length ? C.marked(rows.length) : null}
+                     to={all.length > rows.length ? seeAll : null} linkLabel={C.seeAll(all.length)} />
+        {picks.isLoading ? <Rows n={PLAYS} tall /> : picks.isError ? <Note>{C.loadFailed}</Note> : !rows.length ? (
+          <Note>{C.noPlays}</Note>
+        ) : (
+          <>
+            <PlayHeads />
+            <ol className="divide-y divide-line border-b border-line">
+              {rows.map((p, i) => (
+                <PlayRow key={`${p.league}-${p.game_id}-${p.player_id}-${p.prop}`} pick={p} rank={i + 1} marked index={i} now={now} />
+              ))}
+            </ol>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 

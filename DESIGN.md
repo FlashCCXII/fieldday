@@ -70,8 +70,9 @@ Rules:
 - **Pen colors go on Page or Paper only.** Pen Green on `elevated` is 4.49:1.
   On the highlighter, over and under use the deep pens: `#17603C` (5.6:1) and
   `#9A1D2F` (6.0:1), in both modes.
-- **Over is green and under is red, and always carries its letter:** `o44.5`,
-  `u1.5`. The letter means color is never the only cue.
+- **Over is green and under is red, and always written out:** "Over 44.5",
+  "Under 1.5" (Daniel, 2 Dec: not `o44.5`). The word means color is never the
+  only cue.
 - **Won and lost use the same pens** but always come with a check or a cross
   and the word, so a winning under never reads as a loss.
 - **Hot is orange and cold is blue.** Each has its icon (flame, snowflake) and
@@ -81,9 +82,8 @@ Rules:
   fill is darkened until white does. A white or black badge gets a hairline
   edge so it doesn't vanish into the page.
 - **No gradients, glows, blurs or tinted cards.**
-- **The logo mark prints in Ink**, one color like a sheet's masthead. A
-  variation with the top pennant in highlighter is on offer (the brand is the
-  mark on the sheet). Daniel picks. The magenta palette retires.
+- **The logo mark prints in Ink**, one color like a sheet's masthead (Daniel
+  chose it over a highlighter-pennant version, 2 Dec). The magenta retires.
 
 ## Type
 
@@ -112,8 +112,9 @@ Rules:
 - **Headings get `text-wrap: balance`.** Running text stays under about 65
   characters.
 - **Number formats:**
-  - Lines: `o44.5`, `u1.5`.
-  - Our number: one decimal (`59.4`), two under 3 (`0.82`).
+  - Lines: "Over 44.5", "Under 1.5", written out.
+  - Expected (our projection): one decimal (`59.4`), two under 3 (`0.82`).
+    The column is called "Expected", the word the stat strip already uses.
   - Chance: `76%`.
   - Spreads: `DET −7.5`, with a real minus sign.
   - Totals: `216.5`.
@@ -166,9 +167,10 @@ right ("3 marked", "last 10 vs the line"), and the heavy rule under it.
 
 **Play row** (the core part, used on every page that lists picks):
 ```
-[no.] Player (type-row)                     [line]  [ours]  [chance]
-      Team, market (type-table)                 type-figure, right-aligned
+[no.] Player (type-row)                          [expected]  [chance]
+      [TEAM] Over 4.5 rebounds, vs OPP               type-figure, right-aligned
 ```
+- The pick is written out under the name, the side in its pen.
 - No. is the play's rank on the list, in Rule Blue mono.
 - Marked (a top play): the highlighter band behind the whole row, bold
   figures, and the deep-blue number.
@@ -178,8 +180,15 @@ right ("3 marked", "last 10 vs the line"), and the heavy rule under it.
   - the posted line's book;
   - any caution;
   - Add to slip.
-- Play of the Day is the first marked row with a "Play of the day" line in
-  agate. It doesn't get a second color.
+**Play of the day.** Its own card at the top of Home, the one boxed thing on
+the sheet (Daniel, 2 Dec: it should stand out, not hide in the list):
+- a 1.5px Ink border on Paper, 4 radius;
+- the player's name in highlighter (it is the day's top play);
+- the pick written out, the team and opponent, and the chance in `type-stat`;
+- averaging, expected and whose line in agate;
+- Add to slip (or the result once settled, with its check or cross);
+- "How it's picked" opens the rules and the past record.
+It isn't repeated in the Top plays list.
 
 **Form line** (Hot & Cold). The player, his team, the market and line, and
 "9 of 10". Under it, 10 marks in mono, oldest first. A filled dot `●` is a
@@ -245,7 +254,8 @@ went wrong and how to fix it. No illustrations.
 - **Home, "Today's sheet":**
   - the masthead;
   - sport tabs;
-  - Top plays (the marked rows: 8 on phones, then "See all 25");
+  - Play of the day, its own card;
+  - Top plays (the marked rows: 8, then "See all");
   - Form (the top Hot & Cold lines);
   - today's Games;
   - Your picks, for signed-in users only, after the games.

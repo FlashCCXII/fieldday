@@ -30,13 +30,14 @@ writeFileSync(
   "public/manifest.webmanifest",
   JSON.stringify(
     {
-      name: "Field Day Sports",
+      name: "Field Day Plays",
       short_name: "Field Day",
-      description: "NFL and NBA prop projections, probabilities and bet tracking.",
+      description: "Prop projections, probabilities and pick tracking across every major sport.",
       start_url: "/",
       display: "standalone",
-      background_color: "#0E0B0D",
-      theme_color: "#0E0B0D",
+      // The Sheet's page colour (DESIGN.md), behind the Ink mark.
+      background_color: "#F6F6F3",
+      theme_color: "#F6F6F3",
       icons: [
         { src: "/brand/icon-192.png", sizes: "192x192", type: "image/png" },
         { src: "/brand/icon-512.png", sizes: "512x512", type: "image/png" },

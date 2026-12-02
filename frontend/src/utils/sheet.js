@@ -1,14 +1,20 @@
 // src/utils/sheet.js - how the sheet writes things (DESIGN.md, "Type").
 //
-//   lines     o44.5, u1.5
-//   ours      one decimal, two under 3 (59.4, 0.82)
+//   lines     Over 44.5, Under 1.5, written out (Daniel, 2 Dec)
+//   expected  one decimal, two under 3 (59.4, 0.82)
 //   chance    76%
 //   times     7:00p today, Thu 7:00p later, in the viewer's zone
 import { localDate, startDate } from "./games.js";
 
 export function lineText(direction, line) {
   if (line == null) return "";
-  return `${direction === "UNDER" ? "u" : "o"}${Number(line)}`;
+  return `${direction === "UNDER" ? "Under" : "Over"} ${Number(line)}`;
+}
+
+/** "Rebounds" -> "rebounds", "Anytime TD" -> "anytime TD": a market inside a sentence. */
+export function marketWord(label) {
+  const s = String(label || "");
+  return s.charAt(0).toLowerCase() + s.slice(1);
 }
 
 export function oursText(value) {

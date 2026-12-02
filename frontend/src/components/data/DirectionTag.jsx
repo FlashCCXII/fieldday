@@ -1,8 +1,8 @@
 // src/components/data/DirectionTag.jsx
 //
 // Over / under as the sheet writes it (DESIGN.md, "Color"): pen green for
-// over, pen red for under, and always the letter, so colour is never the only
-// cue. "o44.5" short, "Over 44.5" long.
+// over, pen red for under, and always the word ("Over 44.5"), so colour is
+// never the only cue.
 
 import React from "react";
 import { DIRECTION, DIRECTION_CLASSES } from "../../design/icons.js";
@@ -11,16 +11,15 @@ import { COPY } from "../../copy/index.js";
 
 
 /**
- * "o52.5 62%". `line` and `probability` are optional. `labels` (team
- * markets: "Yes"/"No", a team name) replaces the letter with a word.
+ * "Over 52.5 62%". `line` and `probability` are optional. `labels` (team
+ * markets: "Yes"/"No", a team name) replaces Over/Under. `short` only picks
+ * the short team-market label; Over and Under are always written out.
  */
 export default function DirectionTag({ direction, line, probability, short = true, size = "sm", labels, className }) {
   const d = DIRECTION[direction] || DIRECTION.OVER;
   const c = DIRECTION_CLASSES[direction] || DIRECTION_CLASSES.OVER;
   const word = labels ? labels[short ? `${direction}_SHORT` : direction] ?? d.label : null;
-  const text = word != null
-    ? `${word}${line != null ? ` ${line}` : ""}`
-    : short ? `${d.short.toLowerCase()}${line ?? ""}` : `${d.label}${line != null ? ` ${line}` : ""}`;
+  const text = `${word ?? d.label}${line != null ? ` ${line}` : ""}`;
   return (
     <span className={cn("tnum inline-flex items-baseline gap-1.5 whitespace-nowrap font-mono font-semibold",
                          size === "lg" ? "text-base" : "text-sm", c.text, className)}>

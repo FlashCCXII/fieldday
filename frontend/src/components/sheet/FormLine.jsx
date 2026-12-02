@@ -10,7 +10,7 @@ import { Flame, Snowflake } from "lucide-react";
 
 import TeamBadge from "../data/TeamBadge.jsx";
 import { marketLabel } from "../../design/icons.js";
-import { formMarks, lineText } from "../../utils/sheet.js";
+import { formMarks } from "../../utils/sheet.js";
 import { windowOf } from "../../utils/trends.js";
 import { cn } from "../../utils/cn.js";
 import { COPY } from "../../copy/index.js";
@@ -36,10 +36,7 @@ export default function FormLine({ t, n = 10, className }) {
           </span>
           <span className="type-figure whitespace-nowrap text-content">{COPY.sheet.record(hits, w.games)}</span>
         </span>
-        <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className="type-table truncate">{marketLabel(t.market)}</span>
-          <span className="type-figure whitespace-nowrap text-muted">{lineText(side, t.line)}</span>
-        </span>
+        <span className="type-table block truncate">{COPY.sheet.formMarket(marketLabel(t.market), t.line)}</span>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className={cn("inline-flex items-center gap-1 text-xs font-bold", hot ? "text-hot" : "text-cold")}>
             <Icon className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden="true" />

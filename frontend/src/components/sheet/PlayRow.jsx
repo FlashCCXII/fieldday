@@ -3,13 +3,15 @@
 // The core part: every page that lists picks uses it, so a pick looks and
 // behaves the same everywhere.
 //
-//   [no.] Player                               line   ours   chance
-//         [TEAM] Market, vs OPP
+//   [no.] Player                                expected   chance
+//         [TEAM] Over 4.5 rebounds, vs OPP
 //
+// The pick is written out ("Over 4.5 rebounds", in pen green or red) under
+// the name; the right-hand columns are what we expect and the chance.
 // A top play ("marked") gets the highlighter across its main line (number,
 // name, figures), the way a pen marks a line of print, plus bold figures and
 // the deep-blue number, and announces "Top play", so the yellow never carries
-// the meaning alone. The team and market line underneath stays on paper. Tapping the row opens it in place: why,
+// the meaning alone. The pick line underneath stays on paper. Tapping the row opens it in place: why,
 // whose line it is, any caution, and Add to slip.
 
 import React, { useId, useState } from "react";
@@ -25,20 +27,20 @@ import { bookName } from "../../utils/books.js";
 import { pickSd } from "../../utils/lineGap.js";
 import { selectionFromPick } from "../../utils/quickAdd.js";
 import { tone } from "../../utils/availability.js";
-import { chanceText, dayWord, lineText, opponentText, oursText } from "../../utils/sheet.js";
+import { chanceText, dayWord, lineText, marketWord, opponentText, oursText } from "../../utils/sheet.js";
 import { cn } from "../../utils/cn.js";
 import { COPY } from "../../copy/index.js";
 
 const C = COPY.sheet;
 // Fixed widths so the figures line up down the list and under the heads.
-const NUMS = "grid shrink-0 grid-cols-[3.5rem_3rem_2.5rem] gap-x-2 text-right sm:grid-cols-[4.5rem_4rem_3.5rem]";
+const NUMS = "grid shrink-0 grid-cols-[4rem_3rem] gap-x-2 text-right sm:grid-cols-[5rem_4rem]";
 
 /** The column heads over a list of play rows. */
 export function PlayHeads({ className }) {
   return (
     <div className={cn("flex justify-end py-1.5 pr-1", className)} aria-hidden="true">
       <span className={cn(NUMS, "type-agate")}>
-        <span>{C.columns.line}</span><span>{C.columns.ours}</span><span>{C.columns.chance}</span>
+        <span>{C.columns.expected}</span><span>{C.columns.chance}</span>
       </span>
     </div>
   );
@@ -74,13 +76,13 @@ function Expanded({ pick, id, extra }) {
   );
 }
 
-export default function PlayRow({ pick, rank, marked = false, index = 0, note, extra, now }) {
+export default function PlayRow({ pick, rank, marked = false, index = 0, extra, now }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const market = marketLabel(pick.prop);
   const side = pick.direction === "UNDER" ? "Under" : "Over";
   const day = dayWord(pick.game_date, now);
-  const sub = [market, opponentText(pick.matchup, pick.team_abbr, pick.is_home), day].filter(Boolean);
+  const where = [opponentText(pick.matchup, pick.team_abbr, pick.is_home), day].filter(Boolean).join(", ");
   return (
     <li>
       <button
@@ -99,9 +101,6 @@ export default function PlayRow({ pick, rank, marked = false, index = 0, note, e
             {pick.status ? <AvailabilityTag status={pick.status} waiting={tone(pick.status) === "uncertain"} /> : null}
           </span>
           <span className={cn(NUMS, "relative font-mono text-sm tnum")}>
-            <span className={cn(DIRECTION_CLASSES[pick.direction]?.text ?? "text-over", "font-semibold")}>
-              {lineText(pick.direction, pick.line)}
-            </span>
             <span className={marked ? "font-semibold text-content" : "text-muted"}>{oursText(pick.projected)}</span>
             <span className={cn("text-content", marked ? "font-bold" : "font-semibold")}>{chanceText(pick.probability)}</span>
           </span>
@@ -109,9 +108,14 @@ export default function PlayRow({ pick, rank, marked = false, index = 0, note, e
         <span className="mt-1 flex min-w-0 items-center gap-1.5 pl-8">
           <TeamBadge brand={pick.team_color ? { abbr: pick.team_abbr, color: pick.team_color } : null}
                      abbr={pick.team_abbr} size="xs" />
-          <span className="type-table truncate">{sub.join(", ")}</span>
+          <span className="type-table truncate">
+            <span className={cn(DIRECTION_CLASSES[pick.direction]?.text ?? "text-over", "font-semibold")}>
+              {lineText(pick.direction, pick.line)}
+            </span>{" "}
+            <span className="text-content">{marketWord(market)}</span>
+            {where ? `, ${where}` : ""}
+          </span>
         </span>
-        {note ? <span className="type-agate mt-0.5 block pl-8 text-accent-text">{note}</span> : null}
       </button>
       {open ? <Expanded pick={pick} id={id} extra={extra} /> : null}
     </li>

@@ -4,8 +4,8 @@
   "description": "Prop projections, probabilities and pick tracking across every major sport.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0E0B0D",
-  "theme_color": "#0E0B0D",
+  "background_color": "#F6F6F3",
+  "theme_color": "#F6F6F3",
   "icons": [
     {
       "src": "/brand/icon-192.png",

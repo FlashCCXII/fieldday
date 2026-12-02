@@ -1,13 +1,15 @@
 // How the sheet writes numbers and times, and which plays Home leads with.
 import { describe, expect, it } from "vitest";
-import { chanceText, dayWord, formMarks, homePlays, joinNames, lateLeagues, lineText, minutesSince,
+import { chanceText, dayWord, formMarks, homePlays, joinNames, lateLeagues, lineText, marketWord, minutesSince,
          opponentText, oursText, sheetTime } from "../utils/sheet.js";
 import { COPY } from "../copy/index.js";
 import { gameStatus } from "../utils/games.js";
 
 describe("numbers", () => {
   it("lines, ours and chance", () => {
-    expect([lineText("OVER", 44.5), lineText("UNDER", 1.5), lineText("OVER", null)]).toEqual(["o44.5", "u1.5", ""]);
+    expect([lineText("OVER", 44.5), lineText("UNDER", 1.5), lineText("OVER", null)]).toEqual(["Over 44.5", "Under 1.5", ""]);
+    expect([marketWord("Rebounds"), marketWord("Anytime TD"), marketWord("3-pointers made")])
+      .toEqual(["rebounds", "anytime TD", "3-pointers made"]);
     expect([oursText(59.43), oursText(0.817), oursText(2.996), oursText(null)]).toEqual(["59.4", "0.82", "3.00", ""]);
     expect(chanceText(75.6)).toBe("76%");
   });

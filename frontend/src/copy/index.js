@@ -195,9 +195,8 @@ export const COPY = {
     noPlays: "No top plays right now. They show up once lines are posted.",
     loadFailed: "We couldn't load this. Try again in a minute.",
     allForm: "All of Hot & Cold",
-    columns: { line: "Line", ours: "Ours", chance: "Chance" },
-    potd: "Play of the day",
-    potdHow: "How it's picked",
+    columns: { expected: "Expected", chance: "Chance" },
+    formMarket: (market, line) => `${market}, line ${line}`,
     topPlay: "Top play",
     updated: (mins) => (mins < 1 ? "Updated just now"
       : mins < 60 ? `Updated ${mins} min ago`
@@ -217,6 +216,28 @@ export const COPY = {
     final: "Final",
     live: "Live",
     pending: "Pending",
+  },
+  // Play of the Day (hub/play_of_day.py): one featured pick a day, by a fixed rule.
+  potd: {
+    title: "Play of the day",
+    how: "How it's picked",
+    rules: [
+      "One pick a day, chosen by a fixed rule.",
+      "An app must have posted the line.",
+      "It has the highest chance for today or tomorrow.",
+      "The same player can't be picked twice in a week.",
+      "Once shown, it doesn't change.",
+    ],
+    past: (hits, n) => `Past plays: ${hits} of ${n} hit.`,
+    none: "No past plays yet.",
+    seeEvery: "See every one",
+    small: "That's a small sample. Give it time.",
+    notAdvice: "A featured pick, not advice.",
+    chance: "chance",
+    result: (outcome, actual) => {
+      const word = { hit: "Hit", miss: "Missed", dnp: "Didn't play", push: "Tie with the line" }[outcome] ?? "Settled";
+      return actual != null && outcome !== "dnp" ? `${word}. He had ${actual}.` : `${word}.`;
+    },
   },
   misc: {
     pickSide: "Pick side",

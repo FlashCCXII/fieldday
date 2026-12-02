@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Field Day">
-  <rect width="32" height="32" rx="8" fill="#FF3D8B"/>
-  <rect x="7" y="6" width="3.2" height="20.5" rx="1.6" fill="#FFFFFF"/>
-  <path d="M11 6.2 26 10.2 11 14.2Z" fill="#FFFFFF"/>
-  <path d="M11 16.2 20.5 18.7 11 21.2Z" fill="#FFE3EE"/>
+  <rect width="32" height="32" rx="4" fill="#14161A"/>
+  <rect x="7" y="6" width="3.2" height="20.5" rx="0.8" fill="#F6F6F3"/>
+  <path d="M11 6.2 26 10.2 11 14.2Z" fill="#F6F6F3"/>
+  <path d="M11 16.2 20.5 18.7 11 21.2Z" fill="#F6F6F3"/>
 </svg>
