@@ -155,6 +155,7 @@ export const COPY = {
     rule: (n) => `Hot: over today's line in at least ${n === 5 ? "4 of his last 5" : "8 of his last 10"} games. Cold: under.`,
     notPicks: "Trends, not picks. Streaks don't last.",
     seeAll: (n) => `See all (${n})`,
+    count: (n, side) => `${n} ${side}`,
     empty: "No hot or cold players right now",
     emptyHint: "This fills in once today's lines are posted.",
   },

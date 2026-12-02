@@ -25,6 +25,8 @@ export default function FormLine({ t, n = 10, className }) {
   const marks = formMarks(t.values, t.line, n);
   const Icon = hot ? Flame : Snowflake;
   const ourSide = t.projection == null ? null : t.projection > t.line ? "OVER" : "UNDER";
+  const rolesOff = t.context?.clean === false
+    ? Math.min(t.context.current_team_games ?? t.games, t.context.current_role_games ?? t.games) : null;
   return (
     <li className={className}>
       <Link to={`/players/${t.league}/${encodeURIComponent(t.player_id)}?market=${encodeURIComponent(t.market)}`}
@@ -50,6 +52,8 @@ export default function FormLine({ t, n = 10, className }) {
             <span className="type-agate">{COPY.sheet.ourSide(ourSide, ourSide === side ? t.p_side : null)}</span>
           ) : null}
         </span>
+        {/* A new team or role makes the old games a weaker guide: say so. */}
+        {rolesOff != null ? <span className="type-agate block">{COPY.hotCold.role(rolesOff, t.games)}</span> : null}
       </Link>
     </li>
   );

@@ -38,13 +38,15 @@ beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
 describe("Hot & Cold (26a)", () => {
-  it("defaults to the last-used sport and shows 4 per section with See all", async () => {
+  it("defaults to the last-used sport and shows up to 6 per section", async () => {
     await renderBoard();
     expect(screen.getByRole("radio", { name: /NBA/ }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("heading", { name: /Hot \(6\)/ })).toBeTruthy();
-    expect(screen.getAllByText(/Over in 10 of his last 10/).length).toBe(4);
-    expect(screen.getByRole("button", { name: "See all (6)" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: /Cold \(1\)/ })).toBeTruthy();
+    // Form lines now (DESIGN.md): the record is the marks' label, six per section, then See all.
+    expect(screen.getByRole("heading", { name: "Hot" })).toBeTruthy();
+    expect(screen.getByText("6 hot")).toBeTruthy();
+    expect(screen.getAllByRole("img", { name: /Over in 10 of the last 10/ }).length).toBe(6);
+    expect(screen.queryByRole("button", { name: /See all/ })).toBeNull();     // all six fit
+    expect(screen.getByRole("heading", { name: "Cold" })).toBeTruthy();
     expect(screen.queryByText("Player 9")).toBeNull();                 // NHL filtered out
   });
 
