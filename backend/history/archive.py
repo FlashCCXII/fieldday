@@ -511,13 +511,59 @@ def reconstruct_week(db: Session, season: int, week: int, log=print) -> int:
     return written
 
 
+# --- retention (Dec 2026) -------------------------------------------------------------------
+# projection_snapshots was 205 MB of a 1 GB database disk (no autoscaling) on 2 Dec, growing by
+# thousands of rows a day and more since CFB and soccer joined. Past weeks and the shadow tests
+# read, per (league, game, player, market), the LAST live snapshot before kickoff; the line-pull
+# test the last one with a posted line; the Top Picks record the rows flagged as featured. Once a
+# game is settled, every other snapshot of it is read by nothing. prune() deletes those for games
+# that started more than PRUNE_AFTER_DAYS ago, and only settled ones. Measured on production on
+# 2 Dec: 159,597 of 326,123 rows (~100 MB). Postgres reuses the space (autovacuum); it doesn't
+# shrink the file, which is the point - the table stops growing into the disk.
+PRUNE_AFTER_DAYS = 14
+PRUNE_BATCH = 5000
+
+
+def prune(db: Session, days: int = PRUNE_AFTER_DAYS, apply: bool = False, now=None, log=print) -> dict:
+    """Delete superseded snapshots of settled, older games (a dry run unless `apply`)."""
+    from sqlalchemy import func, or_
+    S = ProjectionSnapshot
+    now = now or _utcnow()
+    started = func.coalesce(S.kickoff_at, S.generated_at)
+    scope = [S.kind == "live", started < now - timedelta(days=days)]
+    before_kickoff = or_(S.kickoff_at.is_(None), S.generated_at <= S.kickoff_at)
+
+    def last_ids(*extra):
+        rn = func.row_number().over(partition_by=(S.league, S.game_id, S.player_id, S.market),
+                                    order_by=(S.generated_at.desc(), S.id.desc())).label("rn")
+        sub = db.query(S.id.label("id"), rn).filter(*scope, before_kickoff, *extra).subquery()
+        return {i for (i,) in db.query(sub.c.id).filter(sub.c.rn == 1)}
+
+    keep = last_ids() | last_ids(S.line_source.like("posted%"))
+    candidates = [i for (i,) in db.query(S.id).filter(*scope, S.settled_at.isnot(None),
+                                                      or_(S.top_pick.is_(None), S.top_pick == False))]  # noqa: E712
+    drop = [i for i in candidates if i not in keep]
+    total = db.query(func.count(S.id)).scalar()
+    deleted = 0
+    if apply:
+        for k in range(0, len(drop), PRUNE_BATCH):
+            batch = drop[k:k + PRUNE_BATCH]
+            deleted += db.query(S).filter(S.id.in_(batch)).delete(synchronize_session=False)
+            db.commit()
+    log(f"Prune: {total:,} rows, {len(drop):,} superseded in settled games older than {days} days"
+        + (f" - deleted {deleted:,}" if apply else " (dry run: nothing deleted; --apply to delete)"))
+    return {"rows": total, "prunable": len(drop), "deleted": deleted}
+
+
 def main(argv=None):
     from database.db_updater import SessionLocal
     from database.schema_migrations import run_migrations
     from database.db_updater import engine
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("snapshot", "fill", "reconstruct"))
+    ap.add_argument("action", choices=("snapshot", "fill", "reconstruct", "prune"))
+    ap.add_argument("--apply", action="store_true", help="prune: delete (default is a dry run)")
+    ap.add_argument("--prune-days", type=int, default=PRUNE_AFTER_DAYS)
     ap.add_argument("--days", type=int, default=8)
     ap.add_argument("--run", choices=("midweek", "pregame"))
     ap.add_argument("--season", type=int)
@@ -545,6 +591,8 @@ def main(argv=None):
                 except Exception as exc:  # noqa: BLE001 - one league never stops the rest
                     db.rollback()
                     print(f"::warning::[{lg}] snapshots failed: {type(exc).__name__}: {exc}")
+        elif args.action == "prune":
+            prune(db, days=args.prune_days, apply=args.apply)
         elif args.action == "fill":
             fill_actuals(db)
             # Play of the Day results ride the same box scores (hub/play_of_day.py).

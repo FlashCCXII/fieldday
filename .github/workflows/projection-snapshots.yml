@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "snapshot | fill | reconstruct"
+        description: "snapshot | fill | reconstruct | prune (dry run) | prune-apply"
         default: "snapshot"
       season:
         description: "reconstruct: season (e.g. 2026)"
@@ -76,6 +76,9 @@ jobs:
             python -m history.archive reconstruct $ARGS
           elif [ "$ACTION" = "snapshot" ]; then
             python -m history.archive snapshot --job core
+          elif [ "$ACTION" = "prune-apply" ]; then
+            # Deletes superseded snapshots of settled games 14+ days old (history/archive.py prune).
+            python -m history.archive prune --apply
           else
             python -m history.archive "$ACTION"
           fi
