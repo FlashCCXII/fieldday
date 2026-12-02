@@ -65,7 +65,7 @@ export const NAV = [
   { to: "/players", label: COPY.nav.players, icon: UserRound },
   { to: "/teams", label: COPY.nav.teams, icon: Shield },
   { to: "/discover", label: COPY.nav.discover, icon: Sparkles },
-  { to: "/community", label: COPY.nav.leaderboard, icon: Trophy, protected: true },
+  { to: "/community", label: COPY.nav.community, icon: Trophy, protected: true },
   { to: "/past-weeks", label: COPY.nav.pastWeeks, icon: History },
   { to: "/me", label: COPY.nav.profile, icon: Users, protected: true },
 ];

@@ -247,7 +247,8 @@ total chance is in `type-stat`.
 - Desktop: the same five as text links in the masthead, which stays on
   screen as you scroll.
 - More: My Picks, Top Plays, Players, Teams, Discover (Popular Picks and the
-  Leaderboard), Past Weeks, About, Settings.
+  Leaderboard), Community (find people, Following), Past Weeks, About,
+  Settings.
 - Icons are lucide at 1.75 stroke, always with a label.
 
 **Empty states and errors.** One plain sentence saying what's missing and what
@@ -284,7 +285,10 @@ went wrong and how to fix it. No illustrations.
   search, "Tonight's Players": who plays soonest, each player's best play as
   a marked row. Search results are rows: position, name, team badge and
   league, status. Alphabetical rosters live on the team and game pages.
-- **Discover:** popular picks and the leaderboard.
+- **Discover:** two tabs. Popular Picks (the crowd's picks with our chance
+  beside each) and Leaderboard (This Week's Leaders and On Fire side by side,
+  then Top Pickers with their recent slips, results as a check or cross with
+  the word). Signed out, the Leaderboard says why and offers Sign in.
 - **Past Weeks:** the track record as a results sheet, with every number
   carrying its sample size.
 
