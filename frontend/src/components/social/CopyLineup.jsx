@@ -48,8 +48,8 @@ export default function CopyLineup({ slip }) {
   return (
     <>
       <button type="button" onClick={start}
-              className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-2xs font-semibold text-muted hover:border-accent hover:text-accent-text">
-        <Copy className="h-3 w-3" aria-hidden="true" /> Copy
+              className="inline-flex min-h-9 items-center gap-1 rounded border border-content px-2.5 text-sm font-semibold text-content hover:bg-elevated">
+        <Copy className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" /> Copy
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="Copy this slip">
         {check.isPending ? (
@@ -58,7 +58,7 @@ export default function CopyLineup({ slip }) {
           <p className="text-sm text-negative">{check.error?.message || "Couldn't check this slip."}</p>
         ) : (
           <div className="space-y-4">
-            <ul className="divide-y divide-line rounded-lg border border-line">
+            <ul className="divide-y divide-line border-y border-line">
               {slip.bets.map((b) => {
                 const r = results[b.id];
                 const st = STATUS[r?.status] ?? STATUS.unavailable;
@@ -67,7 +67,7 @@ export default function CopyLineup({ slip }) {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-content">{b.player_name || b.team_name}</p>
                       <p className="truncate text-xs text-muted">
-                        {marketLabel(b.prop_type)} · {b.direction === "UNDER" ? "Under" : "Over"} {r?.current_line ?? b.line}
+                        {marketLabel(b.prop_type)}, {b.direction === "UNDER" ? "Under" : "Over"} {r?.current_line ?? b.line}
                         {r?.message ? ` · ${r.message}` : ""}
                       </p>
                     </div>

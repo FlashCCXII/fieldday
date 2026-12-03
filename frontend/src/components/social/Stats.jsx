@@ -3,10 +3,10 @@ import React from "react";
 
 function Stat({ label, value, sub }) {
   return (
-    <div className="rounded-lg border border-line bg-surface px-3 py-2.5">
-      <p className="text-2xs font-semibold uppercase tracking-wider text-subtle">{label}</p>
-      <p className="type-stat-md tnum text-content">{value}</p>
-      {sub ? <p className="tnum text-2xs text-muted">{sub}</p> : null}
+    <div className="border-t-[3px] border-line pt-2">
+      <p className="type-agate">{label}</p>
+      <p className="type-stat-md text-content">{value}</p>
+      {sub ? <p className="type-agate">{sub}</p> : null}
     </div>
   );
 }
