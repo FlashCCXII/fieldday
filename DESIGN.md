@@ -1,7 +1,8 @@
 # Field Day design: The Sheet
 
-Chosen 2 Dec 2026 (audit Phase 3). Every UI change follows this file. The old
-system (docs/DESIGN-SYSTEM.md) describes the live UI until the redesign ships.
+Chosen 2 Dec 2026 (audit Phase 3) and built in Phase 4. Every UI change
+follows this file. docs/DESIGN-SYSTEM.md describes the old UI and is kept for
+history only; the old /design reference page was retired with it.
 
 ## The idea
 

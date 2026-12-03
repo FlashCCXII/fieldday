@@ -4,14 +4,13 @@
 import React from "react";
 import { Link } from "react-router-dom";
 
-import Card from "../../components/ui/Card.jsx";
 import PageHeader from "../../components/layout/PageHeader.jsx";
 import { UPDATED } from "../../config/legal.js";
 
 export function Section({ title, children }) {
   return (
     <section className="space-y-2">
-      <h2 className="text-base font-semibold text-content">{title}</h2>
+      <h2 className="type-section">{title}</h2>
       <div className="space-y-2">{children}</div>
     </section>
   );
@@ -36,10 +35,10 @@ export default function LegalLayout({ title, children }) {
   return (
     <div className="space-y-4">
       <PageHeader title={title} />
-      <Card className="space-y-6 p-5 text-sm leading-relaxed text-muted">
-        <p className="text-xs text-subtle">Last updated {UPDATED}</p>
+      <div className="type-body max-w-prose space-y-6 border-t-[1.5px] border-line-strong pt-4">
+        <p className="type-agate">Last updated {UPDATED}</p>
         {children}
-      </Card>
+      </div>
       <nav aria-label="Legal" className="flex flex-wrap gap-3 px-1 text-xs text-subtle">
         {PAGES.map(([to, label]) => <Link key={to} to={to} className="hover:underline">{label}</Link>)}
       </nav>

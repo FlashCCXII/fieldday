@@ -34,7 +34,6 @@ const MyPicksPage = lazy(() => import("./pages/MyPicksPage.jsx"));
 const CommunityPage = lazy(() => import("./pages/CommunityPage.jsx"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
-const DesignSystemPage = lazy(() => import("./pages/DesignSystemPage.jsx"));
 const GameLinesPage = lazy(() => import("./pages/GameLinesPage.jsx"));
 const TermsPage = lazy(() => import("./pages/legal/TermsPage.jsx"));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
@@ -121,7 +120,6 @@ export default function App() {
           <Route path="/top-picks" element={<Navigate to="/picks" replace />} />
           <Route path="/projections" element={guarded(<ProjectionPage league={league} />)} />
           <Route path="/past-weeks" element={guarded(<PastWeeksPage league={league} />)} />
-          <Route path="/design" element={guarded(<DesignSystemPage />)} />
           <Route path="/my-picks" element={<ProtectedRoute>{guarded(<MyPicksPage />)}</ProtectedRoute>} />
           {/* 23a: old URLs keep working (bookmarks, shared links). */}
           <Route path="/history" element={<KeepQueryRedirect to="/my-picks" />} />
