@@ -128,10 +128,12 @@ GitHub: FlashCCXII/fieldday (private).
   PickCard, Badge, PlayerAvatar removed. Only AdminPage and the dev-mode
   Past Weeks view keep old styles (internal). The redesign is complete
   pending Daniel's review and push.
-  Data bug seen (not fixed): /hub/players/nba/4898371/lines (Maxime Raynaud)
-  returns every game as DNP with no stat, in every market, while Hot & Cold
-  has his values. Other players (Collins NBA, McTavish NHL, McCarthy NFL)
-  are fine: likely an id mismatch for him in the line-history join.
+  Raynaud (fixed 3 Dec): his line history was RIGHT (0 games this season;
+  SAC has played 20, one player id). The bug was Hot & Cold showing his
+  last 10 from last April as a 10-of-10 streak (Aday Mara the same).
+  core/experience.drop_returning_trends now applies the returning-player
+  rule to every league's Hot & Cold. Top Picks already had it (fb77305);
+  2 Dec's Play of the Day was frozen before that deployed.
   Preview with live data: a scratch Vite config proxying GETs to
   the public site (VITE_API_URL=/prodapi), screenshots over the DevTools protocol
   (headless Chrome won't lay out narrower than ~500px from the command line).
@@ -142,11 +144,11 @@ GitHub: FlashCCXII/fieldday (private).
   Until then, results land only with the 09:00 UTC run. **Not firing as of 2 Dec
   20:30 UTC:** no workflow_dispatch run since 00:15 UTC, and the 8 NBA games of
   1 Dec were still unscored (the 06:34 UTC daily run came before the NBA source
-  had them). Daniel said fixed (~21:10 UTC), but by 03:15 UTC 3 Dec no
-  Data refresh workflow_dispatch had run (the 16:30 CT job should have).
-  The odds jobs dispatch fine with the same token, and origin/main's
-  workflow accepts target "results", so it's the results jobs' setup on
-  cron-job.org (URL, body, schedule, enabled): read their history there.
+  had them). Cause found 3 Dec: the results jobs' URL pointed at
+  odds-refresh.yml (GitHub 422 "Unexpected inputs provided: target").
+  It must be .../actions/workflows/weekly-refresh.yml/dispatches. Daniel
+  to fix all three results jobs; confirm a Data refresh workflow_dispatch
+  run appears after the next one.
   Also: Odds refresh cancelled at 15:00 and 22:00 UTC on 2 Dec (watch the
   "Warm home + discovery" step).
 - **Archive prune** (history.archive prune): dry-run first via the Projection

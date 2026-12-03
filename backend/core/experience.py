@@ -162,25 +162,58 @@ def _returning_inputs(db, league: str, picks: list):
     return {str(k): v for k, v in last.items()}, dates, keys
 
 
+def _missed(db, league: str, picks: list):
+    """Per pick: True if he missed his team's last RETURN_GAMES completed games. None if we can't tell."""
+    last, team_dates, keys = _returning_inputs(db, league, picks)
+    if last is None:
+        return None
+    flags = []
+    for p, key in zip(picks, keys):
+        before = [d for d in team_dates.get(key, []) if p.game_date is None or d < p.game_date]
+        if len(before) < RETURN_GAMES:
+            flags.append(False)              # too few team games to tell (a new league or team)
+            continue
+        played = last.get(str(p.player_id))
+        flags.append(not (played is not None and played >= before[RETURN_GAMES - 1]))
+    return flags
+
+
 def drop_returning(db, league: str, candidates: list) -> list:
     """Top Picks candidates minus players who missed their team's last RETURN_GAMES games. If the read fails, nothing is dropped."""
     if not candidates:
         return candidates
-    picks = [c.pick for c in candidates]
     try:
-        last, team_dates, keys = _returning_inputs(db, league, picks)
+        flags = _missed(db, league, [c.pick for c in candidates])
     except Exception as exc:  # noqa: BLE001
         print(f"⚠️  top picks returning players {league}: {type(exc).__name__}: {exc}")
         return candidates
-    if last is None:
+    if flags is None:
         return candidates
-    out = []
-    for c, p, key in zip(candidates, picks, keys):
-        before = [d for d in team_dates.get(key, []) if p.game_date is None or d < p.game_date]
-        if len(before) < RETURN_GAMES:
-            out.append(c)                  # too few team games to tell (a new league or team)
-            continue
-        played = last.get(str(p.player_id))
-        if played is not None and played >= before[RETURN_GAMES - 1]:
-            out.append(c)
-    return out
+    return [c for c, gone in zip(candidates, flags) if not gone]
+
+
+def drop_returning_trends(db, league: str, items: list) -> list:
+    """
+    Hot & Cold lines (hub/discovery) minus players who missed their team's last
+    RETURN_GAMES games. Their "last 10" are from before the absence: Maxime
+    Raynaud (Dec 2026, no games this season) showed 10 of 10 over 4.5 rebounds
+    from last April, and Aday Mara (last played 20 Nov) 10 of 10 over 8.5
+    points. A streak from before an injury says nothing about today's line.
+    If the read fails, nothing is dropped.
+    """
+    from types import SimpleNamespace
+    rows = [it for it in items if it.get("game_id") is not None]
+    if not rows:
+        return items
+    picks = [SimpleNamespace(player_id=it["player_id"], game_id=it["game_id"], is_home=bool(it.get("is_home")),
+                             team_abbr=it.get("team_abbr"), game_date=None) for it in rows]
+    try:
+        flags = _missed(db, league, picks)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        print(f"⚠️  hot & cold returning players {league}: {type(exc).__name__}: {exc}")
+        return items
+    if flags is None:
+        return items
+    gone = {id(it) for it, f in zip(rows, flags) if f}
+    return [it for it in items if id(it) not in gone]

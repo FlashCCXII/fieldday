@@ -228,8 +228,14 @@ def _trend_item(league, pid, name, position, team_abbr, team_color, market, info
 
 
 def trends(db, league: str = "nfl") -> dict:
-    if league != "nfl":
-        return _trends_other(db, league)
+    """Hot & Cold for one league, minus players back from an absence (core/experience.drop_returning_trends)."""
+    from core import experience
+    out = _trends_nfl(db) if league == "nfl" else _trends_other(db, league)
+    out["items"] = experience.drop_returning_trends(db, league, out["items"])
+    return out
+
+
+def _trends_nfl(db, league: str = "nfl") -> dict:
     from football import roles
     from football.models import NFLGame, NFLPlayer, NFLPlayerGameStats as S, NFLTeam
     from football.projection_engine import NFL_VALID_PLAYER_STATS, get_nfl_player_projection

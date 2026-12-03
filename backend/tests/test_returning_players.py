@@ -92,6 +92,19 @@ hk = [cand("nhl", 50, "Skater Back", 600, today, is_home=False), cand("nhl", 51,
 check("NHL: the away side's games are his team's",
       [c.pick.player_name for c in experience.drop_returning(db, "nhl", hk)], ["Skater Regular"])
 check("an unknown sport drops nothing", len(experience.drop_returning(db, "cricket", hk)), 2)
+
+# --- Hot & Cold: a streak from before an absence isn't shown -------------------------------------------
+def line(league, pid, game_id, is_home=True):
+    return {"league": league, "player_id": pid, "game_id": game_id, "is_home": is_home, "team_abbr": None}
+
+nba = [line("nba", "10", 300), line("nba", "14", 300), line("nba", "12", None)]
+check("NBA Hot & Cold: no games for his team lately -> gone, a regular stays, a line with no game stays",
+      [t["player_id"] for t in experience.drop_returning_trends(db, "nba", nba)], ["10", "12"])
+nhl = [line("nhl", 50, 600, is_home=False), line("nhl", 51, 600, is_home=False)]
+check("NHL Hot & Cold: the absent skater's streak is dropped",
+      [t["player_id"] for t in experience.drop_returning_trends(db, "nhl", nhl)], [51])
+check("Hot & Cold, an unknown sport: nothing dropped", len(experience.drop_returning_trends(db, "cricket", nhl)), 2)
+check("Hot & Cold, nothing to check", experience.drop_returning_trends(db, "nba", []), [])
 db.close()
 
 print(f"\n{'=' * 60}")
