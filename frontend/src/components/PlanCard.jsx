@@ -62,7 +62,7 @@ export default function PlanCard() {
           {e.is_admin ? <Link to="/admin" className="text-sm font-semibold text-accent-text hover:underline">Admin</Link> : null}
         </div>
 
-        {notice ? <p role="status" className="rounded-md bg-accent/10 px-3 py-2 text-sm text-accent-text">{notice}</p> : null}
+        {notice ? <p role="status" className="border-l-[3px] border-accent pl-3 text-sm text-content">{notice}</p> : null}
 
         {e.billing_enabled && e.plan === "free" ? (
           <div className="space-y-2">

@@ -17,7 +17,7 @@ export default function ThemeToggle() {
     <div
       role="radiogroup"
       aria-label="Color theme"
-      className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5"
+      className="inline-flex items-center overflow-hidden rounded border border-content"
     >
       {OPTIONS.map(({ value, icon: Icon, label }) => (
         <button
@@ -29,13 +29,13 @@ export default function ThemeToggle() {
           title={`${label} theme`}
           onClick={() => setTheme(value)}
           className={cn(
-            "rounded-md p-1.5 transition-colors",
+            "inline-flex h-11 w-11 items-center justify-center transition-colors [&+&]:border-l [&+&]:border-content",
             theme === value
-              ? "bg-accent/12 text-accent-text"
-              : "text-subtle hover:bg-elevated hover:text-content"
+              ? "bg-content text-canvas"
+              : "text-muted hover:bg-elevated hover:text-content"
           )}
         >
-          <Icon className="h-4 w-4" aria-hidden="true" />
+          <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         </button>
       ))}
     </div>

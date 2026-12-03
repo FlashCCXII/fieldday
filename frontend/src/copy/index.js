@@ -345,6 +345,19 @@ export const COPY = {
     onSlip: (n) => `${n} on your slip`,
   },
   radar: { none: "No lines posted yet. Check back once spreads and totals are out." },
+  // Every Play of the Day (pages/PlayOfDayHistoryPage.jsx).
+  potdHistory: {
+    title: "Past Plays of the Day",
+    subtitle: "Every play is listed, wins and losses.",
+    hitShare: (pct) => `hit. That's ${pct}%.`,
+    hit: "Hit",
+    missed: "Missed",
+    tie: "Tie",
+    dnp: "Didn't play",
+    pending: "Pending",
+    none: "No plays yet",
+    noneHint: "The first Play of the Day appears at 10am ET.",
+  },
   // Past Weeks (pages/PastWeeksPage.jsx): the track record.
   pastWeeks: {
     subtitle: "What we projected before each game, next to what happened.",

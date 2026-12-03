@@ -22,8 +22,8 @@ function Row({ title, description, control }) {
   return (
     <div className="flex items-center justify-between gap-6 border-t border-line px-5 py-4 first:border-t-0">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-content">{title}</p>
-        {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+        <p className="text-[0.9375rem] font-semibold text-content">{title}</p>
+        {description ? <p className="type-body mt-0.5 text-sm">{description}</p> : null}
       </div>
       <div className="shrink-0">{control}</div>
     </div>
@@ -60,12 +60,12 @@ function ProfileCard() {
           control={
             <div className="flex items-center gap-2">
               <UserAvatar username={me.data?.username ?? "?"} url={me.data?.avatar_url} size="md" />
-              <label className="cursor-pointer rounded-md border border-line px-2.5 py-1 text-xs font-semibold text-muted hover:border-line-strong hover:text-content">
+              <label className="inline-flex min-h-11 cursor-pointer items-center rounded border border-content px-3 text-sm font-semibold text-content hover:bg-elevated">
                 {avatar.isPending ? "Uploading…" : me.data?.avatar_url ? "Change" : "Upload"}
                 <input type="file" accept="image/*" className="sr-only" onChange={pick} disabled={avatar.isPending} />
               </label>
               {me.data?.avatar_url ? (
-                <button type="button" onClick={() => avatar.mutate(null)} className="text-xs text-subtle hover:text-negative">Remove</button>
+                <button type="button" onClick={() => avatar.mutate(null)} className="inline-flex min-h-11 items-center text-sm font-semibold text-negative hover:underline">Remove</button>
               ) : null}
             </div>
           }
@@ -77,7 +77,7 @@ function ProfileCard() {
           control={
             <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); update.mutate({ username: name }); }}>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="username" aria-label="Username"
-                     className="w-36 rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content" />
+                     className="w-36 min-h-11 rounded border border-content bg-canvas px-2 text-base text-content" />
               <Button size="sm" type="submit" disabled={!dirty || !name.trim()} loading={update.isPending}>Save</Button>
             </form>
           }
@@ -89,7 +89,7 @@ function ProfileCard() {
           control={
             <select value={me.data?.visibility ?? "private"} aria-label={COPY.picks.visibility}
                     onChange={(e) => update.mutate({ visibility: e.target.value })}
-                    className="rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content">
+                    className="min-h-11 rounded border border-content bg-canvas px-2 text-base text-content">
               <option value="private">Only me</option>
               <option value="followers">Followers</option>
               <option value="public">Everyone</option>
@@ -106,7 +106,7 @@ function DisplayCard({ league, setLeague }) {
   const { theme } = useTheme();
   const { settings, update } = useUserSettings();
   const themeDescription = { light: "Always light.", dark: "Always dark.", system: "Follows your device." }[theme];
-  const sel = "rounded-md border border-line bg-canvas px-2 py-1 text-sm text-content";
+  const sel = "min-h-11 rounded border border-content bg-canvas px-2 text-base text-content";
   return (
     <Card>
       <CardHeader title="Display" />
@@ -138,7 +138,7 @@ function DeveloperCard() {
         <Row title="Dev mode" description="Technical views, like the full Past Weeks scorecard. Shows a Dev mode badge."
              control={
                <input type="checkbox" role="switch" aria-label="Dev mode" checked={settings.dev_mode}
-                      onChange={(e) => update({ dev_mode: e.target.checked })} className="h-4 w-4 accent-accent" />
+                      onChange={(e) => update({ dev_mode: e.target.checked })} className="h-5 w-5 accent-[rgb(var(--fd-content))]" />
              } />
       </div>
     </Card>
@@ -183,10 +183,10 @@ export default function SettingsPage({ league, setLeague }) {
       <DeveloperCard />
 
       <CardBody className="px-1 py-0">
-        <p className="text-xs text-subtle">
-          Projections come from past box scores. They are not predictions or betting advice.{" "}
-          <Link to="/terms" className="hover:underline">Terms</Link> ·{" "}
-          <Link to="/privacy" className="hover:underline">Privacy</Link>
+        <p className="type-agate flex flex-wrap gap-x-4">
+          <span>Projections come from past box scores. They are not predictions or betting advice.</span>
+          <Link to="/terms" className="text-accent-text hover:underline">Terms</Link>
+          <Link to="/privacy" className="text-accent-text hover:underline">Privacy</Link>
         </p>
       </CardBody>
     </div>

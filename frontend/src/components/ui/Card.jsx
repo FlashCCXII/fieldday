@@ -17,8 +17,8 @@ export function CardHeader({ title, description, actions, className }) {
   return (
     <div className={cn("flex items-start justify-between gap-4 px-5 pt-4", className)}>
       <div>
-        <h2 className="text-base font-semibold tracking-tight text-content">{title}</h2>
-        {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+        <h2 className="type-section">{title}</h2>
+        {description ? <p className="type-body mt-0.5 text-sm">{description}</p> : null}
       </div>
       {actions}
     </div>

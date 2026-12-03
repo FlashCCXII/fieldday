@@ -25,7 +25,7 @@ export default function LeagueSwitch({ league, setLeague, compact = false, inlin
         <SportIcon sport={leagues.find((l) => l.id === league)?.sport} league={league} size={13} title=""
                    className="pointer-events-none absolute left-2 text-muted" />
         <select value={league} onChange={(e) => setLeague(e.target.value)}
-                className="appearance-none rounded-lg border border-line bg-surface py-1 pl-7 pr-6 text-xs font-semibold text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                className="min-h-11 appearance-none rounded border border-content bg-canvas pl-7 pr-6 text-base font-semibold text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
           {leagues.map(({ id, short_name: label }) => <option key={id} value={id}>{label}</option>)}
         </select>
         <span className="pointer-events-none absolute right-2 text-[0.625rem] text-muted" aria-hidden="true">▾</span>
@@ -43,7 +43,7 @@ export default function LeagueSwitch({ league, setLeague, compact = false, inlin
       aria-label="League"
       className={cn(
         compact ? "flex" : "grid",
-        "gap-0.5 rounded-lg border border-line bg-surface p-0.5",
+        "overflow-hidden rounded border border-content",
         className
       )}
       style={compact ? undefined : { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
@@ -56,9 +56,9 @@ export default function LeagueSwitch({ league, setLeague, compact = false, inlin
           aria-checked={league === id}
           onClick={() => setLeague(id)}
           className={cn(
-            "inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md font-semibold transition-colors",
-            compact ? "px-2 py-1 text-xs" : "px-1.5 py-1.5 text-sm",
-            league === id ? "bg-accent text-accent-fg" : "text-muted hover:bg-elevated hover:text-content"
+            "inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 font-semibold transition-colors",
+            compact ? "px-2 text-sm" : "px-1.5 text-sm",
+            league === id ? "bg-content text-canvas" : "text-muted hover:bg-elevated hover:text-content"
           )}
         >
           <SportIcon sport={sport} league={id} size={compact ? 13 : 14} title="" className="shrink-0" />

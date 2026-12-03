@@ -99,7 +99,7 @@ export default function AccountDataCard() {
             <label className="block text-sm text-content">
               Type <span className="font-semibold">{CONFIRM_WORD}</span> to confirm
               <input value={typed} onChange={(e) => setTyped(e.target.value)} disabled={busy === "delete"}
-                     className="mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-content" />
+                     className="mt-1 min-h-11 w-full rounded border border-content bg-canvas px-3 text-base text-content" />
             </label>
             {error ? <p role="alert" className="text-sm text-negative">{error}</p> : null}
             <div className="flex gap-2">
