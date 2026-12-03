@@ -9,7 +9,7 @@ import { HELPLINE, SITE } from "../../config/legal.js";
 export default function ResponsibleGamingPage() {
   return (
     <LegalLayout title="Responsible gaming">
-      <div className="rounded-lg border border-accent/40 bg-accent/5 p-4 text-content">
+      <div className="border-l-[3px] border-accent pl-4 text-content">
         <p className="font-semibold">Need to talk to someone?</p>
         <p className="mt-1">
           The National Problem Gambling Helpline is free, confidential and open 24/7. Call or text{" "}

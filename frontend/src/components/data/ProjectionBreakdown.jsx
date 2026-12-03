@@ -65,13 +65,13 @@ export default function ProjectionBreakdown({ market, steps, className }) {
               <div className="mt-1 flex items-center gap-2">
                 {/* Magnitude bar, relative to the biggest step - shows which
                     inputs actually moved the number. Ink, not direction colour. */}
-                <div className="relative h-1 flex-1 rounded-full bg-elevated" aria-hidden="true">
+                <div className="relative h-1 flex-1 bg-elevated" aria-hidden="true">
                   <div
-                    className={cn("absolute top-0 h-1 rounded-full", up ? "left-1/2 bg-content/50" : "right-1/2 bg-content/30")}
+                    className={cn("absolute top-0 h-1", up ? "left-1/2 bg-content/50" : "right-1/2 bg-content/30")}
                     style={{ width: `${Math.max(2, share * 50)}%` }}
                   />
                 </div>
-                {s.note ? <span className="max-w-[55%] truncate text-2xs text-subtle">{s.note}</span> : null}
+                {s.note ? <span className="type-agate max-w-[55%] truncate">{s.note}</span> : null}
               </div>
             </li>
           );
@@ -81,7 +81,7 @@ export default function ProjectionBreakdown({ market, steps, className }) {
           <span className="type-stat-md text-content">{fmt(final.value)}</span>
         </li>
       </ol>
-      {spread ? <p className="mt-1.5 text-2xs text-subtle">Margin of victory: +7 = wins by 7.</p> : null}
+      {spread ? <p className="type-agate mt-1.5">Margin of victory: +7 = wins by 7.</p> : null}
     </div>
   );
 }

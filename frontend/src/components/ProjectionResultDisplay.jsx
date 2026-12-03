@@ -160,7 +160,7 @@ export default function ProjectionResultDisplay({
     <div className="space-y-5">
       <Card>
         <CardBody>
-          <p className="type-overline mb-3">Projection summary — select a stat for detail</p>
+          <p className="type-agate mb-3">Projection summary. Pick a stat for the detail.</p>
           <div
             className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
             role="group"

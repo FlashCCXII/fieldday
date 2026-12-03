@@ -10,5 +10,5 @@ import { cn } from "../../utils/cn.js";
 
 export default function TeamRecord({ record, className }) {
   if (!record) return null;
-  return <span className={cn("tnum shrink-0 text-2xs font-normal text-subtle", className)}>{record}</span>;
+  return <span className={cn("shrink-0 font-mono text-xs font-normal tnum text-subtle", className)}>{record}</span>;
 }

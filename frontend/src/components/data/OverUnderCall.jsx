@@ -160,7 +160,7 @@ export default function OverUnderCall({ projected, line, pOver, pUnder: pUnderIn
           </>
         ) : (
           <>
-            Projected {projected?.toFixed(1)} · {edge > 0 ? "+" : ""}
+            Projected {projected?.toFixed(1)}, {edge > 0 ? "+" : ""}
             {edge.toFixed(1)} vs the line
           </>
         )}

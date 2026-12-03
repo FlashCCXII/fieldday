@@ -68,7 +68,7 @@ export default function CopyLineup({ slip }) {
                       <p className="truncate text-sm font-semibold text-content">{b.player_name || b.team_name}</p>
                       <p className="truncate text-xs text-muted">
                         {marketLabel(b.prop_type)}, {b.direction === "UNDER" ? "Under" : "Over"} {r?.current_line ?? b.line}
-                        {r?.message ? ` · ${r.message}` : ""}
+                        {r?.message ? `, ${r.message}` : ""}
                       </p>
                     </div>
                     <span className={cn("shrink-0 text-xs font-semibold", st.tone)}>{st.label}</span>

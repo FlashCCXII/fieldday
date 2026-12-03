@@ -19,8 +19,8 @@ import { cn } from "../../utils/cn.js";
 import { MORE_DEFAULTS, MORE_KEYS } from "./filterState.js";
 
 const shortDay = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : "");
-const chip = (on) => cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold",
-  on ? "border-accent bg-accent/10 text-accent-text" : "border-line text-muted hover:text-content");
+const chip = (on) => cn("inline-flex min-h-9 shrink-0 items-center gap-1 rounded border px-2.5 text-sm font-semibold",
+  on ? "border-content bg-content text-canvas" : "border-content text-content hover:bg-elevated");
 const sel = "rounded-md border border-line bg-canvas px-2 py-1.5 text-sm text-content";
 
 function SportHeader({ id, name, onAll, onNone }) {

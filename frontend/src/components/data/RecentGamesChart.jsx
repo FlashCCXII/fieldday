@@ -71,7 +71,7 @@ export default function RecentGamesChart({ games, line, className }) {
         ))}
       </div>
       {priorCount ? (
-        <p className="mt-1 text-2xs text-subtle">
+        <p className="type-agate mt-1">
           Lighter bars: {priorCount} {priorCount === 1 ? "game" : "games"} from the {latestSeason - 1} season
         </p>
       ) : null}

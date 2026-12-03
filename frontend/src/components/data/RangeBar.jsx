@@ -32,10 +32,10 @@ export default function RangeBar({ lower, upper, projected, line, label }) {
         <p className="type-agate mb-2">{label}</p>
       ) : null}
 
-      <div className="relative mt-8 h-1.5 rounded-full bg-elevated">
+      <div className="relative mt-8 h-1.5 bg-elevated">
         {hasRange ? (
           <div
-            className="absolute inset-y-0 rounded-full opacity-60 dark:opacity-50"
+            className="absolute inset-y-0 opacity-60 dark:opacity-50"
             style={{
               left: `${toPct(lo)}%`,
               right: `${100 - toPct(hi)}%`,

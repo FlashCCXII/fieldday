@@ -35,7 +35,7 @@ function useOptions(pool, sports, leagues) {
     const teams = new Map();
     for (const p of pool) {
       if (sports.length && !sports.includes(p.league)) continue;
-      players.set(`${p.league}:${p.player_id}`, { label: p.player_name, sub: `${p.team_abbr ?? ""} · ${name(p.league)}`, league: p.league });
+      players.set(`${p.league}:${p.player_id}`, { label: p.player_name, sub: [p.team_abbr, name(p.league)].filter(Boolean).join(", "), league: p.league });
       if (p.team_abbr) teams.set(`${p.league}:${p.team_abbr}`, { label: p.team_abbr, sub: name(p.league), league: p.league });
     }
     const sort = (m) => [...m.entries()].sort((a, b) =>

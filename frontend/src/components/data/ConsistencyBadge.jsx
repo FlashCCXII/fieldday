@@ -22,7 +22,7 @@ export default function ConsistencyBadge({ consistency, compact = false, classNa
     : consistency.level === "low" ? "Volatile: big games and quiet games - riskier at any line."
     : "Middle of the pack for game-to-game swings.";
   return (
-    <span className={cn("inline-flex items-center gap-1 text-2xs text-muted", className)} title={title}>
+    <span className={cn("inline-flex items-center gap-1 text-xs text-muted", className)} title={title}>
       <span className="inline-flex items-end gap-px" aria-hidden="true">
         {[1, 2, 3].map((i) => (
           <span key={i} className={cn("w-[3px] rounded-sm", i <= s.bars ? "bg-content/60" : "bg-content/15")}
