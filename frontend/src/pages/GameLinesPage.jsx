@@ -48,16 +48,16 @@ function SideCard({ subject, tiles, onOpen, count }) {
   const spread = tiles?.SPREAD;
   return (
     <button type="button" onClick={onOpen}
-            className="group flex w-full items-center gap-3 rounded-card border border-line bg-surface p-4 text-left transition-colors hover:border-line-strong hover:bg-elevated">
+            className="group flex min-h-12 w-full items-center gap-3 border-b border-line py-3 pr-1 text-left transition-colors hover:bg-elevated">
       <TeamBadge brand={subject.brand} abbr={subject.team_abbr} size="md" />
       <div className="min-w-0 flex-1">
         <p className="type-row truncate group-hover:text-accent-text">{subject.name}</p>
-        <p className="tnum type-meta">
+        <p className="type-agate">
           {subject.is_home ? "Home" : "Away"}
-          {subject.record ? <> · {subject.record}</> : null}
-          {spread != null ? <> · {formatBookSpread(bookFromMargin(spread))}</> : null}
-          {tiles?.TEAM_POINTS != null ? <> · {tiles.TEAM_POINTS} pts</> : null}
-          {count ? <> · {count} in slip</> : null}
+          {subject.record ? <>, {subject.record}</> : null}
+          {spread != null ? <>, {formatBookSpread(bookFromMargin(spread))}</> : null}
+          {tiles?.TEAM_POINTS != null ? <>, {tiles.TEAM_POINTS} pts</> : null}
+          {count ? <>, {count} in slip</> : null}
         </p>
       </div>
       <span className="inline-flex items-center gap-1 text-xs font-semibold text-accent-text">
@@ -136,10 +136,8 @@ export default function GameLinesPage() {
   }
   if (isError || !matchup) {
     return (
-      <Card>
-        <EmptyState icon={AlertCircle} tone="negative" title="Couldn't load this game" description={error?.message}
-                    action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Retry</Button>} />
-      </Card>
+      <EmptyState tone="negative" title="Couldn't load this game" description={error?.message}
+                  action={<Button variant="secondary" size="sm" onClick={() => refetch()}>Try again</Button>} />
     );
   }
 
@@ -152,40 +150,40 @@ export default function GameLinesPage() {
   return (
     <div ref={pageRef} className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-      <Link to={back.to} onClick={back.onClick} className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted hover:text-content">
+      <Link to={back.to} onClick={back.onClick} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-accent-text hover:underline">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         Back
       </Link>
         <GameNav league={league} gameId={gameId} />
       </div>
 
-      <Card className="p-4 sm:p-5">
+      <div className="border-b-[1.5px] border-line-strong pb-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex flex-col items-center gap-0.5">
               <TeamBadge brand={matchup.away_brand} abbr={matchup.away_team_abbr} size="lg" />
               <TeamRecord record={matchup.away_record} />
             </span>
-            <span className="font-display text-display-sm text-subtle">@</span>
+            <span className="type-section font-normal text-subtle">@</span>
             <span className="flex flex-col items-center gap-0.5">
               <TeamBadge brand={matchup.home_brand} abbr={matchup.home_team_abbr} size="lg" />
               <TeamRecord record={matchup.home_record} />
             </span>
           </div>
           <div className="min-w-0 text-right">
-            <p className="type-overline">{meta.short_name}</p>
-            <h1 className="font-display text-display-sm uppercase tracking-wide text-content sm:text-display-md">
+            <p className="type-agate">{meta.short_name}</p>
+            <h1 className="type-section">
               {matchup.away_team_name} @ {matchup.home_team_name}
             </h1>
-            <p className="tnum type-meta mt-0.5">
+            <p className="type-agate mt-0.5">
               {gameMeta(matchup, { withDate: true })}
-              {matchup.spread_line != null ? <> · {formatSpread(matchup)}</> : null}
+              {matchup.spread_line != null ? <>, {formatSpread(matchup)}</> : null}
             </p>
           </div>
         </div>
-      </Card>
+      </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-x-10 lg:grid-cols-2">
         <SideCard subject={away} tiles={data.away} onOpen={() => setActive(away)} count={count(away.id)} />
         <SideCard subject={home} tiles={data.home} onOpen={() => setActive(home)} count={count(home.id)} />
       </div>

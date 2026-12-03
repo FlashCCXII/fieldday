@@ -145,16 +145,16 @@ export default function MatchupSubjectPicker({
                   aria-checked={subject?.id === team.id}
                   onClick={() => onSubjectChange(team)}
                   className={cn(
-                    "rounded-lg border px-3 py-2.5 text-left transition-colors",
+                    "min-h-12 rounded border px-3 py-2.5 text-left transition-colors",
                     subject?.id === team.id
-                      ? "border-accent bg-accent/12"
+                      ? "border-content bg-elevated"
                       : "border-line bg-canvas hover:border-line-strong"
                   )}
                 >
                   <span className="block truncate text-sm font-medium text-content">
                     {team.name}
                   </span>
-                  <span className="text-2xs uppercase text-subtle">
+                  <span className="type-agate">
                     {team.is_home ? "Home" : "Away"}
                   </span>
                 </button>
@@ -167,7 +167,7 @@ export default function MatchupSubjectPicker({
       {matchup && subject ? (
         // Stated explicitly because these are no longer things the user set —
         // they should be able to see what was inferred on their behalf.
-        <p className="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-subtle">
+        <p className="type-agate border-l-[3px] border-line pl-3">
           Projecting <span className="text-content">{subject.name}</span>{" "}
           {subject.is_home ? "at home vs" : "away at"}{" "}
           <span className="text-content">

@@ -23,7 +23,7 @@ export default function InfoTip({ term }) {
         <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
       {open ? (
-        <span role="tooltip" className="absolute left-0 top-5 z-30 w-56 rounded-lg border border-line bg-surface p-2 text-xs font-normal normal-case tracking-normal text-muted shadow-lg">
+        <span role="tooltip" className="absolute left-0 top-5 z-30 w-56 rounded border border-line bg-surface p-2 shadow-overlay text-xs font-normal normal-case tracking-normal text-muted shadow-lg">
           {g.help}
         </span>
       ) : null}

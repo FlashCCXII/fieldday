@@ -265,7 +265,7 @@ function ProjectionFinder({ league }) {
           <div
             role="radiogroup"
             aria-label="Projection subject"
-            className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
+            className="flex overflow-hidden rounded border border-content"
           >
             {["player", "team"].map((m) => (
               <button
@@ -275,9 +275,9 @@ function ProjectionFinder({ league }) {
                 aria-checked={mode === m}
                 onClick={() => handleModeChange(m)}
                 className={cn(
-                  "flex-1 rounded-md py-2 text-sm font-medium capitalize transition-colors",
+                  "min-h-11 flex-1 text-sm font-semibold capitalize transition-colors [&+&]:border-l [&+&]:border-content",
                   mode === m
-                    ? "bg-accent text-accent-fg"
+                    ? "bg-content text-canvas"
                     : "text-muted hover:bg-elevated hover:text-content"
                 )}
               >
@@ -342,7 +342,7 @@ function ProjectionFinder({ league }) {
                     <div
                       role="radiogroup"
                       aria-label="Location"
-                      className="flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5"
+                      className="flex overflow-hidden rounded border border-content"
                     >
                       {[
                         { value: true, label: "Home", icon: Home },
@@ -355,9 +355,9 @@ function ProjectionFinder({ league }) {
                           aria-checked={manualIsHome === value}
                           onClick={() => setManualIsHome(value)}
                           className={cn(
-                            "flex flex-1 items-center justify-center gap-1.5 rounded-md py-2 text-sm font-medium transition-colors",
+                            "flex min-h-11 flex-1 items-center justify-center gap-1.5 text-sm font-semibold transition-colors [&+&]:border-l [&+&]:border-content",
                             manualIsHome === value
-                              ? "bg-accent text-accent-fg"
+                              ? "bg-content text-canvas"
                               : "text-muted hover:bg-elevated hover:text-content"
                           )}
                         >
@@ -430,10 +430,10 @@ function ProjectionFinder({ league }) {
           role="status"
           aria-live="polite"
           className={cn(
-            "fixed bottom-4 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 animate-fade-in rounded-lg border px-4 py-2.5 text-sm font-medium shadow-lg",
+            "fixed bottom-20 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 animate-fade-in rounded border px-4 py-2.5 text-sm font-semibold shadow-overlay lg:bottom-4",
             toast.tone === "positive"
-              ? "border-positive/30 bg-surface text-positive"
-              : "border-negative/30 bg-surface text-negative"
+              ? "border-positive bg-surface text-positive"
+              : "border-negative bg-surface text-negative"
           )}
         >
           {toast.message}

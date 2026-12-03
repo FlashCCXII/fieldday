@@ -234,7 +234,7 @@ export default function ProjectionResultDisplay({
 
                 {selectedProp === "MONEYLINE" ? (
                   <div>
-                    <p className="text-2xs font-semibold uppercase tracking-wider text-subtle">
+                    <p className="type-agate">
                       Projected winner
                     </p>
                     <p className="mt-1 text-2xl font-semibold tracking-tight text-content">
@@ -265,7 +265,7 @@ export default function ProjectionResultDisplay({
                   <ProjectionBreakdown market={selectedProp} steps={detailData.breakdown} />
                 ) : (
                 <div>
-                  <p className="mb-1 text-2xs font-semibold uppercase tracking-wider text-subtle">
+                  <p className="type-agate mb-1">
                     Breakdown
                   </p>
                   {isTeam && detailData.analysis?.team_projected_score != null ? (

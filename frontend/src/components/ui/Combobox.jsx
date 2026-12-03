@@ -149,7 +149,7 @@ export default function Combobox({ label, options = [], value, onSelect, disable
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           className={cn(
-            "h-10 w-full rounded-lg border border-line bg-canvas pl-9 pr-9 text-sm text-content",
+            "h-11 w-full rounded border border-content bg-canvas pl-9 pr-9 text-base text-content",
             "transition-colors placeholder:text-subtle hover:border-line-strong",
             "disabled:cursor-not-allowed disabled:opacity-50"
           )}
@@ -169,7 +169,7 @@ export default function Combobox({ label, options = [], value, onSelect, disable
           id={listId}
           role="listbox"
           aria-label={label}
-          className="absolute z-30 mt-1.5 max-h-64 w-full animate-fade-in overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-xl"
+          className="absolute z-30 mt-1.5 max-h-64 w-full animate-fade-in overflow-y-auto rounded border border-line bg-surface py-1 shadow-overlay"
         >
           {filtered.length > 0 ? (
             filtered.map((option, index) => {
@@ -186,13 +186,13 @@ export default function Combobox({ label, options = [], value, onSelect, disable
                   onClick={() => commit(option)}
                   className={cn(
                     "flex cursor-pointer items-center justify-between px-3 py-2 text-sm",
-                    index === activeIndex ? "bg-accent/12 text-content" : "text-muted"
+                    index === activeIndex ? "bg-elevated font-semibold text-content" : "text-muted"
                   )}
                 >
                   <span className="truncate">{optionLabel(option)}</span>
                   <span className="flex shrink-0 items-center gap-2 pl-2">
                     {optionHint(option) ? (
-                      <span className="text-2xs uppercase text-subtle">{optionHint(option)}</span>
+                      <span className="type-agate">{optionHint(option)}</span>
                     ) : null}
                     {isSelected ? (
                       <Check className="h-3.5 w-3.5 text-accent-text" aria-hidden="true" />
