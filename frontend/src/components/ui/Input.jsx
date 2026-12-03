@@ -14,7 +14,7 @@ const Input = React.forwardRef(function Input(
   return (
     <div className="w-full">
       {label ? (
-        <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-muted">
+        <label htmlFor={inputId} className="mb-1.5 block text-sm font-semibold text-content">
           {label}
         </label>
       ) : null}
@@ -24,9 +24,10 @@ const Input = React.forwardRef(function Input(
         aria-invalid={error ? true : undefined}
         aria-describedby={cn(error ? errorId : null, hint ? hintId : null) || undefined}
         className={cn(
-          "h-10 w-full rounded-lg border bg-canvas px-3 text-sm text-content transition-colors",
+          // 44px tall, 16px text (no zoom on phones), an Ink edge (DESIGN.md, "Shape").
+          "h-11 w-full rounded border bg-canvas px-3 text-base text-content transition-colors",
           "placeholder:text-subtle",
-          error ? "border-negative" : "border-line hover:border-line-strong",
+          error ? "border-negative" : "border-content",
           "disabled:cursor-not-allowed disabled:opacity-50",
           className
         )}

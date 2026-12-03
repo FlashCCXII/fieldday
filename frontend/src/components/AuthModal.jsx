@@ -119,7 +119,7 @@ export default function AuthModal({ open, onClose }) {
         {error ? (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-negative/25 bg-negative/10 px-3 py-2 text-sm text-negative"
+            className="flex items-start gap-2 text-sm font-medium text-negative"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{error}</span>
@@ -164,7 +164,7 @@ export default function AuthModal({ open, onClose }) {
                 checked={ageOk}
                 onChange={(e) => setAgeOk(e.target.checked)}
                 disabled={loading}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-accent"
+                className="mt-0.5 h-5 w-5 shrink-0 accent-[rgb(var(--fd-content))]"
               />
               <span>I'm {MIN_AGE} or older</span>
             </label>
@@ -190,7 +190,7 @@ export default function AuthModal({ open, onClose }) {
               reset();
             }}
             disabled={loading}
-            className="rounded font-medium text-accent-text hover:underline disabled:opacity-50"
+            className="inline-flex min-h-11 items-center font-semibold text-accent-text hover:underline disabled:opacity-50"
           >
             {isLogin ? "Sign up" : "Sign in"}
           </button>

@@ -51,7 +51,7 @@ export default function AgeGate() {
         </p>
         <label className="flex items-start gap-2 text-sm text-content">
           <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} disabled={busy}
-                 className="mt-0.5 h-4 w-4 shrink-0 accent-accent" />
+                 className="mt-0.5 h-5 w-5 shrink-0 accent-[rgb(var(--fd-content))]" />
           <span>I'm {minAge} or older</span>
         </label>
         {error ? <p role="alert" className="text-sm text-negative">{error}</p> : null}
